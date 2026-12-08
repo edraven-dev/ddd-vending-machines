@@ -2,9 +2,10 @@ import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { ConflictException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { Money } from '@vending-machines/shared';
+import { type Id, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { Snack } from '../../../snack/snack';
+import type { SnackMachine } from '../../snack-machine';
 import { SnackMachineFactory } from '../../snack-machine.factory';
 import { SnackMachineRepository } from '../../snack-machine.repository.interface';
 import { SnackPile } from '../../snack-pile';
@@ -19,8 +20,13 @@ export class CreateSnackMachineHandler implements ICommandHandler<CreateSnackMac
   ) {}
 
   @CreateRequestContext()
-  @Transactional()
   async execute({ id }: CreateSnackMachineCommand) {
+    const snackMachine = await this.createSnackMachine(id);
+    await snackMachine.commit();
+  }
+
+  @Transactional()
+  private async createSnackMachine(id: Id): Promise<SnackMachine> {
     if (await this.snackMachineRepository.exists(id)) {
       throw new ConflictException(`Snack machine with id ${id.value} already exists`);
     }
@@ -31,6 +37,6 @@ export class CreateSnackMachineHandler implements ICommandHandler<CreateSnackMac
     snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));
     snackMachine.loadMoney(new Money(10, 10, 10, 10, 10, 10));
     await this.snackMachineRepository.save(snackMachine);
-    await snackMachine.commit();
+    return snackMachine;
   }
 }

@@ -118,5 +118,41 @@ describe('CreateSnackMachineHandler', () => {
 
       expect(inTransactionAt).toEqual([true, true]);
     });
+
+    it('should publish the events only after the transaction committed', async () => {
+      const steps: string[] = [];
+      transactional.mockImplementationOnce(async (callback) => {
+        steps.push('begin transaction');
+        const result = await callback();
+        steps.push('commit transaction');
+        return result;
+      });
+      vi.spyOn(SnackMachine.prototype, 'commit').mockImplementationOnce(async () => {
+        steps.push('publish events');
+      });
+
+      await handler.execute(new CreateSnackMachineCommand(snackMachine.id));
+
+      expect(steps).toStrictEqual(['begin transaction', 'commit transaction', 'publish events']);
+    });
+
+    it('should publish nothing when the transaction fails', async () => {
+      repositoryMock.save.mockRejectedValueOnce(new Error('connection lost'));
+      const commit = vi.spyOn(SnackMachine.prototype, 'commit');
+
+      await expect(handler.execute(new CreateSnackMachineCommand(snackMachine.id))).rejects.toThrow('connection lost');
+
+      expect(commit).not.toHaveBeenCalled();
+    });
+
+    it('should fail the command when publishing fails after the transaction committed', async () => {
+      const failure = new Error('Publishing event.snack-machine.created failed: timeout');
+      vi.spyOn(SnackMachine.prototype, 'commit').mockRejectedValueOnce(failure);
+
+      await expect(handler.execute(new CreateSnackMachineCommand(snackMachine.id))).rejects.toBe(failure);
+
+      expect(transactional).toHaveBeenCalledOnce();
+      expect(repositoryMock.save).toHaveBeenCalledOnce();
+    });
   });
 });
