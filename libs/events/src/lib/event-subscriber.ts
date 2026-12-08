@@ -1,15 +1,32 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap, Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { IEvent, IEventHandler } from '@nestjs/cqrs';
-import { EJSON } from 'bson';
+import { z } from 'zod';
 import type { Subscription } from './amqp/amqp-consumer';
 import { AMQP_OPTIONS, type AmqpOptions } from './amqp/amqp.options';
 import { AmqpService } from './amqp/amqp.service';
 import { DomainEvent } from './domain-event';
+import { parseEventEnvelope } from './event-envelope';
 import type { EventType } from './event-type';
+import { InvalidEventError } from './invalid-event.error';
 import { ExplorerService } from './services/explorer.service';
 
-type DomainEventClass = Type<DomainEvent<Record<string, unknown>>> & { readonly eventType: EventType };
+type DomainEventClass = Type<DomainEvent<Record<string, unknown>>> & {
+  readonly eventType: EventType;
+  readonly payloadSchema: z.ZodType<Record<string, unknown>>;
+};
+
+const decodeEvent = (eventClass: DomainEventClass, content: Buffer): DomainEvent<Record<string, unknown>> => {
+  const envelope = parseEventEnvelope(content);
+  if (envelope.eventType !== eventClass.eventType) {
+    throw new InvalidEventError(`Expected a ${eventClass.eventType} event, got ${envelope.eventType}`);
+  }
+  const payload = eventClass.payloadSchema.safeParse(envelope.payload);
+  if (!payload.success) {
+    throw new InvalidEventError(`${envelope.eventType} has an invalid payload: ${z.prettifyError(payload.error)}`);
+  }
+  return Object.create(eventClass.prototype, Object.getOwnPropertyDescriptors({ ...envelope, payload: payload.data }));
+};
 
 type EventHandlerClass = Type<IEventHandler> & { readonly subscriptionName?: unknown };
 
@@ -69,11 +86,8 @@ export class EventSubscriber implements OnApplicationBootstrap {
       queue,
       routingKey: `event.${eventType}`,
       handler: async (content) => {
-        const decodedMessage = EJSON.parse(content.toString('utf-8'));
-        if (decodedMessage.eventType === eventType) {
-          const event = Object.create(eventClass.prototype, Object.getOwnPropertyDescriptors(decodedMessage));
-          await this.moduleRef.get(handlerClass, { strict: false }).handle(event);
-        }
+        const event = decodeEvent(eventClass, content);
+        await this.moduleRef.get(handlerClass, { strict: false }).handle(event);
       },
     };
   }

@@ -10,6 +10,7 @@ import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { EventPublisher } from '../lib/event-publisher';
 import { EventSubscriber } from '../lib/event-subscriber';
+import { InvalidEventError } from '../lib/invalid-event.error';
 import { ExplorerService } from '../lib/services/explorer.service';
 
 class RecordingTestHandler<TEvent extends IEvent> implements IEventHandler<TEvent> {
@@ -226,15 +227,37 @@ describe('Event round trip', () => {
     expect(handler.received[0]?.timestamp).toEqual(new Date(1794574962551));
   });
 
-  it('should ignore events of another type', async () => {
+  it('should refuse an event of another type without handing it over', async () => {
     const otherEvent = new MoneyLoadedEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
       payload: { loadedMoney: [1, 0, 0, 0, 0, 0] },
     });
 
-    await deliver(EJSON.stringify(otherEvent));
-
+    await expect(deliver(EJSON.stringify(otherEvent))).rejects.toThrow(
+      new InvalidEventError('Expected a atm.balance-changed event, got money.loaded'),
+    );
     expect(handler.received).toHaveLength(0);
+  });
+
+  it('should refuse an event whose payload its schema rejects without handing it over', async () => {
+    const event = { ...EJSON.parse(EJSON.stringify(aBalanceChangedEvent())), payload: { delta: 'lots' } };
+
+    await expect(deliver(EJSON.stringify(event))).rejects.toBeInstanceOf(InvalidEventError);
+    expect(handler.received).toHaveLength(0);
+  });
+
+  it('should refuse a message that is not an event without handing it over', async () => {
+    await expect(deliver('not an event')).rejects.toBeInstanceOf(InvalidEventError);
+    expect(handler.received).toHaveLength(0);
+  });
+
+  it('should hand over only the payload fields its schema knows', async () => {
+    const event = aBalanceChangedEvent();
+    const withExtraField = { ...EJSON.parse(EJSON.stringify(event)), payload: { delta: '0.01', note: 'ignored' } };
+
+    await deliver(EJSON.stringify(withExtraField));
+
+    expect(handler.received[0]?.payload).toStrictEqual({ delta: '0.01' });
   });
 });

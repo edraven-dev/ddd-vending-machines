@@ -1,8 +1,10 @@
+import { z } from 'zod';
 import { DomainEvent } from '../../lib/domain-event';
 import { EventType } from '../../lib/event-type';
 
-type HeadOfficeCreatedEventPayload = Record<string, never>;
+const payloadSchema = z.object({});
 
-export class HeadOfficeCreatedEvent extends DomainEvent<HeadOfficeCreatedEventPayload> {
+export class HeadOfficeCreatedEvent extends DomainEvent<z.infer<typeof payloadSchema>> {
   static override readonly eventType = EventType.HeadOfficeCreated;
+  static override readonly payloadSchema = payloadSchema;
 }

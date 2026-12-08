@@ -47,7 +47,8 @@
     "amqplib": "catalog:",
     "bson": "catalog:",
     "reflect-metadata": "catalog:",
-    "rxjs": "catalog:"
+    "rxjs": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@mikro-orm/cli": "catalog:",

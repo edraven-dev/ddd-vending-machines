@@ -1,8 +1,7 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext } from '@mikro-orm/decorators/legacy';
 import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
-import { AmqpService } from '@vending-machines/events/amqp';
-import { EJSON } from 'bson';
+import { AmqpService, parseEventEnvelope } from '@vending-machines/events/amqp';
 import { EventStoreRepository } from './event-store.repository.interface';
 
 @Injectable()
@@ -23,6 +22,6 @@ export class EventStoreService implements OnApplicationBootstrap {
 
   @CreateRequestContext()
   async storeEvent(content: Buffer): Promise<void> {
-    await this.eventStoreRepository.save(EJSON.parse(content.toString('utf-8')));
+    await this.eventStoreRepository.save(parseEventEnvelope(content));
   }
 }

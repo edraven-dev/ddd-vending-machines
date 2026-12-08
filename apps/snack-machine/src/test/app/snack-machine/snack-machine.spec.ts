@@ -220,6 +220,17 @@ describe('SnackMachine', () => {
         }),
       );
     });
+
+    it('should write a price of a thousand or more with thousands separators in SnacksLoadedEvent', () => {
+      const snackMachine = new SnackMachine(Id.generate());
+      const spy = vi.spyOn(snackMachine, 'apply');
+
+      snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 1, new Currency('1000')));
+
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({ payload: expect.objectContaining({ snackPrice: '1,000.00' }) }),
+      );
+    });
   });
 
   describe('#loadMoney', () => {

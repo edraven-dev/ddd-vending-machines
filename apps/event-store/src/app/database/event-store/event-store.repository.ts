@@ -1,6 +1,6 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Provider } from '@nestjs/common';
-import type { DomainEvent } from '@vending-machines/events';
+import type { EventEnvelope } from '@vending-machines/events/amqp';
 import { EventStoreRepository } from '../../event-store/event-store.repository.interface';
 import EventStoreEntity from './event-store.entity';
 
@@ -8,7 +8,7 @@ import EventStoreEntity from './event-store.entity';
 export class MikroOrmEventStoreRepository implements EventStoreRepository {
   constructor(private readonly em: EntityManager) {}
 
-  async save<T extends Record<string, unknown>>(event: DomainEvent<T>): Promise<void> {
+  async save(event: EventEnvelope): Promise<void> {
     await this.em
       .createQueryBuilder(EventStoreEntity)
       .insert({

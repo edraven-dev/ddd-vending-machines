@@ -3,7 +3,7 @@ import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
 import { AggregateType, EventType } from '@vending-machines/events';
-import { AmqpService, type Subscription } from '@vending-machines/events/amqp';
+import { AmqpService, InvalidEventError, type Subscription } from '@vending-machines/events/amqp';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
 import EventStoreEntity from '../../../app/database/event-store/event-store.entity';
@@ -72,6 +72,12 @@ describe('EventStoreService', () => {
     await deliver(EJSON.stringify(event));
 
     expect(eventStoreRepository.save).toHaveBeenCalledWith(event);
+  });
+
+  it('should refuse a message that is not an event and store nothing', async () => {
+    await expect(deliver(JSON.stringify({ eventId: 'not-an-id' }))).rejects.toBeInstanceOf(InvalidEventError);
+
+    expect(eventStoreRepository.save).not.toHaveBeenCalled();
   });
 
   it('should store each event in its own request context', async () => {
