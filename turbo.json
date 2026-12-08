@@ -36,6 +36,10 @@
       "dependsOn": ["transit"],
       "outputs": ["coverage/**", "test-results/**"]
     },
+    "test:integration": {
+      "dependsOn": ["transit"],
+      "cache": false
+    },
     "frontend#test": {
       "dependsOn": ["transit", "build"],
       "outputs": ["coverage/**", "test-results/**"]

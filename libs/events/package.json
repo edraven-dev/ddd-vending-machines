@@ -12,7 +12,8 @@
     "lint": "oxlint -c ../../.oxlintrc.json --type-aware",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=./test-results/test-results.xml"
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=./test-results/test-results.xml",
+    "test:integration": "vitest run --config vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=./test-results/integration.xml"
   },
   "dependencies": {
     "@nestjs/common": "catalog:",
