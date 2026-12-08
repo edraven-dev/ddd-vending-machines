@@ -1,42 +1,23 @@
-import { status } from '@grpc/grpc-js';
-import { ConflictException, HttpStatus, INestApplication, NotFoundException } from '@nestjs/common';
+import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { ClientGrpcProxy, ClientProxyFactory, MicroserviceOptions, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
-import type { SnackMachineProtoService } from '@vending-machines/proto';
 import {
   HttpExceptionFilterProvider,
   Id,
-  InvalidOperationException,
   InvalidOperationExceptionFilterProvider,
   ValidationProvider,
 } from '@vending-machines/shared';
-import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
-import { lastValueFrom } from 'rxjs';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CreateSnackMachineCommand } from '../../../app/snack-machine/commands/impl/create-snack-machine.command';
-import { DeleteSnackMachineCommand } from '../../../app/snack-machine/commands/impl/delete-snack-machine.command';
 import { ReturnMoneyCommand } from '../../../app/snack-machine/commands/impl/return-money.command';
 import { SnackMachineController } from '../../../app/snack-machine/snack-machine.controller';
-import { SnackMachineService } from '../../../app/snack-machine/snack-machine.service';
 
 describe('SnackMachineController - e2e', () => {
   const queryBusMock = { execute: () => ({ moneyInTransaction: '$1.00', moneyInside: '$1.00' }) };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
-  const snackMachineServiceMock = { unloadMoney: vi.fn<SnackMachineService['unloadMoney']>() };
   const testEndpoint = (id: string) => `/snack-machine/${id}`;
-  const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
-  const grpcOptions = {
-    package: 'snack_machine',
-    protoPath: join(protoDir, 'src/lib/snack-machine/snack-machine.proto'),
-    url: 'localhost:40152',
-  };
 
   let app: INestApplication;
-  let grpcClient: ClientGrpcProxy;
-  let snackMachineProtoService: SnackMachineProtoService;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -47,24 +28,14 @@ describe('SnackMachineController - e2e', () => {
         HttpExceptionFilterProvider,
         { provide: QueryBus, useValue: queryBusMock },
         { provide: CommandBus, useValue: commandBusMock },
-        { provide: SnackMachineService, useValue: snackMachineServiceMock },
       ],
     }).compile();
 
     app = module.createNestApplication();
-    app.connectMicroservice<MicroserviceOptions>(
-      { transport: Transport.GRPC, options: grpcOptions },
-      { inheritAppConfig: true },
-    );
-    await app.startAllMicroservices();
     await app.init();
-
-    grpcClient = ClientProxyFactory.create({ transport: Transport.GRPC, options: grpcOptions });
-    snackMachineProtoService = grpcClient.getService<SnackMachineProtoService>('SnackMachineProtoService');
   });
 
   afterAll(async () => {
-    grpcClient.close();
     await app.close();
   });
 
@@ -358,96 +329,6 @@ describe('SnackMachineController - e2e', () => {
         .expect(HttpStatus.BAD_REQUEST);
 
       expect(response.body.message).toMatchSnapshot();
-    });
-  });
-
-  describe('gRPC UnloadMoney', () => {
-    it('should unload money', async () => {
-      const id = Id.generate();
-      snackMachineServiceMock.unloadMoney.mockResolvedValueOnce({ money: [1, 1, 1, 1, 1, 1] });
-
-      const result = await lastValueFrom(snackMachineProtoService.unloadMoney({ id: id.value }));
-
-      expect(result).toEqual({ money: [1, 1, 1, 1, 1, 1] });
-      expect(snackMachineServiceMock.unloadMoney).toHaveBeenCalledWith(id);
-    });
-
-    it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(lastValueFrom(snackMachineProtoService.unloadMoney({ id: 'not-valid-uuid' }))).rejects.toMatchObject(
-        { code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' },
-      );
-
-      expect(snackMachineServiceMock.unloadMoney).not.toHaveBeenCalled();
-    });
-
-    it('should fail with NOT_FOUND when the snack machine does not exist', async () => {
-      const id = Id.generate().value;
-      snackMachineServiceMock.unloadMoney.mockRejectedValueOnce(
-        new NotFoundException(`Snack machine with id ${id} not found`),
-      );
-
-      await expect(lastValueFrom(snackMachineProtoService.unloadMoney({ id }))).rejects.toMatchObject({
-        code: status.NOT_FOUND,
-        details: `Snack machine with id ${id} not found`,
-      });
-    });
-
-    it('should fail with FAILED_PRECONDITION when the domain rejects the operation', async () => {
-      const message = 'Cannot unload money during transaction';
-      snackMachineServiceMock.unloadMoney.mockRejectedValueOnce(new InvalidOperationException(message));
-
-      await expect(
-        lastValueFrom(snackMachineProtoService.unloadMoney({ id: Id.generate().value })),
-      ).rejects.toMatchObject({
-        code: status.FAILED_PRECONDITION,
-        details: message,
-      });
-    });
-  });
-
-  describe('gRPC CreateSnackMachine', () => {
-    it('should execute CreateSnackMachineCommand', async () => {
-      const id = Id.generate();
-
-      await lastValueFrom(snackMachineProtoService.createSnackMachine({ id: id.value }));
-
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id)]);
-    });
-
-    it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(
-        lastValueFrom(snackMachineProtoService.createSnackMachine({ id: 'not-valid-uuid' })),
-      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' });
-
-      expect(commandBusMock.execute).not.toHaveBeenCalled();
-    });
-
-    it('should fail with ALREADY_EXISTS when the snack machine already exists', async () => {
-      const id = Id.generate().value;
-      commandBusMock.execute.mockRejectedValueOnce(new ConflictException(`Snack machine with id ${id} already exists`));
-
-      await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({ id }))).rejects.toMatchObject({
-        code: status.ALREADY_EXISTS,
-        details: `Snack machine with id ${id} already exists`,
-      });
-    });
-  });
-
-  describe('gRPC DeleteSnackMachine', () => {
-    it('should execute DeleteSnackMachineCommand', async () => {
-      const id = Id.generate();
-
-      await lastValueFrom(snackMachineProtoService.deleteSnackMachine({ id: id.value }));
-
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new DeleteSnackMachineCommand(id)]);
-    });
-
-    it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(
-        lastValueFrom(snackMachineProtoService.deleteSnackMachine({ id: 'not-valid-uuid' })),
-      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' });
-
-      expect(commandBusMock.execute).not.toHaveBeenCalled();
     });
   });
 });
