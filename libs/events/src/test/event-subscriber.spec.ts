@@ -1,0 +1,162 @@
+import { Inject, Logger, Module, type Provider, Scope, type Type } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
+import { Test } from '@nestjs/testing';
+import type { MockInstance } from 'vitest';
+import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
+import { AmqpService } from '../lib/amqp/amqp.service';
+import type { DomainEvent } from '../lib/domain-event';
+import { EventSubscriber } from '../lib/event-subscriber';
+import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
+
+class RecordingHandler<TEvent extends DomainEvent<Record<string, unknown>>> implements DomainEventHandler<TEvent> {
+  readonly received: TEvent[] = [];
+
+  handle(event: TEvent): void {
+    this.received.push(event);
+  }
+}
+
+@OnDomainEvent(BalanceChangedEvent, 'projection')
+class ProjectionHandler extends RecordingHandler<BalanceChangedEvent> {}
+
+@OnDomainEvent(BalanceChangedEvent, 'audit')
+class AuditHandler extends RecordingHandler<BalanceChangedEvent> {}
+
+@OnDomainEvent(BalanceChangedEvent, 'projection')
+class AnotherProjectionHandler extends RecordingHandler<BalanceChangedEvent> {}
+
+@OnDomainEvent([BalanceChangedEvent, MoneyLoadedEvent], 'multi')
+class MultiEventHandler extends RecordingHandler<BalanceChangedEvent | MoneyLoadedEvent> {}
+
+class UndecoratedProjectionHandler extends ProjectionHandler {}
+
+@OnDomainEvent(MoneyLoadedEvent, 'per-request')
+class PerRequestHandler extends RecordingHandler<MoneyLoadedEvent> {
+  constructor(@Inject('REQUEST_SCOPED') readonly dependency: object) {
+    super();
+  }
+}
+
+@Module({ providers: [ProjectionHandler] })
+class ProjectionModule {}
+
+@Module({ providers: [AuditHandler] })
+class AuditModule {}
+
+@Module({ providers: [ProjectionHandler] })
+class OtherProjectionModule {}
+
+describe('EventSubscriber', () => {
+  const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
+  let logInfo: MockInstance<typeof Logger.log>;
+  let logWarn: MockInstance<typeof Logger.warn>;
+
+  const bootstrapWith = async ({ imports = [], providers = [] }: { imports?: Type[]; providers?: Provider[] }) => {
+    const module = await Test.createTestingModule({
+      imports: [DiscoveryModule, ...imports],
+      providers: [
+        EventSubscriber,
+        { provide: AmqpService, useValue: amqpService },
+        { provide: AMQP_OPTIONS, useValue: resolveAmqpOptions({ appName: 'test', url: 'amqp://unused' }) },
+        ...providers,
+      ],
+    }).compile();
+    await module.get(EventSubscriber).onApplicationBootstrap();
+    return module;
+  };
+
+  const subscriptions = () => amqpService.subscribe.mock.calls.map(([{ routingKey, queue }]) => [routingKey, queue]);
+
+  beforeEach(() => {
+    logInfo = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    logWarn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('should subscribe every decorated provider, across modules, on a queue named after the app, the event type and the subscription', async () => {
+    await bootstrapWith({ imports: [ProjectionModule, AuditModule] });
+
+    expect(subscriptions()).toStrictEqual([
+      ['event.atm.balance-changed', 'q.test.atm.balance-changed.projection'],
+      ['event.atm.balance-changed', 'q.test.atm.balance-changed.audit'],
+    ]);
+  });
+
+  it('should subscribe a handler of several event types to each of them', async () => {
+    await bootstrapWith({ providers: [MultiEventHandler] });
+
+    expect(subscriptions()).toStrictEqual([
+      ['event.atm.balance-changed', 'q.test.atm.balance-changed.multi'],
+      ['event.money.loaded', 'q.test.money.loaded.multi'],
+    ]);
+  });
+
+  it('should log the queues it subscribed to', async () => {
+    await bootstrapWith({ imports: [ProjectionModule, AuditModule] });
+
+    expect(logInfo).toHaveBeenCalledWith(
+      'Subscribed to q.test.atm.balance-changed.projection, q.test.atm.balance-changed.audit',
+      'EventSubscriber',
+    );
+  });
+
+  it('should ignore a subclass that is not decorated itself', async () => {
+    await bootstrapWith({ providers: [UndecoratedProjectionHandler] });
+
+    expect(subscriptions()).toStrictEqual([]);
+  });
+
+  it('should subscribe a handler that is also provided under another token only once', async () => {
+    await bootstrapWith({ providers: [ProjectionHandler, { provide: 'projection', useExisting: ProjectionHandler }] });
+
+    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+  });
+
+  it('should refuse two handlers of one event type with the same subscription', async () => {
+    await expect(bootstrapWith({ providers: [ProjectionHandler, AnotherProjectionHandler] })).rejects.toThrow(
+      'test has more than one handler for atm.balance-changed with subscription "projection" (ProjectionHandler, AnotherProjectionHandler)',
+    );
+  });
+
+  it('should refuse a handler that two modules provide', async () => {
+    await expect(bootstrapWith({ imports: [ProjectionModule, OtherProjectionModule] })).rejects.toThrow(
+      'test has more than one handler for atm.balance-changed with subscription "projection" (ProjectionHandler, ProjectionHandler)',
+    );
+  });
+
+  it('should refuse a handler with request-scoped dependencies', async () => {
+    await expect(
+      bootstrapWith({
+        providers: [PerRequestHandler, { provide: 'REQUEST_SCOPED', useFactory: () => ({}), scope: Scope.REQUEST }],
+      }),
+    ).rejects.toThrow(
+      'PerRequestHandler handles domain events, so it must be a singleton without request-scoped dependencies',
+    );
+  });
+
+  it('should warn about a decorated handler that no module provides', async () => {
+    await bootstrapWith({ providers: [AuditHandler] });
+
+    expect(logWarn).toHaveBeenCalledWith(
+      'ProjectionHandler is decorated with @OnDomainEvent, but no module provides it',
+      'EventSubscriber',
+    );
+    expect(logWarn).not.toHaveBeenCalledWith(
+      'AuditHandler is decorated with @OnDomainEvent, but no module provides it',
+      'EventSubscriber',
+    );
+  });
+
+  it('should subscribe one queue after another and stop at the first failure', async () => {
+    const refusal = new Error('PRECONDITION_FAILED');
+    amqpService.subscribe.mockRejectedValueOnce(refusal);
+
+    await expect(bootstrapWith({ imports: [ProjectionModule, AuditModule] })).rejects.toBe(refusal);
+
+    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+  });
+});

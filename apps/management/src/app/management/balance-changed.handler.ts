@@ -1,17 +1,16 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { Logger } from '@nestjs/common';
-import { EventsHandler, IEventHandler } from '@nestjs/cqrs';
-import { BalanceChangedEvent } from '@vending-machines/events';
+import { BalanceChangedEvent, type DomainEventHandler, OnDomainEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOfficeRepository } from './head-office.repository.interface';
 import { Inbox } from './inbox.interface';
 
-@EventsHandler(BalanceChangedEvent)
-export class BalanceChangedHandler implements IEventHandler<BalanceChangedEvent> {
-  static readonly subscriptionName = 'head-office-balance';
+export const HEAD_OFFICE_BALANCE = 'head-office-balance';
 
+@OnDomainEvent(BalanceChangedEvent, HEAD_OFFICE_BALANCE)
+export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedEvent> {
   constructor(
     private readonly orm: MikroORM, // MikroORM needed for @CreateRequestContext() and @Transactional()
     private readonly headOfficeRepository: HeadOfficeRepository,
@@ -21,7 +20,7 @@ export class BalanceChangedHandler implements IEventHandler<BalanceChangedEvent>
   @CreateRequestContext()
   @Transactional()
   async handle(event: BalanceChangedEvent) {
-    if (!(await this.inbox.tryRecord(BalanceChangedHandler.subscriptionName, event.eventId))) {
+    if (!(await this.inbox.tryRecord(HEAD_OFFICE_BALANCE, event.eventId))) {
       return;
     }
 

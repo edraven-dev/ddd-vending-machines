@@ -1,10 +1,10 @@
 import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { AggregateType, BalanceChangedEvent, subscriptionOf } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
-import { BalanceChangedHandler } from '../../../app/management/balance-changed.handler';
+import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../app/management/balance-changed.handler';
 import { HeadOffice } from '../../../app/management/head-office';
 import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
 import { Inbox } from '../../../app/management/inbox.interface';
@@ -44,6 +44,14 @@ describe('BalanceChangedHandler', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
+  });
+
+  it('should subscribe to BalanceChangedEvent under the name that keys its inbox records', () => {
+    expect(HEAD_OFFICE_BALANCE).toBe('head-office-balance');
+    expect(subscriptionOf(BalanceChangedHandler)).toStrictEqual({
+      events: [BalanceChangedEvent],
+      subscription: HEAD_OFFICE_BALANCE,
+    });
   });
 
   describe('#execute', () => {

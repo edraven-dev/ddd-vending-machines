@@ -1,5 +1,6 @@
-import { Type } from '@nestjs/common';
-import { CqrsModule, EventsHandler, IEvent, IEventHandler } from '@nestjs/cqrs';
+import { Logger } from '@nestjs/common';
+import { DiscoveryModule } from '@nestjs/core';
+import { CqrsModule, type IEvent } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
@@ -11,40 +12,15 @@ import { AmqpService } from '../lib/amqp/amqp.service';
 import { EventPublisher } from '../lib/event-publisher';
 import { EventSubscriber } from '../lib/event-subscriber';
 import { InvalidEventError } from '../lib/invalid-event.error';
-import { ExplorerService } from '../lib/services/explorer.service';
+import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
 
-class RecordingTestHandler<TEvent extends IEvent> implements IEventHandler<TEvent> {
-  readonly received: TEvent[] = [];
+@OnDomainEvent(BalanceChangedEvent, 'projection')
+class BalanceChangedTestHandler implements DomainEventHandler<BalanceChangedEvent> {
+  readonly received: BalanceChangedEvent[] = [];
 
-  handle(event: TEvent): void {
+  handle(event: BalanceChangedEvent): void {
     this.received.push(event);
   }
-}
-
-@EventsHandler(BalanceChangedEvent)
-class BalanceChangedTestHandler extends RecordingTestHandler<BalanceChangedEvent> {
-  static readonly subscriptionName = 'projection';
-}
-
-@EventsHandler(BalanceChangedEvent)
-class AnotherBalanceChangedTestHandler extends BalanceChangedTestHandler {}
-
-@EventsHandler(BalanceChangedEvent)
-class AuditBalanceChangedTestHandler extends RecordingTestHandler<BalanceChangedEvent> {
-  static readonly subscriptionName = 'audit';
-}
-
-@EventsHandler(BalanceChangedEvent)
-class UnnamedBalanceChangedTestHandler extends RecordingTestHandler<BalanceChangedEvent> {}
-
-@EventsHandler(BalanceChangedEvent)
-class BadlyNamedBalanceChangedTestHandler extends RecordingTestHandler<BalanceChangedEvent> {
-  static readonly subscriptionName = 'Audit.Log';
-}
-
-@EventsHandler(BalanceChangedEvent, MoneyLoadedEvent)
-class MultiEventTestHandler extends RecordingTestHandler<BalanceChangedEvent | MoneyLoadedEvent> {
-  static readonly subscriptionName = 'multi';
 }
 
 describe('Event round trip', () => {
@@ -52,12 +28,9 @@ describe('Event round trip', () => {
     publish: vi.fn<AmqpService['publish']>(),
     subscribe: vi.fn<AmqpService['subscribe']>(),
   };
-  const amqpOptions = {
-    provide: AMQP_OPTIONS,
-    useValue: resolveAmqpOptions({ appName: 'test', url: 'amqp://unused' }),
-  };
   let publisher: EventPublisher<IEvent>;
   let handler: BalanceChangedTestHandler;
+  let deliver: (content: Buffer | string) => Promise<void>;
 
   const publishedContent = (): Buffer => {
     const content = amqpService.publish.mock.lastCall?.[1];
@@ -67,34 +40,6 @@ describe('Event round trip', () => {
     return content;
   };
 
-  const bootstrapWith = async (...handlers: Type[]) => {
-    const module = await Test.createTestingModule({
-      imports: [CqrsModule],
-      providers: [
-        EventSubscriber,
-        ExplorerService,
-        ...handlers,
-        { provide: AmqpService, useValue: amqpService },
-        amqpOptions,
-      ],
-    }).compile();
-    amqpService.subscribe.mockClear();
-    await module.get(EventSubscriber).onApplicationBootstrap();
-    return module;
-  };
-
-  const subscriptions = () => amqpService.subscribe.mock.calls.map(([{ routingKey, queue }]) => [routingKey, queue]);
-
-  const deliverTo = async (queue: string, content: Buffer | string) => {
-    const subscription = amqpService.subscribe.mock.calls.find(([candidate]) => candidate.queue === queue)?.[0];
-    if (!subscription) {
-      throw new Error(`Nothing subscribed to ${queue}`);
-    }
-    await subscription.handler(Buffer.isBuffer(content) ? content : Buffer.from(content));
-  };
-
-  const deliver = (content: Buffer | string) => deliverTo('q.test.atm.balance-changed.projection', content);
-
   const aBalanceChangedEvent = () =>
     new BalanceChangedEvent({
       aggregateId: Id.generate(),
@@ -102,95 +47,49 @@ describe('Event round trip', () => {
       payload: { delta: '0.01' },
     });
 
+  const plainCopyOf = (event: BalanceChangedEvent): Record<string, unknown> => EJSON.parse(EJSON.stringify(event));
+
   beforeEach(async () => {
+    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     const module = await Test.createTestingModule({
-      imports: [CqrsModule],
+      imports: [CqrsModule, DiscoveryModule],
       providers: [
         EventPublisher,
         EventSubscriber,
-        ExplorerService,
         BalanceChangedTestHandler,
         { provide: AmqpService, useValue: amqpService },
-        amqpOptions,
+        { provide: AMQP_OPTIONS, useValue: resolveAmqpOptions({ appName: 'test', url: 'amqp://unused' }) },
       ],
     }).compile();
 
     publisher = module.get(EventPublisher);
     handler = module.get(BalanceChangedTestHandler);
     await module.get(EventSubscriber).onApplicationBootstrap();
+    const subscription = amqpService.subscribe.mock.lastCall?.[0];
+    if (!subscription) {
+      throw new Error('EventSubscriber did not subscribe');
+    }
+    deliver = async (content) => {
+      await subscription.handler(Buffer.isBuffer(content) ? content : Buffer.from(content));
+    };
   });
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
-  it('should subscribe to its event type on a queue named after the app, the event type and the subscription name', () => {
-    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+  it('should subscribe the handler to its event type on its own queue', () => {
+    expect(amqpService.subscribe.mock.lastCall?.[0]).toMatchObject({
+      queue: 'q.test.atm.balance-changed.projection',
+      routingKey: 'event.atm.balance-changed',
+    });
   });
 
   it('should publish with the event type as routing key', async () => {
     await publisher.publish(aBalanceChangedEvent());
 
     expect(amqpService.publish.mock.lastCall?.[0]).toBe('event.atm.balance-changed');
-  });
-
-  it('should give each handler of one event type its own queue', async () => {
-    const module = await bootstrapWith(BalanceChangedTestHandler, AuditBalanceChangedTestHandler);
-    const event = aBalanceChangedEvent();
-
-    await deliverTo('q.test.atm.balance-changed.audit', EJSON.stringify(event));
-
-    expect(subscriptions()).toStrictEqual([
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.projection'],
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.audit'],
-    ]);
-    expect(module.get(AuditBalanceChangedTestHandler).received).toStrictEqual([event]);
-    expect(module.get(BalanceChangedTestHandler).received).toHaveLength(0);
-  });
-
-  it('should subscribe one queue after another and fail when a subscription fails', async () => {
-    const refusal = new Error('PRECONDITION_FAILED');
-    amqpService.subscribe.mockRejectedValueOnce(refusal);
-
-    await expect(bootstrapWith(BalanceChangedTestHandler, AuditBalanceChangedTestHandler)).rejects.toBe(refusal);
-
-    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
-  });
-
-  it('should refuse two handlers of one event type with the same subscription name', async () => {
-    await expect(bootstrapWith(BalanceChangedTestHandler, AnotherBalanceChangedTestHandler)).rejects.toThrow(
-      'test has more than one handler for atm.balance-changed with subscriptionName "projection" ' +
-        '(BalanceChangedTestHandler, AnotherBalanceChangedTestHandler)',
-    );
-  });
-
-  it('should refuse a handler without a subscription name', async () => {
-    await expect(bootstrapWith(UnnamedBalanceChangedTestHandler)).rejects.toThrow(
-      'UnnamedBalanceChangedTestHandler must declare a static kebab-case subscriptionName, got undefined',
-    );
-  });
-
-  it('should refuse a subscription name that is not kebab-case', async () => {
-    await expect(bootstrapWith(BadlyNamedBalanceChangedTestHandler)).rejects.toThrow(
-      'BadlyNamedBalanceChangedTestHandler must declare a static kebab-case subscriptionName, got "Audit.Log"',
-    );
-  });
-
-  it('should subscribe a handler of several event types to each of them', async () => {
-    const module = await bootstrapWith(MultiEventTestHandler);
-    const event = new MoneyLoadedEvent({
-      aggregateId: Id.generate(),
-      aggregateType: AggregateType.Atm,
-      payload: { loadedMoney: [1, 0, 0, 0, 0, 0] },
-    });
-
-    await deliverTo('q.test.money.loaded.multi', EJSON.stringify(event));
-
-    expect(subscriptions()).toStrictEqual([
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.multi'],
-      ['event.money.loaded', 'q.test.money.loaded.multi'],
-    ]);
-    expect(module.get(MultiEventTestHandler).received).toStrictEqual([event]);
   });
 
   it('should hand a published event to its handler as an instance of the event class', async () => {
@@ -241,7 +140,7 @@ describe('Event round trip', () => {
   });
 
   it('should refuse an event whose payload its schema rejects without handing it over', async () => {
-    const event = { ...EJSON.parse(EJSON.stringify(aBalanceChangedEvent())), payload: { delta: 'lots' } };
+    const event = { ...plainCopyOf(aBalanceChangedEvent()), payload: { delta: 'lots' } };
 
     await expect(deliver(EJSON.stringify(event))).rejects.toBeInstanceOf(InvalidEventError);
     expect(handler.received).toHaveLength(0);
@@ -253,11 +152,17 @@ describe('Event round trip', () => {
   });
 
   it('should hand over only the payload fields its schema knows', async () => {
-    const event = aBalanceChangedEvent();
-    const withExtraField = { ...EJSON.parse(EJSON.stringify(event)), payload: { delta: '0.01', note: 'ignored' } };
+    const event = { ...plainCopyOf(aBalanceChangedEvent()), payload: { delta: '0.01', note: 'ignored' } };
 
-    await deliver(EJSON.stringify(withExtraField));
+    await deliver(EJSON.stringify(event));
 
     expect(handler.received[0]?.payload).toStrictEqual({ delta: '0.01' });
+  });
+
+  it('should pass on a failure of the handler', async () => {
+    const failure = new Error('database unavailable');
+    vi.spyOn(handler, 'handle').mockRejectedValueOnce(failure);
+
+    await expect(deliver(EJSON.stringify(aBalanceChangedEvent()))).rejects.toBe(failure);
   });
 });

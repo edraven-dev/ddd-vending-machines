@@ -1,20 +1,29 @@
-import { Inject, Injectable, Logger, OnApplicationBootstrap, Type } from '@nestjs/common';
-import { ModuleRef } from '@nestjs/core';
-import { IEvent, IEventHandler } from '@nestjs/cqrs';
+import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { DiscoveryService } from '@nestjs/core';
 import { z } from 'zod';
 import type { Subscription } from './amqp/amqp-consumer';
 import { AMQP_OPTIONS, type AmqpOptions } from './amqp/amqp.options';
 import { AmqpService } from './amqp/amqp.service';
-import { DomainEvent } from './domain-event';
+import type { DomainEvent } from './domain-event';
 import { parseEventEnvelope } from './event-envelope';
-import type { EventType } from './event-type';
 import { InvalidEventError } from './invalid-event.error';
-import { ExplorerService } from './services/explorer.service';
+import {
+  declaredDomainEventHandlers,
+  type DomainEventClass,
+  type DomainEventHandler,
+  DomainEventHandlerMetadata,
+} from './on-domain-event.decorator';
 
-type DomainEventClass = Type<DomainEvent<Record<string, unknown>>> & {
-  readonly eventType: EventType;
-  readonly payloadSchema: z.ZodType<Record<string, unknown>>;
-};
+interface DiscoveredHandler {
+  readonly name: string;
+  readonly handlerClass: unknown;
+  readonly instance: DomainEventHandler;
+  readonly events: readonly DomainEventClass[];
+  readonly subscription: string;
+}
+
+const isDomainEventHandler = (instance: unknown): instance is DomainEventHandler =>
+  typeof instance === 'object' && instance !== null && 'handle' in instance && typeof instance.handle === 'function';
 
 const decodeEvent = (eventClass: DomainEventClass, content: Buffer): DomainEvent<Record<string, unknown>> => {
   const envelope = parseEventEnvelope(content);
@@ -28,50 +37,18 @@ const decodeEvent = (eventClass: DomainEventClass, content: Buffer): DomainEvent
   return Object.create(eventClass.prototype, Object.getOwnPropertyDescriptors({ ...envelope, payload: payload.data }));
 };
 
-type EventHandlerClass = Type<IEventHandler> & { readonly subscriptionName?: unknown };
-
-const isDomainEventClass = (eventClass: Type<IEvent>): eventClass is DomainEventClass =>
-  eventClass.prototype instanceof DomainEvent;
-
-const subscriptionNameOf = (handlerClass: EventHandlerClass): string => {
-  const { subscriptionName } = handlerClass;
-  if (typeof subscriptionName !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(subscriptionName)) {
-    throw new Error(
-      `${handlerClass.name} must declare a static kebab-case subscriptionName, got ${JSON.stringify(subscriptionName)}`,
-    );
-  }
-  return subscriptionName;
-};
-
 @Injectable()
 export class EventSubscriber implements OnApplicationBootstrap {
   constructor(
     @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
     private readonly amqpService: AmqpService,
-    private readonly explorerService: ExplorerService,
-    private readonly moduleRef: ModuleRef,
+    private readonly discoveryService: DiscoveryService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    const { appName } = this.options;
-    const subscriptions: Subscription[] = [];
-    const handlerByQueue = new Map<string, EventHandlerClass>();
-    for (const [eventClass, handlerClass] of this.explorerService.exploreEvents()) {
-      if (!isDomainEventClass(eventClass)) {
-        throw new Error(`${eventClass.name} is not a domain event`);
-      }
-      const { eventType } = eventClass;
-      const subscriptionName = subscriptionNameOf(handlerClass);
-      const queue = `q.${appName}.${eventType}.${subscriptionName}`;
-      const otherHandlerClass = handlerByQueue.get(queue);
-      if (otherHandlerClass) {
-        throw new Error(
-          `${appName} has more than one handler for ${eventType} with subscriptionName "${subscriptionName}" (${otherHandlerClass.name}, ${handlerClass.name})`,
-        );
-      }
-      handlerByQueue.set(queue, handlerClass);
-      subscriptions.push(this.subscriptionOf(eventClass, handlerClass, queue));
-    }
+    const handlers = this.discoverHandlers();
+    this.warnAboutUnprovidedHandlers(handlers);
+    const subscriptions = this.subscriptionsOf(handlers);
     for (const subscription of subscriptions) {
       await this.amqpService.subscribe(subscription);
     }
@@ -80,15 +57,59 @@ export class EventSubscriber implements OnApplicationBootstrap {
     }
   }
 
-  private subscriptionOf(eventClass: DomainEventClass, handlerClass: EventHandlerClass, queue: string): Subscription {
-    const { eventType } = eventClass;
-    return {
-      queue,
-      routingKey: `event.${eventType}`,
-      handler: async (content) => {
-        const event = decodeEvent(eventClass, content);
-        await this.moduleRef.get(handlerClass, { strict: false }).handle(event);
-      },
-    };
+  private discoverHandlers(): DiscoveredHandler[] {
+    return this.discoveryService
+      .getProviders({ metadataKey: DomainEventHandlerMetadata.KEY })
+      .filter((wrapper) => !wrapper.isAlias)
+      .map((wrapper) => {
+        const handlerClass = wrapper.metatype;
+        const name = typeof handlerClass === 'function' ? handlerClass.name : String(wrapper.token);
+        if (!wrapper.isDependencyTreeStatic()) {
+          throw new Error(
+            `${name} handles domain events, so it must be a singleton without request-scoped dependencies`,
+          );
+        }
+        const metadata = this.discoveryService.getMetadataByDecorator(DomainEventHandlerMetadata, wrapper);
+        const { instance } = wrapper;
+        if (!metadata || !isDomainEventHandler(instance)) {
+          throw new Error(`${name} must implement handle(event)`);
+        }
+        return { name, handlerClass, instance, events: metadata.events, subscription: metadata.subscription };
+      });
+  }
+
+  private warnAboutUnprovidedHandlers(handlers: readonly DiscoveredHandler[]): void {
+    for (const handlerClass of declaredDomainEventHandlers()) {
+      if (!handlers.some((handler) => handler.handlerClass === handlerClass)) {
+        Logger.warn(
+          `${handlerClass.name} is decorated with @OnDomainEvent, but no module provides it`,
+          EventSubscriber.name,
+        );
+      }
+    }
+  }
+
+  private subscriptionsOf(handlers: readonly DiscoveredHandler[]): Subscription[] {
+    const { appName } = this.options;
+    const handlerByQueue = new Map<string, string>();
+    return handlers.flatMap(({ name, instance, events, subscription }) =>
+      events.map((eventClass) => {
+        const queue = `q.${appName}.${eventClass.eventType}.${subscription}`;
+        const otherHandler = handlerByQueue.get(queue);
+        if (otherHandler) {
+          throw new Error(
+            `${appName} has more than one handler for ${eventClass.eventType} with subscription "${subscription}" (${otherHandler}, ${name})`,
+          );
+        }
+        handlerByQueue.set(queue, name);
+        return {
+          queue,
+          routingKey: `event.${eventClass.eventType}`,
+          handler: async (content: Buffer) => {
+            await instance.handle(decodeEvent(eventClass, content));
+          },
+        };
+      }),
+    );
   }
 }
