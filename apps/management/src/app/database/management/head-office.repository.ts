@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import type { Id } from '@vending-machines/shared';
@@ -31,7 +31,7 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
   async findByAtmId(atmId: Id): Promise<HeadOffice | null> {
     const headOfficeEntity = await this.headOfficeRepository.findOne(
       { atms: { atmId: atmId.value } },
-      { populate: ['atms', 'snackMachines'] },
+      { populate: ['atms', 'snackMachines'], lockMode: LockMode.PESSIMISTIC_WRITE },
     );
 
     if (!headOfficeEntity) {
