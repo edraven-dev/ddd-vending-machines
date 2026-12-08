@@ -53,6 +53,16 @@ export class TcpProxy {
     this.blackholed = true;
   }
 
+  reset(): void {
+    this.drop();
+    this.blackholed = false;
+    this.frozen = false;
+  }
+
+  get running(): boolean {
+    return this.server !== undefined;
+  }
+
   private accept(client: Socket): void {
     this.sockets.add(client);
     client.on('error', () => undefined);
