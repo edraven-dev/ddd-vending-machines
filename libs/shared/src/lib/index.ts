@@ -8,5 +8,6 @@ export * from './logger.middleware';
 export * from './money';
 export * from './money.dto';
 export * from './shared.module';
+export * from './start-hybrid-app';
 export * from './utils';
 export * from './value-object';
