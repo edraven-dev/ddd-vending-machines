@@ -13,7 +13,7 @@ export class Atm extends AggregateRoot {
       new MoneyLoadedEvent({
         aggregateId: this.id,
         aggregateType: AggregateType.Atm,
-        payload: { loadedMoney: this.moneyInside.toCoinsAndNotes() },
+        payload: { loadedMoney: money.toCoinsAndNotes() },
       }),
     );
   }
