@@ -1,25 +1,18 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Put } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { GrpcMethod, Payload } from '@nestjs/microservices';
 import { ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Id, idSchema, Money, UnloadMoneyDto } from '@vending-machines/shared';
+import { Id, idSchema, Money } from '@vending-machines/shared';
 import { BuySnackCommand } from './commands/impl/buy-snack.command';
-import { CreateSnackMachineCommand } from './commands/impl/create-snack-machine.command';
-import { DeleteSnackMachineCommand } from './commands/impl/delete-snack-machine.command';
 import { InsertMoneyCommand } from './commands/impl/insert-money.command';
 import { LoadSnacksCommand } from './commands/impl/load-snacks.command';
 import { ReturnMoneyCommand } from './commands/impl/return-money.command';
 import { type BuySnackDto, buySnackSchema } from './dto/buy-snack.dto';
-import { type CreateSnackMachineDto, createSnackMachineSchema } from './dto/create-snack-machine.dto';
-import { type DeleteSnackMachineDto, deleteSnackMachineSchema } from './dto/delete-snack-machine.dto';
 import { type InsertMoneyDto, insertMoneySchema } from './dto/insert-money.dto';
 import { type LoadSnacksDto, loadSnacksSchema } from './dto/load-snacks.dto';
 import { MoneyInMachineDto } from './dto/money-in-machine.dto';
 import { SnackMachineDto } from './dto/snack-machine.dto';
-import { type UnloadMoneyRequestDto, unloadMoneyRequestSchema } from './dto/unload-money-request.dto';
 import { GetMoneyInMachineQuery } from './queries/impl/get-money-in-machine.query';
 import { GetSnackMachineQuery } from './queries/impl/get-snack-machine.query';
-import { SnackMachineService } from './snack-machine.service';
 
 @ApiTags('Snack Machine')
 @Controller('snack-machine')
@@ -27,7 +20,6 @@ export class SnackMachineController {
   constructor(
     private readonly commandBus: CommandBus,
     private readonly queryBus: QueryBus,
-    private readonly snackMachineService: SnackMachineService,
   ) {}
 
   @Get(':id')
@@ -98,20 +90,5 @@ export class SnackMachineController {
   ): Promise<SnackMachineDto> {
     await this.commandBus.execute(new LoadSnacksCommand(id, requestDto.position, requestDto.quantity));
     return this.queryBus.execute(new GetSnackMachineQuery(id));
-  }
-
-  @GrpcMethod('SnackMachineProtoService', 'UnloadMoney')
-  unloadMoney(@Payload({ schema: unloadMoneyRequestSchema }) { id }: UnloadMoneyRequestDto): Promise<UnloadMoneyDto> {
-    return this.snackMachineService.unloadMoney(id);
-  }
-
-  @GrpcMethod('SnackMachineProtoService', 'CreateSnackMachine')
-  createSnackMachine(@Payload({ schema: createSnackMachineSchema }) { id }: CreateSnackMachineDto): Promise<void> {
-    return this.commandBus.execute(new CreateSnackMachineCommand(id));
-  }
-
-  @GrpcMethod('SnackMachineProtoService', 'DeleteSnackMachine')
-  deleteSnackMachine(@Payload({ schema: deleteSnackMachineSchema }) { id }: DeleteSnackMachineDto): Promise<void> {
-    return this.commandBus.execute(new DeleteSnackMachineCommand(id));
   }
 }

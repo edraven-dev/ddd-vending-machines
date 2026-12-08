@@ -2,7 +2,6 @@ import { Global, MiddlewareConsumer, Module, NestModule, Provider } from '@nestj
 import { EventsModule } from '@vending-machines/events';
 import {
   APP_NAME_TOKEN,
-  HttpExceptionFilterProvider,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -15,12 +14,7 @@ const AppNameProvider: Provider = { provide: APP_NAME_TOKEN, useValue: 'snack-ma
 @Global()
 @Module({
   imports: [DatabaseModule, EventsModule, SnackMachineModule],
-  providers: [
-    AppNameProvider,
-    ValidationProvider,
-    InvalidOperationExceptionFilterProvider,
-    HttpExceptionFilterProvider,
-  ],
+  providers: [AppNameProvider, ValidationProvider, InvalidOperationExceptionFilterProvider],
   exports: [AppNameProvider],
 })
 export class AppModule implements NestModule {

@@ -1,25 +1,25 @@
 import { status } from '@grpc/grpc-js';
 import {
-  ArgumentsHost,
   BadRequestException,
   ConflictException,
   ForbiddenException,
   HttpException,
-  HttpServer,
   HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
-import { lastValueFrom, Observable } from 'rxjs';
-import { HttpExceptionFilter } from '../lib/http-exception.filter';
+import { lastValueFrom } from 'rxjs';
+import { GrpcExceptionFilter } from '../lib/grpc-exception.filter';
+import { InvalidOperationException } from '../lib/invalid-operation.exception';
 
-describe('HttpExceptionFilter', () => {
-  const catchOverGrpc = (exception: HttpException) => {
-    const host = { getType: () => 'rpc' };
+describe('GrpcExceptionFilter', () => {
+  const catchOverGrpc = (exception: HttpException | InvalidOperationException) =>
+    lastValueFrom(new GrpcExceptionFilter().catch(exception));
 
-    return lastValueFrom(
-      new HttpExceptionFilter().catch(exception, host as unknown as ArgumentsHost) as Observable<never>,
-    );
-  };
+  it('should fail with FAILED_PRECONDITION over gRPC', async () => {
+    await expect(
+      catchOverGrpc(new InvalidOperationException('Cannot unload money during transaction')),
+    ).rejects.toEqual({ code: status.FAILED_PRECONDITION, message: 'Cannot unload money during transaction' });
+  });
 
   it('should fail with NOT_FOUND over gRPC', async () => {
     await expect(catchOverGrpc(new NotFoundException('Snack machine not found'))).rejects.toEqual({
@@ -54,23 +54,5 @@ describe('HttpExceptionFilter', () => {
       code: status.UNKNOWN,
       message: 'Out of order',
     });
-  });
-
-  it('should leave HTTP responses to the default exception handling', () => {
-    const reply = vi.fn<HttpServer['reply']>();
-    const response = {};
-    const applicationRef = { reply, isHeadersSent: () => false };
-    const host = { getType: () => 'http', getArgByIndex: () => response };
-
-    new HttpExceptionFilter(applicationRef as unknown as HttpServer).catch(
-      new NotFoundException('Snack machine not found'),
-      host as unknown as ArgumentsHost,
-    );
-
-    expect(reply).toHaveBeenCalledWith(
-      response,
-      { statusCode: HttpStatus.NOT_FOUND, message: 'Snack machine not found', error: 'Not Found' },
-      HttpStatus.NOT_FOUND,
-    );
   });
 });
