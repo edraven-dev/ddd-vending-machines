@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./amqp": "./src/amqp.ts",
+    "./inbox": "./src/inbox.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -16,6 +17,10 @@
     "test:integration": "vitest run --config vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=./test-results/integration.xml"
   },
   "dependencies": {
+    "@mikro-orm/core": "catalog:",
+    "@mikro-orm/decorators": "catalog:",
+    "@mikro-orm/nestjs": "catalog:",
+    "@mikro-orm/postgresql": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/cqrs": "catalog:",

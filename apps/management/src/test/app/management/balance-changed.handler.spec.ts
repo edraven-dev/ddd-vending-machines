@@ -7,7 +7,7 @@ import Currency from 'currency.js';
 import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../app/management/balance-changed.handler';
 import { HeadOffice } from '../../../app/management/head-office';
 import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
-import { Inbox } from '../../../app/management/inbox.interface';
+import { Inbox } from '@vending-machines/events/inbox';
 
 describe('BalanceChangedHandler', () => {
   const headOffice = new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date());

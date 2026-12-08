@@ -5,7 +5,7 @@ import { BalanceChangedEvent, type DomainEventHandler, OnDomainEvent } from '@ve
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOfficeRepository } from './head-office.repository.interface';
-import { Inbox } from './inbox.interface';
+import { Inbox } from '@vending-machines/events/inbox';
 
 export const HEAD_OFFICE_BALANCE = 'head-office-balance';
 
