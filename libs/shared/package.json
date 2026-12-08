@@ -20,6 +20,7 @@
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/cqrs": "catalog:",
+    "@nestjs/microservices": "catalog:",
     "@nestjs/swagger": "catalog:",
     "currency.js": "catalog:",
     "reflect-metadata": "catalog:",

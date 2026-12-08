@@ -1,4 +1,5 @@
 export * from './aggregate-root';
+export * from './connect-grpc-microservice';
 export * from './constants';
 export * from './entity';
 export * from './grpc-exception.filter';

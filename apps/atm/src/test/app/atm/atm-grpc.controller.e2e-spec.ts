@@ -4,7 +4,7 @@ import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import type { AtmProtoService } from '@vending-machines/proto';
-import { Id, Money } from '@vending-machines/shared';
+import { connectGrpcMicroservice, Id, Money } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
@@ -13,7 +13,6 @@ import { AtmGrpcController } from '../../../app/atm/atm-grpc.controller';
 import { AtmService } from '../../../app/atm/atm.service';
 import { CreateAtmCommand } from '../../../app/atm/commands/impl/create-atm.command';
 import { DeleteAtmCommand } from '../../../app/atm/commands/impl/delete-atm.command';
-import { connectGrpcMicroservice } from '../../../config/grpc.config';
 
 describe('AtmGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };

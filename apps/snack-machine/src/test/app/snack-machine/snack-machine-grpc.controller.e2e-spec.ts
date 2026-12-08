@@ -4,7 +4,7 @@ import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import { Id, InvalidOperationException } from '@vending-machines/shared';
+import { connectGrpcMicroservice, Id, InvalidOperationException } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
@@ -13,7 +13,6 @@ import { CreateSnackMachineCommand } from '../../../app/snack-machine/commands/i
 import { DeleteSnackMachineCommand } from '../../../app/snack-machine/commands/impl/delete-snack-machine.command';
 import { SnackMachineGrpcController } from '../../../app/snack-machine/snack-machine-grpc.controller';
 import { SnackMachineService } from '../../../app/snack-machine/snack-machine.service';
-import { connectGrpcMicroservice } from '../../../config/grpc.config';
 
 describe('SnackMachineGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
