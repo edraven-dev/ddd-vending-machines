@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./health": "./src/health.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -22,6 +23,7 @@
     "@nestjs/cqrs": "catalog:",
     "@nestjs/microservices": "catalog:",
     "@nestjs/swagger": "catalog:",
+    "@nestjs/terminus": "catalog:",
     "currency.js": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
@@ -29,6 +31,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@nestjs/testing": "catalog:",
     "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",
