@@ -1,6 +1,4 @@
-import { status } from '@grpc/grpc-js';
 import { ArgumentsHost, HttpServer, HttpStatus } from '@nestjs/common';
-import { lastValueFrom, Observable } from 'rxjs';
 import { InvalidOperationExceptionFilter } from '../lib/invalid-operation-exception.filter';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
 
@@ -23,17 +21,6 @@ describe('InvalidOperationExceptionFilter', () => {
       { statusCode: HttpStatus.BAD_REQUEST, message: exception.message, error: 'Bad Request' },
       HttpStatus.BAD_REQUEST,
     );
-  });
-
-  it('should fail with FAILED_PRECONDITION over gRPC', async () => {
-    const host = { getType: () => 'rpc' };
-
-    const result = new InvalidOperationExceptionFilter().catch(exception, host as unknown as ArgumentsHost);
-
-    await expect(lastValueFrom(result as Observable<never>)).rejects.toEqual({
-      code: status.FAILED_PRECONDITION,
-      message: exception.message,
-    });
   });
 });
 

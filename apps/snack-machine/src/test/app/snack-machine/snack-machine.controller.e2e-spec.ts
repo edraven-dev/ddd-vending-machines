@@ -1,12 +1,7 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import {
-  HttpExceptionFilterProvider,
-  Id,
-  InvalidOperationExceptionFilterProvider,
-  ValidationProvider,
-} from '@vending-machines/shared';
+import { Id, InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ReturnMoneyCommand } from '../../../app/snack-machine/commands/impl/return-money.command';
@@ -25,7 +20,6 @@ describe('SnackMachineController - e2e', () => {
       providers: [
         ValidationProvider,
         InvalidOperationExceptionFilterProvider,
-        HttpExceptionFilterProvider,
         { provide: QueryBus, useValue: queryBusMock },
         { provide: CommandBus, useValue: commandBusMock },
       ],

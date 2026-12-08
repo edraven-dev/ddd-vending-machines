@@ -1,16 +1,10 @@
 import { status } from '@grpc/grpc-js';
 import { ConflictException, INestApplication, NotFoundException } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
-import { ClientGrpcProxy, ClientProxyFactory, MicroserviceOptions, Transport } from '@nestjs/microservices';
+import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import type { AtmProtoService } from '@vending-machines/proto';
-import {
-  HttpExceptionFilterProvider,
-  Id,
-  InvalidOperationExceptionFilterProvider,
-  Money,
-  ValidationProvider,
-} from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
@@ -19,6 +13,7 @@ import { AtmGrpcController } from '../../../app/atm/atm-grpc.controller';
 import { AtmService } from '../../../app/atm/atm.service';
 import { CreateAtmCommand } from '../../../app/atm/commands/impl/create-atm.command';
 import { DeleteAtmCommand } from '../../../app/atm/commands/impl/delete-atm.command';
+import { connectGrpcMicroservice } from '../../../config/grpc.config';
 
 describe('AtmGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
@@ -34,19 +29,13 @@ describe('AtmGrpcController - e2e', () => {
     const module = await Test.createTestingModule({
       controllers: [AtmGrpcController],
       providers: [
-        ValidationProvider,
-        InvalidOperationExceptionFilterProvider,
-        HttpExceptionFilterProvider,
         { provide: CommandBus, useValue: commandBusMock },
         { provide: AtmService, useValue: atmServiceMock },
       ],
     }).compile();
 
     app = module.createNestApplication();
-    app.connectMicroservice<MicroserviceOptions>(
-      { transport: Transport.GRPC, options: grpcOptions },
-      { inheritAppConfig: true },
-    );
+    connectGrpcMicroservice(app, grpcOptions);
     await app.startAllMicroservices();
     await app.init();
 

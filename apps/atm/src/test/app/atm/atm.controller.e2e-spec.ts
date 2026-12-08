@@ -2,7 +2,6 @@ import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import {
-  HttpExceptionFilterProvider,
   Id,
   InvalidOperationException,
   InvalidOperationExceptionFilterProvider,
@@ -32,7 +31,6 @@ describe('AtmController - e2e', () => {
       providers: [
         ValidationProvider,
         InvalidOperationExceptionFilterProvider,
-        HttpExceptionFilterProvider,
         { provide: QueryBus, useValue: queryBusMock },
         { provide: CommandBus, useValue: commandBusMock },
       ],
