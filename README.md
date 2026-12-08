@@ -51,6 +51,15 @@ pnpm --filter atm migration:up
 
 The apps also apply pending migrations on startup.
 
+## Health checks
+
+Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) health checks for Kubernetes probes:
+
+- `GET /api/health/live` runs no checks, so it fails only when the process can't answer
+- `GET /api/health/ready` pings Postgres and checks the RabbitMQ connection (management also checks Redis), and returns 503 when one of them is down
+
+event-store listens on `PORT` for these routes only. The request logger skips both routes.
+
 ## CI and Docker
 
 CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
