@@ -1,7 +1,7 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext } from '@mikro-orm/decorators/legacy';
 import { Injectable, OnApplicationBootstrap } from '@nestjs/common';
-import { AmqpService, EXCHANGE_NAME } from '@vending-machines/events/amqp';
+import { AmqpService } from '@vending-machines/events/amqp';
 import { EJSON } from 'bson';
 import { EventStoreRepository } from './event-store.repository.interface';
 
@@ -14,18 +14,15 @@ export class EventStoreService implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
-    await this.storeEvents();
-  }
-
-  async storeEvents() {
-    const routingKey = 'event.#';
-    const queue = 'q.event-store';
-
-    await this.amqpService.addSubscriber(EXCHANGE_NAME, routingKey, queue, (msg) => this.storeEvent(msg));
+    await this.amqpService.subscribe({
+      queue: 'q.event-store',
+      routingKey: 'event.#',
+      handler: (content) => this.storeEvent(content),
+    });
   }
 
   @CreateRequestContext()
-  async storeEvent(msg: Buffer): Promise<void> {
-    await this.eventStoreRepository.save(EJSON.parse(msg.toString('utf-8')));
+  async storeEvent(content: Buffer): Promise<void> {
+    await this.eventStoreRepository.save(EJSON.parse(content.toString('utf-8')));
   }
 }

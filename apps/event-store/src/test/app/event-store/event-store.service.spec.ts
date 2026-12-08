@@ -3,7 +3,7 @@ import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
 import { AggregateType, EventType } from '@vending-machines/events';
-import { AmqpService, EXCHANGE_NAME } from '@vending-machines/events/amqp';
+import { AmqpService, type Subscription } from '@vending-machines/events/amqp';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
 import EventStoreEntity from '../../../app/database/event-store/event-store.entity';
@@ -17,9 +17,9 @@ describe('EventStoreService', () => {
     metadataProvider: ReflectMetadataProvider,
     entities: [EventStoreEntity],
   });
-  const amqpService = { addSubscriber: vi.fn<AmqpService['addSubscriber']>() };
+  const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
   const eventStoreRepository = { save: vi.fn<EventStoreRepository['save']>() };
-  let subscription: Parameters<AmqpService['addSubscriber']>;
+  let subscription: Subscription;
   let deliver: (message: string) => Promise<void>;
 
   const anEvent = () => ({
@@ -44,14 +44,13 @@ describe('EventStoreService', () => {
     await module.get(EventStoreService).onApplicationBootstrap();
 
     // Vitest clears mock calls before each test, so keep the subscription made during bootstrap.
-    const lastCall = amqpService.addSubscriber.mock.lastCall;
+    const lastCall = amqpService.subscribe.mock.lastCall;
     if (!lastCall) {
       throw new Error('EventStoreService did not subscribe');
     }
-    subscription = lastCall;
-    const consumer = lastCall[3];
+    [subscription] = lastCall;
     deliver = async (message) => {
-      await consumer(Buffer.from(message));
+      await subscription.handler(Buffer.from(message));
     };
   });
 
@@ -60,7 +59,11 @@ describe('EventStoreService', () => {
   });
 
   it('should subscribe to every event', () => {
-    expect(subscription).toEqual([EXCHANGE_NAME, 'event.#', 'q.event-store', expect.any(Function)]);
+    expect(subscription).toStrictEqual({
+      queue: 'q.event-store',
+      routingKey: 'event.#',
+      handler: expect.any(Function),
+    });
   });
 
   it('should store the decoded event', async () => {

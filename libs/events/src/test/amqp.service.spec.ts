@@ -1,106 +1,129 @@
 import { Logger } from '@nestjs/common';
-import type { Channel, ChannelWrapper } from 'amqp-connection-manager';
-import type { ConsumeMessage, MessageProperties } from 'amqplib';
+import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
+import { brokerRefusal, connections, FakeChannel, fakeConnect, lastConnection } from './support/fake-amqp';
 
-const { channel, channelWrapper } = vi.hoisted(() => {
-  const channel = {
-    assertExchange: vi.fn<Channel['assertExchange']>(),
-    assertQueue: vi.fn<Channel['assertQueue']>(),
-    bindQueue: vi.fn<Channel['bindQueue']>(),
-    consume: vi.fn<Channel['consume']>(),
-  };
-  return {
-    channel,
-    channelWrapper: {
-      on: vi.fn<() => void>(),
-      ack: vi.fn<ChannelWrapper['ack']>(),
-      nack: vi.fn<ChannelWrapper['nack']>(),
-      addSetup: (setup: (setupChannel: typeof channel) => Promise<unknown>) => setup(channel),
-    },
-  };
-});
+vi.mock('amqp-connection-manager', async () => ({ connect: (await import('./support/fake-amqp')).fakeConnect }));
 
-vi.mock('amqp-connection-manager', () => ({
-  connect: () => ({ on: vi.fn<() => void>(), createChannel: () => channelWrapper }),
-}));
-
-const aMessage = (properties: Partial<MessageProperties> = {}): ConsumeMessage => ({
-  content: Buffer.from('ping'),
-  fields: { deliveryTag: 1, redelivered: false, exchange: '', routingKey: 'q.test', consumerTag: 'consumer' },
-  properties: {
-    contentType: undefined,
-    contentEncoding: undefined,
-    headers: undefined,
-    deliveryMode: undefined,
-    priority: undefined,
-    correlationId: undefined,
-    replyTo: undefined,
-    expiration: undefined,
-    messageId: undefined,
-    timestamp: undefined,
-    type: undefined,
-    userId: undefined,
-    appId: undefined,
-    clusterId: undefined,
-    ...properties,
-  },
-});
+const options = resolveAmqpOptions({ appName: 'test-app', url: 'amqp://localhost', startupTimeoutMs: 1_000 });
 
 describe('AmqpService', () => {
-  const service = new AmqpService('amqp://unused');
+  let service: AmqpService;
 
-  beforeAll(() => {
-    service.onModuleInit();
+  const connectionOf = (role: 'publisher' | 'consumer') => {
+    const index = role === 'publisher' ? 0 : 1;
+    const connection = connections[index];
+    if (!connection) {
+      throw new Error(`No ${role} connection`);
+    }
+    return connection;
+  };
+
+  beforeEach(() => {
+    connections.length = 0;
+    service = new AmqpService(options);
+    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await service.onApplicationShutdown();
     vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
-  describe('#addSubscriber', () => {
-    const consumer = vi.fn<(msg: Buffer) => Promise<void>>(async () => undefined);
-    let onMessage: Parameters<Channel['consume']>[1] | undefined;
+  it('should open only the publisher connection when the module initialises', () => {
+    service.onModuleInit();
 
-    beforeAll(async () => {
-      await service.addSubscriber('ex.test', 'event.#', 'q.test', consumer);
-      onMessage = channel.consume.mock.lastCall?.[1];
+    expect(fakeConnect).toHaveBeenCalledOnce();
+    expect(fakeConnect).toHaveBeenCalledWith(
+      'amqp://localhost',
+      expect.objectContaining({
+        connectionOptions: expect.objectContaining({ clientProperties: { connection_name: 'test-app:publisher' } }),
+      }),
+    );
+  });
+
+  it('should fail to bootstrap when the broker refuses to set up the publisher', async () => {
+    const channel = new FakeChannel();
+    channel.assertExchange.mockRejectedValueOnce(
+      brokerRefusal("PRECONDITION_FAILED - inequivalent arg 'alternate-exchange'"),
+    );
+    service.onModuleInit();
+    const bootstrapping = service.onApplicationBootstrap();
+
+    await lastConnection().connect(channel);
+
+    await expect(bootstrapping).rejects.toThrow("PRECONDITION_FAILED - inequivalent arg 'alternate-exchange'");
+  });
+
+  it('should bootstrap, not ready, while the broker is unreachable', async () => {
+    service.onModuleInit();
+    const bootstrapping = service.onApplicationBootstrap();
+
+    lastConnection().failToConnect('connect ECONNREFUSED 127.0.0.1:5672');
+
+    await expect(bootstrapping).resolves.toBeUndefined();
+    expect(service.readiness()).toStrictEqual(['publisher: connection failed: connect ECONNREFUSED 127.0.0.1:5672']);
+  });
+
+  it('should combine the readiness of the publisher and of every subscription', async () => {
+    service.onModuleInit();
+    await connectionOf('publisher').connect();
+    const subscribing = service.subscribe({ queue: 'q.first', routingKey: 'event.first', handler: () => undefined });
+    connectionOf('consumer').failToConnect();
+    await subscribing;
+    expect(service.readiness()).toStrictEqual(['q.first: not consuming']);
+
+    await connectionOf('consumer').connect();
+
+    expect(service.readiness()).toStrictEqual([]);
+  });
+
+  it('should publish on the publisher connection', async () => {
+    service.onModuleInit();
+    await connectionOf('publisher').connect();
+
+    await service.publish('event.atm.created', Buffer.from('{}'), { messageId: 'event-1' });
+
+    expect(connectionOf('publisher').wrapper.publish).toHaveBeenCalledWith(
+      'ex.vending-machines.events',
+      'event.atm.created',
+      Buffer.from('{}'),
+      expect.objectContaining({ messageId: 'event-1' }),
+    );
+  });
+
+  it('should stop consuming before shutdown, then close the consumer and the publisher', async () => {
+    const steps: string[] = [];
+    service.onModuleInit();
+    await connectionOf('publisher').connect();
+    const subscribing = service.subscribe({ queue: 'q.first', routingKey: 'event.first', handler: () => undefined });
+    const channel = await connectionOf('consumer').connect();
+    await subscribing;
+    channel.cancel.mockImplementation(async (consumerTag) => {
+      steps.push('cancel consumer');
+      return { consumerTag };
+    });
+    connectionOf('consumer').close.mockImplementation(async () => {
+      steps.push('close consumer connection');
+    });
+    connectionOf('publisher').close.mockImplementation(async () => {
+      steps.push('close publisher connection');
     });
 
-    it('should acknowledge a consumed message', async () => {
-      const message = aMessage();
+    await service.beforeApplicationShutdown();
+    expect(steps).toStrictEqual(['cancel consumer']);
+    await service.onApplicationShutdown();
 
-      onMessage?.(message);
+    expect(steps).toStrictEqual(['cancel consumer', 'close consumer connection', 'close publisher connection']);
+  });
 
-      await vi.waitFor(() => expect(channelWrapper.ack).toHaveBeenCalledWith(message));
-      expect(consumer).toHaveBeenCalledWith(message.content);
-    });
+  it('should shut down before it was initialised, and twice, without failing', async () => {
+    await service.beforeApplicationShutdown();
+    await service.onApplicationShutdown();
+    await service.onApplicationShutdown();
 
-    it.each([
-      ['the first attempt', aMessage()],
-      ['the ninth attempt', aMessage({ headers: { 'x-acquired-count': 8 } })],
-    ])('should requeue a message that fails on %s', async (_attempt, message) => {
-      vi.useFakeTimers();
-      vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
-      consumer.mockRejectedValueOnce(new Error('database unavailable'));
-
-      onMessage?.(message);
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(channelWrapper.nack).toHaveBeenCalledWith(message, false, true);
-    });
-
-    it('should dead-letter a message that fails on the tenth attempt', async () => {
-      vi.useFakeTimers();
-      vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
-      consumer.mockRejectedValueOnce(new Error('malformed event'));
-      const message = aMessage({ headers: { 'x-acquired-count': 9 } });
-
-      onMessage?.(message);
-      await vi.advanceTimersByTimeAsync(1000);
-
-      expect(channelWrapper.nack).toHaveBeenCalledWith(message, false, false);
-    });
+    expect(fakeConnect).not.toHaveBeenCalled();
   });
 });

@@ -1,9 +1,8 @@
 import { BullModule } from '@nestjs/bullmq';
-import { Global, MiddlewareConsumer, Module, NestModule, Provider } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { AmqpHealthIndicator } from '@vending-machines/events/amqp';
 import {
-  APP_NAME_TOKEN,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -14,19 +13,18 @@ import { DatabaseModule } from './database/database.module';
 import { RedisHealthIndicator } from './health/redis.health';
 import { ManagementModule } from './management/management.module';
 
-const AppNameProvider: Provider = { provide: APP_NAME_TOKEN, useValue: 'management' };
-
-@Global()
 @Module({
   imports: [
     BullModule.forRootAsync({ useClass: BullConfig }),
     DatabaseModule,
-    EventsModule,
+    EventsModule.forRoot({
+      appName: 'management',
+      url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
+    }),
     ManagementModule,
     HealthModule.forRoot([AmqpHealthIndicator, RedisHealthIndicator]),
   ],
-  providers: [AppNameProvider, ValidationProvider, InvalidOperationExceptionFilterProvider],
-  exports: [AppNameProvider],
+  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

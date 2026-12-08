@@ -1,10 +1,10 @@
-import { Inject, Injectable, OnApplicationBootstrap, Type } from '@nestjs/common';
+import { Inject, Injectable, Logger, OnApplicationBootstrap, Type } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { IEvent, IEventHandler } from '@nestjs/cqrs';
-import { APP_NAME_TOKEN } from '@vending-machines/shared';
 import { EJSON } from 'bson';
+import type { Subscription } from './amqp/amqp-consumer';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp/amqp.options';
 import { AmqpService } from './amqp/amqp.service';
-import { EXCHANGE_NAME } from './constants';
 import { DomainEvent } from './domain-event';
 import type { EventType } from './event-type';
 import { ExplorerService } from './services/explorer.service';
@@ -29,13 +29,15 @@ const subscriptionNameOf = (handlerClass: EventHandlerClass): string => {
 @Injectable()
 export class EventSubscriber implements OnApplicationBootstrap {
   constructor(
-    @Inject(APP_NAME_TOKEN) private readonly appName: string,
+    @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
     private readonly amqpService: AmqpService,
     private readonly explorerService: ExplorerService,
     private readonly moduleRef: ModuleRef,
   ) {}
 
-  onApplicationBootstrap() {
+  async onApplicationBootstrap(): Promise<void> {
+    const { appName } = this.options;
+    const subscriptions: Subscription[] = [];
     const handlerByQueue = new Map<string, EventHandlerClass>();
     for (const [eventClass, handlerClass] of this.explorerService.exploreEvents()) {
       if (!isDomainEventClass(eventClass)) {
@@ -43,26 +45,36 @@ export class EventSubscriber implements OnApplicationBootstrap {
       }
       const { eventType } = eventClass;
       const subscriptionName = subscriptionNameOf(handlerClass);
-      const queue = `q.${this.appName}.${eventType}.${subscriptionName}`;
+      const queue = `q.${appName}.${eventType}.${subscriptionName}`;
       const otherHandlerClass = handlerByQueue.get(queue);
       if (otherHandlerClass) {
         throw new Error(
-          `${this.appName} has more than one handler for ${eventType} with subscriptionName "${subscriptionName}" (${otherHandlerClass.name}, ${handlerClass.name})`,
+          `${appName} has more than one handler for ${eventType} with subscriptionName "${subscriptionName}" (${otherHandlerClass.name}, ${handlerClass.name})`,
         );
       }
       handlerByQueue.set(queue, handlerClass);
-      this.subscribe(eventClass, handlerClass, queue);
+      subscriptions.push(this.subscriptionOf(eventClass, handlerClass, queue));
+    }
+    for (const subscription of subscriptions) {
+      await this.amqpService.subscribe(subscription);
+    }
+    if (subscriptions.length > 0) {
+      Logger.log(`Subscribed to ${subscriptions.map(({ queue }) => queue).join(', ')}`, EventSubscriber.name);
     }
   }
 
-  private subscribe(eventClass: DomainEventClass, handlerClass: Type<IEventHandler>, queue: string): void {
+  private subscriptionOf(eventClass: DomainEventClass, handlerClass: EventHandlerClass, queue: string): Subscription {
     const { eventType } = eventClass;
-    void this.amqpService.addSubscriber(EXCHANGE_NAME, `event.${eventType}`, queue, async (msg) => {
-      const decodedMessage = EJSON.parse(msg.toString('utf-8'));
-      if (decodedMessage.eventType === eventType) {
-        const event = Object.create(eventClass.prototype, Object.getOwnPropertyDescriptors(decodedMessage));
-        await this.moduleRef.get(handlerClass, { strict: false }).handle(event);
-      }
-    });
+    return {
+      queue,
+      routingKey: `event.${eventType}`,
+      handler: async (content) => {
+        const decodedMessage = EJSON.parse(content.toString('utf-8'));
+        if (decodedMessage.eventType === eventType) {
+          const event = Object.create(eventClass.prototype, Object.getOwnPropertyDescriptors(decodedMessage));
+          await this.moduleRef.get(handlerClass, { strict: false }).handle(event);
+        }
+      },
+    };
   }
 }

@@ -3,3 +3,4 @@ export * from './lib/aggregate-type';
 export * from './lib/domain-event';
 export * from './lib/event-type';
 export * from './lib/events.module';
+export * from './lib/invalid-event.error';

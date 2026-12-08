@@ -1,103 +1,55 @@
-import { Inject, Injectable, Logger, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
-import type { AmqpConnectionManager, Channel, ChannelWrapper, Options } from 'amqp-connection-manager';
-import { connect } from 'amqp-connection-manager';
-import type { ConsumeMessage } from 'amqplib';
-import { randomUUID } from 'crypto';
-import { CONFIG_OPTIONS_TOKEN } from '../constants';
-import type { AmqpConfig } from './amqp.module';
+import {
+  BeforeApplicationShutdown,
+  Inject,
+  Injectable,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+  OnModuleInit,
+} from '@nestjs/common';
+import { AmqpConsumer, type Subscription } from './amqp-consumer';
+import { AmqpPublisher, type PublishProperties } from './amqp-publisher';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 
 @Injectable()
-export class AmqpService implements OnModuleInit, OnApplicationShutdown {
-  private readonly deliveryLimit = 10;
-  private readonly nackDelay = 1000;
+export class AmqpService
+  implements OnModuleInit, OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown
+{
+  private readonly publisher: AmqpPublisher;
+  private readonly consumer: AmqpConsumer;
 
-  public connection: AmqpConnectionManager | undefined;
-  public channelWrapper: ChannelWrapper | undefined;
-
-  constructor(@Inject(CONFIG_OPTIONS_TOKEN) private readonly config: AmqpConfig) {}
-
-  onModuleInit() {
-    this.connection = connect(this.config);
-    this.connection.on('connectFailed', ({ url }) =>
-      Logger.error(
-        `AMQP connection to ${typeof url === 'string' ? url : JSON.stringify(url)} failed. Trying again...`,
-        this.constructor.name,
-      ),
-    );
-    this.connection.on('connect', () => Logger.debug('AMQP connected', this.constructor.name));
-    this.connection.on('disconnect', ({ err }) => Logger.error(`AMQP disconnected`, err?.stack, this.constructor.name));
-    this.connection.on('blocked', ({ reason }) => Logger.error(`AMQP blocked ${reason}`, this.constructor.name));
-    this.connection.on('unblocked', () => Logger.debug('AMQP unblocked', this.constructor.name));
-    this.connection.on('error', (err) => Logger.error(err, this.constructor.name));
-    this.channelWrapper = this.connection.createChannel({ json: false });
-    this.channelWrapper.on('connect', () => Logger.debug('AMQP channel created', this.constructor.name));
-    this.channelWrapper.on('close', () => Logger.debug('AMQP channel closed', this.constructor.name));
-    this.channelWrapper.on('error', (err) => Logger.error(err, this.constructor.name));
+  constructor(@Inject(AMQP_OPTIONS) options: AmqpOptions) {
+    this.publisher = new AmqpPublisher(options);
+    this.consumer = new AmqpConsumer(options);
   }
 
-  async onApplicationShutdown() {
-    await this.channelWrapper?.close();
-    await this.connection?.close();
+  onModuleInit(): void {
+    this.publisher.open();
   }
 
-  async addSubscriber(
-    exchangeName: string,
-    routingKey: string,
-    queueName: string,
-    consumer: (msg: Buffer) => Promise<void> | void,
-  ): Promise<void> {
-    const channelWrapper = this.channelWrapper;
-    if (!channelWrapper) {
-      throw new Error('AmqpService.addSubscriber() called before onModuleInit()');
-    }
-    await channelWrapper.addSetup((channel: Channel) => {
-      const dlxExchangeName = `${exchangeName}.dlx`;
-      const dlxQueueName = `${queueName}.dlx`;
-      const dlxRoutingKey = dlxQueueName.split('.').slice(1).join('.');
-      return Promise.all([
-        channel.assertExchange(exchangeName, 'topic', { durable: true }),
-        channel.assertExchange(dlxExchangeName, 'direct', { durable: true }),
-        channel.assertQueue(queueName, {
-          durable: true,
-          deadLetterExchange: dlxExchangeName,
-          arguments: {
-            'x-queue-type': 'quorum',
-            'x-delivery-limit': this.deliveryLimit,
-            'x-overflow': 'reject-publish',
-            'x-dead-letter-routing-key': dlxRoutingKey,
-          },
-        }),
-        channel.assertQueue(dlxQueueName, {
-          durable: true,
-          arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' },
-        }),
-        channel.bindQueue(queueName, exchangeName, routingKey),
-        channel.bindQueue(dlxQueueName, dlxExchangeName, dlxRoutingKey),
-        channel.consume(queueName, async (msg) => {
-          if (!msg) {
-            return;
-          }
-          try {
-            await consumer(msg.content);
-            channelWrapper.ack(msg);
-          } catch (error) {
-            Logger.error(error, `${this.constructor.name}|${exchangeName}|${queueName}`);
-            setTimeout(() => channelWrapper.nack(msg, false, this.attemptOf(msg) < this.deliveryLimit), this.nackDelay);
-          }
-        }),
-      ]);
-    });
+  async onApplicationBootstrap(): Promise<void> {
+    await this.publisher.waitForFirstAttempt();
   }
 
-  private attemptOf(msg: ConsumeMessage): number {
-    const previousAttempts: unknown = msg.properties.headers?.['x-acquired-count'];
-    return (typeof previousAttempts === 'number' ? previousAttempts : 0) + 1;
+  publish(routingKey: string, content: Buffer, properties?: PublishProperties): Promise<void> {
+    return this.publisher.publish(routingKey, content, properties);
   }
 
-  async publish(exchangeName: string, routingKey: string, content: string, options?: Options.Publish): Promise<void> {
-    await this.channelWrapper?.publish(exchangeName, routingKey, Buffer.from(content), {
-      messageId: randomUUID(),
-      ...options,
-    });
+  subscribe(subscription: Subscription): Promise<void> {
+    return this.consumer.subscribe(subscription);
+  }
+
+  readiness(): string[] {
+    const publisher = this.publisher.readiness();
+    const consumer = this.consumer.readiness();
+    return publisher === undefined ? consumer : [publisher, ...consumer];
+  }
+
+  async beforeApplicationShutdown(): Promise<void> {
+    await this.consumer.drain();
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.consumer.close();
+    await this.publisher.close();
   }
 }

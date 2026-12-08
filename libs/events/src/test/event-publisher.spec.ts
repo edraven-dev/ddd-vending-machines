@@ -1,10 +1,10 @@
 import { CqrsModule, type IEvent, EventPublisher as NestEventPublisher } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import { AggregateRoot, Id } from '@vending-machines/shared';
+import { EJSON } from 'bson';
 import { BalanceChangedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import { EXCHANGE_NAME } from '../lib/constants';
 import { EventPublisher } from '../lib/event-publisher';
 
 class TestAggregate extends AggregateRoot {}
@@ -21,6 +21,14 @@ describe('EventPublisher', () => {
       payload: { delta: '0.01' },
     });
 
+  const publishedContent = (call = 0): string => {
+    const content = amqpService.publish.mock.calls[call]?.[1];
+    if (content === undefined) {
+      throw new Error('Nothing was published');
+    }
+    return content.toString('utf-8');
+  };
+
   beforeEach(async () => {
     const module = await Test.createTestingModule({
       imports: [CqrsModule],
@@ -32,19 +40,23 @@ describe('EventPublisher', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     amqpService.publish.mockReset();
   });
 
   describe('#publish', () => {
-    it("should use a domain event's id as the AMQP message id", async () => {
+    it('should publish a domain event to its routing key with its id, type and time in whole seconds', async () => {
+      vi.useFakeTimers({ now: new Date('2026-12-08T10:00:00.789Z') });
       const event = anEvent();
 
       await publisher.publish(event);
 
-      expect(amqpService.publish).toHaveBeenCalledWith(EXCHANGE_NAME, 'event.atm.balance-changed', expect.any(String), {
-        persistent: true,
+      expect(amqpService.publish).toHaveBeenCalledWith('event.atm.balance-changed', expect.any(Buffer), {
         messageId: event.eventId,
+        type: 'atm.balance-changed',
+        timestamp: Date.parse('2026-12-08T10:00:00Z') / 1_000,
       });
+      expect(EJSON.parse(publishedContent())).toEqual(event);
     });
 
     it('should refuse to publish an event that is not a domain event', async () => {
@@ -64,8 +76,8 @@ describe('EventPublisher', () => {
       await publishing;
 
       expect(amqpService.publish).toHaveBeenCalledTimes(2);
-      expect(amqpService.publish.mock.calls[0]?.[2]).toContain(first.eventId);
-      expect(amqpService.publish.mock.calls[1]?.[2]).toContain(second.eventId);
+      expect(publishedContent(0)).toContain(first.eventId);
+      expect(publishedContent(1)).toContain(second.eventId);
     });
 
     it('should publish one event at a time and stop at the first failure', async () => {
