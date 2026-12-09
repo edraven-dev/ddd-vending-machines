@@ -1,7 +1,7 @@
 import { managementApi } from './broker';
+import { waitForDatabase } from './database';
 
-export default async function setup(): Promise<void> {
-  const deadline = Date.now() + 60_000;
+const waitForBroker = async (deadline: number): Promise<void> => {
   let lastError: unknown;
   while (Date.now() < deadline) {
     try {
@@ -16,4 +16,10 @@ export default async function setup(): Promise<void> {
     'RabbitMQ is not reachable: start it with `docker compose up -d` or set RABBITMQ_URL and RABBITMQ_MANAGEMENT_URL',
     { cause: lastError },
   );
+};
+
+export default async function setup(): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  await waitForBroker(deadline);
+  await waitForDatabase(deadline);
 }
