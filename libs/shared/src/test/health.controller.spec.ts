@@ -89,3 +89,29 @@ describe('HealthController', () => {
     });
   });
 });
+
+describe('HealthController without readiness indicators', () => {
+  const isConnected = vi.fn<Connection['isConnected']>(async () => true);
+  let module: TestingModule;
+  let controller: HealthController;
+
+  beforeAll(async () => {
+    module = await Test.createTestingModule({
+      imports: [HealthModule.forRoot([])],
+      providers: [{ provide: MikroORM, useValue: { em: { getConnection: () => ({ isConnected }) } } }],
+    }).compile();
+    await module.init();
+
+    controller = module.get<HealthController>(HealthController);
+  });
+
+  afterAll(async () => {
+    await module.close();
+  });
+
+  it('should be ready with only the database checked', async () => {
+    const details = { database: { status: 'up', responseTime: expect.any(Number) } };
+
+    await expect(controller.ready()).resolves.toEqual({ status: 'ok', info: details, error: {}, details });
+  });
+});

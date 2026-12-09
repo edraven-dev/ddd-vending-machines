@@ -1,6 +1,5 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
-import { AmqpHealthIndicator } from '@vending-machines/events/amqp';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import {
   InvalidOperationExceptionFilterProvider,
@@ -20,7 +19,7 @@ import { DatabaseModule } from './database/database.module';
     }),
     OutboxRelayModule.forRoot(),
     AtmModule,
-    HealthModule.forRoot([AmqpHealthIndicator]),
+    HealthModule.forRoot([]),
   ],
   providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
 })
