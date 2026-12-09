@@ -1,6 +1,5 @@
 import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
 import type { Atm } from '../../../app/atm/atm';
@@ -8,23 +7,17 @@ import { AtmRepository } from '../../../app/atm/atm.repository.interface';
 import { AtmService } from '../../../app/atm/atm.service';
 
 describe('AtmService', () => {
-  const atm = { id: Id.generate(), loadMoney: vi.fn<Atm['loadMoney']>(), commit: vi.fn<Atm['commit']>() };
+  const atm = { id: Id.generate(), loadMoney: vi.fn<Atm['loadMoney']>() };
   const repository = {
     findOne: vi.fn<(id: Id) => Promise<typeof atm | null>>(async () => atm),
     save: vi.fn<AtmRepository['save']>(),
   };
-  const eventPublisher = { mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((atm) => atm) };
   let service: AtmService;
 
   beforeAll(async () => {
     const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        AtmService,
-        { provide: MikroORM, useValue: orm },
-        { provide: AtmRepository, useValue: repository },
-        { provide: EventPublisher, useValue: eventPublisher },
-      ],
+      providers: [AtmService, { provide: MikroORM, useValue: orm }, { provide: AtmRepository, useValue: repository }],
     }).compile();
 
     service = module.get<AtmService>(AtmService);
@@ -65,6 +58,14 @@ describe('AtmService', () => {
       await service.loadMoney(atm.id, money);
 
       expect(repository.save).toHaveBeenCalledWith(atm);
+    });
+
+    it('should save the atm after loading the money, so that its event is saved with it', async () => {
+      const money = new Money(1, 1, 1, 1, 1, 1);
+
+      await service.loadMoney(atm.id, money);
+
+      expect(atm.loadMoney.mock.invocationCallOrder[0]).toBeLessThan(repository.save.mock.invocationCallOrder[0]);
     });
   });
 });

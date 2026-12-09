@@ -1,7 +1,6 @@
 import { MikroORM } from '@mikro-orm/core';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AtmDeletedEvent } from '@vending-machines/events';
+import { AggregateType, AtmDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
 import { Atm } from '../../../../../app/atm/atm';
 import { AtmRepository } from '../../../../../app/atm/atm.repository.interface';
@@ -14,7 +13,6 @@ describe('DeleteAtmHandler', () => {
     findOne: vi.fn<AtmRepository['findOne']>(async () => atm),
     delete: vi.fn<AtmRepository['delete']>(),
   };
-  const eventPublisher = { mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((atm) => atm) };
   let handler: DeleteAtmHandler;
 
   beforeAll(async () => {
@@ -24,52 +22,45 @@ describe('DeleteAtmHandler', () => {
         DeleteAtmHandler,
         { provide: MikroORM, useValue: orm },
         { provide: AtmRepository, useValue: repository },
-        { provide: EventPublisher, useValue: eventPublisher },
       ],
     }).compile();
 
     handler = module.get<DeleteAtmHandler>(DeleteAtmHandler);
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
   describe('#execute', () => {
     it('should call atmRepository.findOne with proper id', async () => {
-      vi.spyOn(atm, 'commit').mockResolvedValue();
-
       await handler.execute(new DeleteAtmCommand(atm.id));
 
       expect(repository.findOne).toHaveBeenCalledWith(atm.id);
     });
 
-    it('should resolve without deleting or committing if Atm not found', async () => {
+    it('should resolve without deleting if Atm not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
-      const commit = vi.spyOn(atm, 'commit').mockResolvedValue();
 
       await expect(handler.execute(new DeleteAtmCommand(atm.id))).resolves.toBeUndefined();
       expect(repository.delete).not.toHaveBeenCalled();
-      expect(commit).not.toHaveBeenCalled();
     });
 
-    it('should apply AtmDeletedEvent, delete the atm and then commit', async () => {
-      const apply = vi.spyOn(atm, 'apply');
-      const commit = vi.spyOn(atm, 'commit').mockResolvedValue();
+    it('should delete the atm holding its AtmDeletedEvent', async () => {
+      const found = new Atm(Id.generate());
+      repository.findOne.mockResolvedValueOnce(found);
+      const heldEvents: unknown[] = [];
+      repository.delete.mockImplementationOnce(async (deleted) => {
+        heldEvents.push(...deleted.getUncommittedEvents());
+      });
 
-      await handler.execute(new DeleteAtmCommand(atm.id));
+      await handler.execute(new DeleteAtmCommand(found.id));
 
-      expect(apply).toHaveBeenCalledWith(expect.any(AtmDeletedEvent));
-      expect(repository.delete).toHaveBeenCalledWith(atm.id);
-      expect(repository.delete.mock.invocationCallOrder[0]).toBeLessThan(commit.mock.invocationCallOrder[0]);
+      expect(repository.delete).toHaveBeenCalledExactlyOnceWith(found);
+      expect(heldEvents).toEqual([expect.any(AtmDeletedEvent)]);
+      expect(heldEvents[0]).toMatchObject({ aggregateId: found.id.value, aggregateType: AggregateType.Atm });
     });
 
-    it('should not commit when the delete fails', async () => {
+    it('should reject when the delete fails', async () => {
       repository.delete.mockRejectedValueOnce(new Error('connection lost'));
-      const commit = vi.spyOn(atm, 'commit').mockResolvedValue();
 
       await expect(handler.execute(new DeleteAtmCommand(atm.id))).rejects.toThrow('connection lost');
-      expect(commit).not.toHaveBeenCalled();
     });
   });
 });
