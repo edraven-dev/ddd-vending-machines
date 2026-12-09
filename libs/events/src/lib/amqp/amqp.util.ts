@@ -29,7 +29,15 @@ export const settleWithin = async <T>(promise: Promise<T>, timeoutMs: number): P
   }
 };
 
-export const messageOf = (error: unknown): string => (error instanceof Error ? error.message : inspect(error));
+export const messageOf = (error: unknown): string => {
+  if (!(error instanceof Error)) {
+    return inspect(error);
+  }
+  if (error.message === '' && error instanceof AggregateError && error.errors.length > 0) {
+    return error.errors.map((inner: unknown) => messageOf(inner)).join(', ');
+  }
+  return error.message || error.name;
+};
 
 export const replyCodeOf = (error: unknown): number | undefined =>
   error instanceof Error && 'code' in error && typeof error.code === 'number' ? error.code : undefined;

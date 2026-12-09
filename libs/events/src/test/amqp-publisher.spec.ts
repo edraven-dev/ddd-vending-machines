@@ -21,6 +21,8 @@ const options = resolveAmqpOptions({
   startupTimeoutMs: 1_000,
 });
 const context = 'AmqpService|test-app:publisher';
+const refusedOnEveryAddress = (): AggregateError =>
+  new AggregateError([new Error('connect ECONNREFUSED ::1:5672'), new Error('connect ECONNREFUSED 127.0.0.1:5672')]);
 const exchangeDeclarations = [
   'assertExchange ex.vending-machines.events.unrouted',
   'assertQueue q.unrouted',
@@ -113,6 +115,18 @@ describe('AmqpPublisher', () => {
 
       await expect(waiting).resolves.toBeUndefined();
       expect(publisher.readiness()).toBe('publisher: connection failed: connect ECONNREFUSED 127.0.0.1:5672');
+    });
+
+    it('should report the reason for every address when connecting to all of them fails', async () => {
+      publisher.open();
+      const waiting = publisher.waitForFirstAttempt();
+
+      lastConnection().failToConnect(refusedOnEveryAddress());
+
+      await expect(waiting).resolves.toBeUndefined();
+      expect(publisher.readiness()).toBe(
+        'publisher: connection failed: connect ECONNREFUSED ::1:5672, connect ECONNREFUSED 127.0.0.1:5672',
+      );
     });
 
     it("should reject with the broker's error when the broker refuses the setup", async () => {
@@ -305,6 +319,17 @@ describe('AmqpPublisher', () => {
         context,
       );
       expect(JSON.stringify(logError.mock.calls)).not.toContain('secret');
+    });
+
+    it('should log the reason for every address when connecting to all of them fails', () => {
+      publisher.open();
+
+      lastConnection().failToConnect(refusedOnEveryAddress());
+
+      expect(logError).toHaveBeenCalledWith(
+        'Connecting to amqp://localhost:5672/vhost failed: connect ECONNREFUSED ::1:5672, connect ECONNREFUSED 127.0.0.1:5672',
+        context,
+      );
     });
 
     it('should log disconnects and flow control', async () => {

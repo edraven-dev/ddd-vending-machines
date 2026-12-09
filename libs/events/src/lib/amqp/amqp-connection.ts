@@ -29,7 +29,9 @@ export const openConnection = (options: AmqpOptions, role: ConnectionRole): Amqp
     },
   });
   connection.on('connect', () => Logger.log(`Connected to ${target}`, context));
-  connection.on('connectFailed', ({ err }) => Logger.error(`Connecting to ${target} failed: ${err.message}`, context));
+  connection.on('connectFailed', ({ err }) =>
+    Logger.error(`Connecting to ${target} failed: ${messageOf(err)}`, context),
+  );
   connection.on('disconnect', ({ err }) =>
     Logger.warn(`Disconnected from ${target}: ${err ? messageOf(err) : 'closed'}`, context),
   );

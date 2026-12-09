@@ -178,8 +178,8 @@ export class FakeConnectionManager extends EventEmitter {
     return channel;
   }
 
-  failToConnect(message = 'connect ECONNREFUSED 127.0.0.1:5672'): void {
-    this.emit('connectFailed', { err: new Error(message), url: this.url });
+  failToConnect(reason: Error | string = 'connect ECONNREFUSED 127.0.0.1:5672'): void {
+    this.emit('connectFailed', { err: typeof reason === 'string' ? new Error(reason) : reason, url: this.url });
   }
 
   disconnect(channel?: FakeChannel, error: Error = new Error('Socket closed')): void {
