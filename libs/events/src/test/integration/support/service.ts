@@ -3,6 +3,7 @@ import type { MockInstance } from 'vitest';
 import type { Subscription } from '../../../lib/amqp/amqp-consumer';
 import { type AmqpModuleOptions, type AmqpRetryOptions, resolveAmqpOptions } from '../../../lib/amqp/amqp.options';
 import { AmqpService } from '../../../lib/amqp/amqp.service';
+import { toOutboxMessage, toOutboxRecord } from '../../../lib/outbox/outbox-message';
 
 export type ServiceOverrides = Partial<Omit<AmqpModuleOptions, 'retry'>> & { retry?: Partial<AmqpRetryOptions> };
 
@@ -29,6 +30,11 @@ export const startService = (url: string, overrides: ServiceOverrides = {}): Amq
 export const stopService = async (service: AmqpService): Promise<void> => {
   await service.beforeApplicationShutdown();
   await service.onApplicationShutdown();
+};
+
+export const publishEvent = async (service: AmqpService, event: object): Promise<void> => {
+  const { routingKey, content, properties } = toOutboxMessage(toOutboxRecord(event));
+  await service.publish(routingKey, content, properties);
 };
 
 export const subscriptionTo = (queue: string, handler: Subscription['handler']): Subscription => ({

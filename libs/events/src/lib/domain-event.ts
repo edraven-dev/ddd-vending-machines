@@ -1,11 +1,10 @@
-import type { IEvent } from '@nestjs/cqrs';
 import type { Id } from '@vending-machines/shared';
 import { randomUUIDv7 } from 'node:crypto';
 import { z } from 'zod';
 import type { AggregateType } from './aggregate-type';
 import type { EventType } from './event-type';
 
-export interface IDomainEvent<T extends Record<string, unknown>> extends IEvent {
+export interface IDomainEvent<T extends Record<string, unknown>> {
   eventId: string;
   eventType: EventType;
   timestamp: Date;

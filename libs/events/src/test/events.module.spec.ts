@@ -1,7 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { AMQP_OPTIONS } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import { EventPublisher } from '../lib/event-publisher';
 import { EventSubscriber } from '../lib/event-subscriber';
 import { EventsModule } from '../lib/events.module';
 
@@ -24,7 +23,6 @@ describe('EventsModule', () => {
       reconnectTimeInSeconds: 5,
     });
     expect(module.get(AmqpService)).toBeInstanceOf(AmqpService);
-    expect(module.get(EventPublisher)).toBeInstanceOf(EventPublisher);
     expect(module.get(EventSubscriber)).toBeInstanceOf(EventSubscriber);
   });
 
