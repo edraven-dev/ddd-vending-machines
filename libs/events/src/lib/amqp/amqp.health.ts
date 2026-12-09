@@ -12,6 +12,7 @@ export class AmqpHealthIndicator implements ReadinessIndicator {
 
   isHealthy() {
     const indicator = this.healthIndicatorService.check('rabbitmq');
-    return this.amqpService.connection?.isConnected() ? indicator.up() : indicator.down('Not connected to RabbitMQ');
+    const reasons = this.amqpService.readiness();
+    return reasons.length === 0 ? indicator.up() : indicator.down(reasons.join('; '));
   }
 }

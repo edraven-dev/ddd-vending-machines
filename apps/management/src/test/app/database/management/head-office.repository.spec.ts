@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { MikroORM } from '@mikro-orm/postgresql';
@@ -101,12 +101,15 @@ describe('MikroOrmHeadOfficeRepository', () => {
   });
 
   describe('#findByAtmId', () => {
-    it('should call ormRepository.findOne with the atm id among the atms and populated machines', async () => {
+    it('should find the head office of the atm with its machines and lock it for the rest of the transaction', async () => {
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findByAtmId(atmId);
 
-      expect(findOne).toHaveBeenCalledWith({ atms: { atmId: atmId.value } }, { populate: ['atms', 'snackMachines'] });
+      expect(findOne).toHaveBeenCalledWith(
+        { atms: { atmId: atmId.value } },
+        { populate: ['atms', 'snackMachines'], lockMode: LockMode.PESSIMISTIC_WRITE },
+      );
     });
 
     it('should return null if ormRepository.findOne returns null', async () => {

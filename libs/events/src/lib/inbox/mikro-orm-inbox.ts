@@ -1,7 +1,7 @@
 import { EntityManager } from '@mikro-orm/postgresql';
-import { Injectable, Provider } from '@nestjs/common';
-import { Inbox } from '../../management/inbox.interface';
-import InboxEntity from './inbox.entity';
+import { Injectable } from '@nestjs/common';
+import type { Inbox } from './inbox';
+import { InboxEntity } from './inbox.entity';
 
 @Injectable()
 export class MikroOrmInbox implements Inbox {
@@ -18,8 +18,3 @@ export class MikroOrmInbox implements Inbox {
     return affectedRows === 1;
   }
 }
-
-export const InboxProvider: Provider = {
-  provide: Inbox,
-  useClass: MikroOrmInbox,
-};

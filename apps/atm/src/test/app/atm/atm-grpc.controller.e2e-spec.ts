@@ -35,8 +35,8 @@ describe('AtmGrpcController - e2e', () => {
 
     app = module.createNestApplication();
     connectGrpcMicroservice(app, grpcOptions);
-    await app.startAllMicroservices();
     await app.init();
+    await app.startAllMicroservices();
 
     grpcClient = ClientProxyFactory.create({ transport: Transport.GRPC, options: grpcOptions });
     atmProtoService = grpcClient.getService<AtmProtoService>('AtmProtoService');

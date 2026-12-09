@@ -30,10 +30,11 @@ affected() {
 BUILDABLE_PROJECTS=$(affected build | jq '{buildable_projects: .}')
 LINTABLE_PROJECTS=$(affected lint | jq '{lintable_projects: .}')
 TESTABLE_PROJECTS=$(affected test:ci | jq '{testable_projects: .}')
+INTEGRATION_PROJECTS=$(affected test:integration | jq '{integration_projects: .}')
 PARAMETERS=$(cat ./.circleci/parameters.json)
 NODE_VERSION=$(tr -d '[:space:]' < ./.nvmrc | sed 's/^v//')
 
-MERGED_JSON=$(echo "${BUILDABLE_PROJECTS}${LINTABLE_PROJECTS}${TESTABLE_PROJECTS}${PARAMETERS}" | jq -s add | jq --arg branch "$CIRCLE_BRANCH" --arg node_version "$NODE_VERSION" '. + {branch: $branch, node_version: $node_version}')
+MERGED_JSON=$(echo "${BUILDABLE_PROJECTS}${LINTABLE_PROJECTS}${TESTABLE_PROJECTS}${INTEGRATION_PROJECTS}${PARAMETERS}" | jq -s add | jq --arg branch "$CIRCLE_BRANCH" --arg node_version "$NODE_VERSION" '. + {branch: $branch, node_version: $node_version}')
 echo "${MERGED_JSON}" > ./.circleci/affected-projects.json
 cat ./.circleci/affected-projects.json
 

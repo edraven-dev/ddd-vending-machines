@@ -1,5 +1,6 @@
 import './load-env';
 import { defineConfig } from '@mikro-orm/postgresql';
+import { InboxEntity } from '@vending-machines/events/inbox';
 import defaultConfig from './mikro-orm-default.config';
 
 export default defineConfig({
@@ -7,8 +8,8 @@ export default defineConfig({
   debug: true,
   baseDir: import.meta.dirname,
   discovery: { warnWhenNoEntities: false },
-  entities: ['.'],
-  entitiesTs: ['../app/**/*.entity.ts'],
+  entities: ['.', InboxEntity],
+  entitiesTs: ['../app/**/*.entity.ts', InboxEntity],
   migrations: {
     snapshotName: '.snapshot-vending_machines_management',
     fileName: (timestamp: string, name?: string) => {

@@ -1,9 +1,13 @@
-import { CoinsAndNotes } from '@vending-machines/shared';
+import { z } from 'zod';
 import { DomainEvent } from '../../lib/domain-event';
 import { EventType } from '../../lib/event-type';
+import { coinsAndNotesSchema } from '../../lib/payload-schemas';
 
-type MoneyLoadedEventPayload = { loadedMoney: CoinsAndNotes };
+const payloadSchema = z.object({ loadedMoney: coinsAndNotesSchema });
+
+type MoneyLoadedEventPayload = z.infer<typeof payloadSchema>;
 
 export class MoneyLoadedEvent extends DomainEvent<MoneyLoadedEventPayload> {
   static override readonly eventType = EventType.MoneyLoaded;
+  static override readonly payloadSchema = payloadSchema;
 }

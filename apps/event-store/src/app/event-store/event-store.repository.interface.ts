@@ -1,7 +1,7 @@
-import type { DomainEvent } from '@vending-machines/events';
+import type { EventEnvelope } from '@vending-machines/events/amqp';
 
 export interface EventStoreRepository {
-  save<T extends Record<string, unknown>>(event: DomainEvent<T>): void | Promise<void>;
+  save(event: EventEnvelope): void | Promise<void>;
 }
 
 export const EventStoreRepository = Symbol('EventStoreRepository');

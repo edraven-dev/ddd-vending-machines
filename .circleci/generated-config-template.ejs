@@ -86,6 +86,27 @@ jobs:
           path: <%= testable_projects[i].dir %>/test-results
       - store_artifacts:
           path: <%= testable_projects[i].dir %>/coverage
+  <% } %><% for (let i = 0; i < integration_projects.length; i++) { %>
+  integration-<%= integration_projects[i].id %>:
+    <<: *defaults
+    resource_class: medium
+    docker:
+      - image: cimg/node:<%= node_version %>
+      - image: rabbitmq:4.4.0-management
+        environment:
+          RABBITMQ_DEFAULT_USER: rabbitmq
+          RABBITMQ_DEFAULT_PASS: rabbitmq
+      - image: postgres:18.6-alpine
+        environment:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+    steps:
+      - checkout_and_install
+      - run:
+          name: Integration test <%= integration_projects[i].id %>
+          command: pnpm turbo run test:integration --filter=<%= integration_projects[i].name %>
+      - store_test_results:
+          path: <%= integration_projects[i].dir %>/test-results
   <% } %><% if (branch === 'develop' || branch === 'master') {  for (let i = 0; i < buildable_projects.length; i++) { if (buildable_projects[i].id !== 'frontend') { %>
   build-and-push-docker-image-<%= buildable_projects[i].id %><%= branch === 'develop' ? '-dev': '' %>:
     docker:
@@ -153,6 +174,7 @@ workflows:
       <% for (let i = 0; i < lintable_projects.length; i++) { %>- lint-<%= lintable_projects[i].id %>
       <% } %>
       <% for (let i = 0; i < testable_projects.length; i++) { %>- test-<%= testable_projects[i].id %>
+      <% } %><% for (let i = 0; i < integration_projects.length; i++) { %>- integration-<%= integration_projects[i].id %>
       <% } %>- format-check
       <% if (branch === 'develop' || branch === 'master') { %>- hold:
           type: approval
@@ -161,6 +183,7 @@ workflows:
             <% for (let i = 0; i < buildable_projects.length; i++) { %>- build-<%= buildable_projects[i].id %>
             <% } %><% for (let i = 0; i < lintable_projects.length; i++) { %>- lint-<%= lintable_projects[i].id %>
             <% } %><% for (let i = 0; i < testable_projects.length; i++) { %>- test-<%= testable_projects[i].id %>
+            <% } %><% for (let i = 0; i < integration_projects.length; i++) { %>- integration-<%= integration_projects[i].id %>
             <% }} %>
       <% if (branch === 'develop' || branch === 'master') { for (let i = 0; i < buildable_projects.length; i++) { if (buildable_projects[i].id !== 'frontend') { %>- build-and-push-docker-image-<%= buildable_projects[i].id %><%= branch === 'master' ? '': '-dev' %>:
           requires:

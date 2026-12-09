@@ -123,7 +123,7 @@ export class SnackMachine extends AggregateRoot {
       new MoneyLoadedEvent({
         aggregateId: this.id,
         aggregateType: AggregateType.SnackMachine,
-        payload: { loadedMoney: this.moneyInside.toCoinsAndNotes() },
+        payload: { loadedMoney: money.toCoinsAndNotes() },
       }),
     );
   }

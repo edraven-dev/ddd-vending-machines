@@ -1,8 +1,12 @@
+import { z } from 'zod';
 import { DomainEvent } from '../../lib/domain-event';
 import { EventType } from '../../lib/event-type';
 
-type SnackMachineDeletedEventPayload = Record<string, never>;
+const payloadSchema = z.object({});
+
+type SnackMachineDeletedEventPayload = z.infer<typeof payloadSchema>;
 
 export class SnackMachineDeletedEvent extends DomainEvent<SnackMachineDeletedEventPayload> {
   static override readonly eventType = EventType.SnackMachineDeleted;
+  static override readonly payloadSchema = payloadSchema;
 }

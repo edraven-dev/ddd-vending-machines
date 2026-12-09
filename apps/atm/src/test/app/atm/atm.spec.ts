@@ -14,19 +14,19 @@ describe('Atm', () => {
       expect(atm.moneyInside).toEqual(Money.add(Money.Dollar, Money.Dollar));
     });
 
-    it('should apply MoneyLoadedEvent', () => {
+    it('should apply MoneyLoadedEvent with the money loaded, not the money inside', () => {
       const atm = new Atm(Id.generate());
       atm.moneyInside = Money.Dollar;
       const spy = vi.spyOn(atm, 'apply');
 
-      atm.loadMoney(Money.Dollar);
+      atm.loadMoney(Money.Quarter);
 
       expect(spy).toHaveBeenCalledWith(expect.any(MoneyLoadedEvent));
       expect(spy).toHaveBeenCalledWith(
         expect.objectContaining({
           aggregateId: atm.id.value,
           aggregateType: AggregateType.Atm,
-          payload: { loadedMoney: Money.add(Money.Dollar, Money.Dollar).toCoinsAndNotes() },
+          payload: { loadedMoney: Money.Quarter.toCoinsAndNotes() },
         }),
       );
     });

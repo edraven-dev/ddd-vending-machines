@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { connectGrpcMicroservice } from '@vending-machines/shared';
+import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared';
 import { join } from 'node:path';
 
 import { AppModule } from './app/app.module';
@@ -21,9 +21,8 @@ async function bootstrap() {
     protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
     url: process.env.GRPC_URL || 'localhost:40051',
   });
-  await app.startAllMicroservices();
   const port = process.env.PORT || 3000;
-  await app.listen(port);
+  await startHybridApp(app, port);
   Logger.log(`🚀 Application is running on: http://localhost:${port}/${globalPrefix}`);
 }
 

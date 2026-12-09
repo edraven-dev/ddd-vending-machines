@@ -1,9 +1,9 @@
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { EntityManager, MikroORM } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
-import { randomUUID } from 'crypto';
-import InboxEntity from '../../../../app/database/inbox/inbox.entity';
-import { MikroOrmInbox } from '../../../../app/database/inbox/inbox.repository';
+import { randomUUIDv7 } from 'node:crypto';
+import { InboxEntity } from '../lib/inbox/inbox.entity';
+import { MikroOrmInbox } from '../lib/inbox/mikro-orm-inbox';
 
 describe('MikroOrmInbox', () => {
   const queryBuilder = {
@@ -32,7 +32,7 @@ describe('MikroOrmInbox', () => {
   describe('#tryRecord', () => {
     it('should insert the event for the consumer and ignore a conflict', async () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 1 });
-      const eventId = randomUUID();
+      const eventId = randomUUIDv7();
 
       await inbox.tryRecord('atm.balance-changed', eventId);
 
@@ -46,13 +46,13 @@ describe('MikroOrmInbox', () => {
     it('should return true when the event was recorded now', async () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 1 });
 
-      await expect(inbox.tryRecord('atm.balance-changed', randomUUID())).resolves.toBe(true);
+      await expect(inbox.tryRecord('atm.balance-changed', randomUUIDv7())).resolves.toBe(true);
     });
 
     it('should return false when the event was already recorded', async () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 0 });
 
-      await expect(inbox.tryRecord('atm.balance-changed', randomUUID())).resolves.toBe(false);
+      await expect(inbox.tryRecord('atm.balance-changed', randomUUIDv7())).resolves.toBe(false);
     });
 
     it('should build an insert that does nothing when the event was already recorded', () => {
@@ -64,7 +64,7 @@ describe('MikroOrmInbox', () => {
 
       const query = orm.em
         .createQueryBuilder(InboxEntity)
-        .insert({ consumer: 'atm.balance-changed', eventId: randomUUID() })
+        .insert({ consumer: 'atm.balance-changed', eventId: randomUUIDv7() })
         .onConflict(['consumer', 'eventId'])
         .ignore()
         .getQuery();

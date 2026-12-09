@@ -1,0 +1,51 @@
+import type { Channel } from 'amqplib';
+import { DEAD_LETTER_EXCHANGE_NAME, EXCHANGE_NAME, UNROUTED_EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../constants';
+import type { AmqpRetryOptions } from './amqp.options';
+
+export type TopologyChannel = Pick<Channel, 'assertExchange' | 'assertQueue' | 'bindQueue'>;
+
+export interface SubscriptionTopology {
+  queue: string;
+  routingKey: string;
+}
+
+export const deadLetterQueueOf = (queue: string): string => `${queue}.dlx`;
+
+const deadLetterRoutingKeyOf = (queue: string): string => deadLetterQueueOf(queue).split('.').slice(1).join('.');
+
+export const assertEventsExchange = async (channel: TopologyChannel): Promise<void> => {
+  await channel.assertExchange(UNROUTED_EXCHANGE_NAME, 'fanout', { durable: true });
+  await channel.assertQueue(UNROUTED_QUEUE_NAME, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
+  await channel.bindQueue(UNROUTED_QUEUE_NAME, UNROUTED_EXCHANGE_NAME, '');
+  await channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true, alternateExchange: UNROUTED_EXCHANGE_NAME });
+};
+
+export const assertSubscription = async (
+  channel: TopologyChannel,
+  { queue, routingKey }: SubscriptionTopology,
+  retry: AmqpRetryOptions,
+): Promise<void> => {
+  const deadLetterQueue = deadLetterQueueOf(queue);
+  const deadLetterRoutingKey = deadLetterRoutingKeyOf(queue);
+  await channel.assertExchange(DEAD_LETTER_EXCHANGE_NAME, 'direct', { durable: true });
+  await channel.assertQueue(deadLetterQueue, {
+    durable: true,
+    arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' },
+  });
+  await channel.bindQueue(deadLetterQueue, DEAD_LETTER_EXCHANGE_NAME, deadLetterRoutingKey);
+  await channel.assertQueue(queue, {
+    durable: true,
+    deadLetterExchange: DEAD_LETTER_EXCHANGE_NAME,
+    arguments: {
+      'x-queue-type': 'quorum',
+      'x-delivery-limit': retry.deliveryLimit,
+      'x-dead-letter-routing-key': deadLetterRoutingKey,
+      'x-dead-letter-strategy': 'at-least-once',
+      'x-overflow': 'reject-publish',
+      'x-delayed-retry-type': 'failed',
+      'x-delayed-retry-min': retry.minDelayMs,
+      'x-delayed-retry-max': retry.maxDelayMs,
+    },
+  });
+  await channel.bindQueue(queue, EXCHANGE_NAME, routingKey);
+};

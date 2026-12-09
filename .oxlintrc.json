@@ -150,7 +150,7 @@
       }
     },
     {
-      "files": ["**/*.spec.ts", "**/*.e2e-spec.ts", "**/*.test.ts"],
+      "files": ["**/*.spec.ts", "**/*.e2e-spec.ts", "**/*.int-spec.ts", "**/*.test.ts"],
       "env": {
         "vitest": true
       },

@@ -30,6 +30,7 @@ pnpm build                         # build everything (Turborepo caches unchange
 pnpm lint                          # oxlint, type-aware
 pnpm typecheck                     # tsc (svelte-check for the frontend)
 pnpm test                          # Vitest
+pnpm turbo run test:integration    # suites against RabbitMQ and Postgres (docker compose up -d)
 pnpm format                        # oxfmt (pnpm format:check in CI)
 pnpm turbo run test --filter=atm   # any task for one package
 ```
@@ -56,13 +57,23 @@ The apps also apply pending migrations on startup.
 Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) health checks for Kubernetes probes:
 
 - `GET /api/health/live` runs no checks, so it fails only when the process can't answer
-- `GET /api/health/ready` pings Postgres and checks the RabbitMQ connection (management also checks Redis), and returns 503 when one of them is down
+- `GET /api/health/ready` pings Postgres, checks that the app can publish to RabbitMQ and consumes every queue it subscribes to (management also checks Redis), and returns 503 with the reason when one of them is not ready
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
 
 ## CI and Docker
 
-CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
+CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
+
+## Upgrade note: RabbitMQ topology
+
+The events lib now declares its queues with broker-side retry and its exchange with an alternate exchange. RabbitMQ refuses to redeclare a queue or exchange with other arguments, and an app that hits that refusal does not start. Before deploying the version that introduced this, in each environment:
+
+1. Stop publishing (atm, snack-machine and management traffic), let management and event-store drain their queues, then stop all four apps, so that no old instance declares the exchange again.
+2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Keep `ex.vending-machines.events.dlx` and every `*.dlx` queue.
+3. Deploy and start the apps; they declare everything again.
+
+Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Redis volume.
 
 ## Upgrade note: BullMQ 6
 

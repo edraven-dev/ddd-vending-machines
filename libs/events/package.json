@@ -6,15 +6,21 @@
   "exports": {
     ".": "./src/index.ts",
     "./amqp": "./src/amqp.ts",
+    "./inbox": "./src/inbox.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
     "lint": "oxlint -c ../../.oxlintrc.json --type-aware",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=./test-results/test-results.xml"
+    "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=./test-results/test-results.xml",
+    "test:integration": "vitest run --config vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=./test-results/integration.xml"
   },
   "dependencies": {
+    "@mikro-orm/core": "catalog:",
+    "@mikro-orm/decorators": "catalog:",
+    "@mikro-orm/nestjs": "catalog:",
+    "@mikro-orm/postgresql": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/cqrs": "catalog:",
@@ -24,7 +30,8 @@
     "amqplib": "catalog:",
     "bson": "catalog:",
     "reflect-metadata": "catalog:",
-    "rxjs": "catalog:"
+    "rxjs": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@nestjs/testing": "catalog:",

@@ -2,6 +2,7 @@ import { Id } from '@vending-machines/shared';
 import * as eventDeclarations from '../event-declarations';
 import { BalanceChangedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
+import { DomainEvent } from '../lib/domain-event';
 import { EventType } from '../lib/event-type';
 
 describe('DomainEvent', () => {
@@ -34,5 +35,24 @@ describe('DomainEvent', () => {
 
     expect(new Set(eventTypes)).toStrictEqual(new Set(Object.values(EventType)));
     expect(eventTypes).toHaveLength(Object.values(EventType).length);
+  });
+
+  it('should refuse a payload that the schema of its class rejects', () => {
+    expect(
+      () =>
+        new BalanceChangedEvent({
+          aggregateId: Id.generate(),
+          aggregateType: AggregateType.Atm,
+          payload: { delta: 'lots' },
+        }),
+    ).toThrow('BalanceChangedEvent has an invalid payload');
+  });
+
+  it('should refuse an event class that declares no event type or payload schema', () => {
+    class IncompleteEvent extends DomainEvent<Record<string, never>> {}
+
+    expect(
+      () => new IncompleteEvent({ aggregateId: Id.generate(), aggregateType: AggregateType.Atm, payload: {} }),
+    ).toThrow('IncompleteEvent must declare a static eventType and payloadSchema');
   });
 });

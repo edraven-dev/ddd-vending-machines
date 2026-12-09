@@ -1,8 +1,7 @@
-import { Global, MiddlewareConsumer, Module, NestModule, Provider } from '@nestjs/common';
+import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { AmqpHealthIndicator } from '@vending-machines/events/amqp';
 import {
-  APP_NAME_TOKEN,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -11,13 +10,17 @@ import { HealthModule } from '@vending-machines/shared/health';
 import { DatabaseModule } from './database/database.module';
 import { SnackMachineModule } from './snack-machine/snack-machine.module';
 
-const AppNameProvider: Provider = { provide: APP_NAME_TOKEN, useValue: 'snack-machine' };
-
-@Global()
 @Module({
-  imports: [DatabaseModule, EventsModule, SnackMachineModule, HealthModule.forRoot([AmqpHealthIndicator])],
-  providers: [AppNameProvider, ValidationProvider, InvalidOperationExceptionFilterProvider],
-  exports: [AppNameProvider],
+  imports: [
+    DatabaseModule,
+    EventsModule.forRoot({
+      appName: 'snack-machine',
+      url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
+    }),
+    SnackMachineModule,
+    HealthModule.forRoot([AmqpHealthIndicator]),
+  ],
+  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
