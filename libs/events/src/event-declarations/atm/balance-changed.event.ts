@@ -5,7 +5,9 @@ import { amountSchema } from '../../lib/payload-schemas';
 
 const payloadSchema = z.object({ delta: amountSchema });
 
-export class BalanceChangedEvent extends DomainEvent<z.infer<typeof payloadSchema>> {
+type BalanceChangedEventPayload = z.infer<typeof payloadSchema>;
+
+export class BalanceChangedEvent extends DomainEvent<BalanceChangedEventPayload> {
   static override readonly eventType = EventType.BalanceChanged;
   static override readonly payloadSchema = payloadSchema;
 }

@@ -10,7 +10,9 @@ const payloadSchema = z.object({
   snackPrice: formattedPriceSchema,
 });
 
-export class SnacksLoadedEvent extends DomainEvent<z.infer<typeof payloadSchema>> {
+type SnacksLoadedEventPayload = z.infer<typeof payloadSchema>;
+
+export class SnacksLoadedEvent extends DomainEvent<SnacksLoadedEventPayload> {
   static override readonly eventType = EventType.SnacksLoaded;
   static override readonly payloadSchema = payloadSchema;
 }

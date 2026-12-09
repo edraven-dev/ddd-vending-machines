@@ -5,7 +5,9 @@ import { coinsAndNotesSchema } from '../../lib/payload-schemas';
 
 const payloadSchema = z.object({ insertedMoney: coinsAndNotesSchema });
 
-export class MoneyInsertedEvent extends DomainEvent<z.infer<typeof payloadSchema>> {
+type MoneyInsertedEventPayload = z.infer<typeof payloadSchema>;
+
+export class MoneyInsertedEvent extends DomainEvent<MoneyInsertedEventPayload> {
   static override readonly eventType = EventType.MoneyInserted;
   static override readonly payloadSchema = payloadSchema;
 }

@@ -4,7 +4,9 @@ import { EventType } from '../../lib/event-type';
 
 const payloadSchema = z.object({});
 
-export class HeadOfficeCreatedEvent extends DomainEvent<z.infer<typeof payloadSchema>> {
+type HeadOfficeCreatedEventPayload = z.infer<typeof payloadSchema>;
+
+export class HeadOfficeCreatedEvent extends DomainEvent<HeadOfficeCreatedEventPayload> {
   static override readonly eventType = EventType.HeadOfficeCreated;
   static override readonly payloadSchema = payloadSchema;
 }
