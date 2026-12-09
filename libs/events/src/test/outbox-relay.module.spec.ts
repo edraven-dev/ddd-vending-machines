@@ -1,0 +1,52 @@
+import { MikroORM } from '@mikro-orm/core';
+import { type DynamicModule, Global, Module } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { AmqpService } from '../lib/amqp/amqp.service';
+import { OutboxRelay } from '../lib/outbox/outbox-relay';
+import { OutboxRelayModule } from '../lib/outbox/outbox-relay.module';
+import { OUTBOX_RELAY_OPTIONS, type OutboxRelayOptions } from '../lib/outbox/outbox-relay.options';
+
+@Global()
+@Module({
+  providers: [
+    { provide: MikroORM, useValue: {} },
+    { provide: AmqpService, useValue: {} },
+  ],
+  exports: [MikroORM, AmqpService],
+})
+class AppGlobalsModule {}
+
+describe('OutboxRelayModule', () => {
+  let module: TestingModule | undefined;
+
+  const compile = async (relayModule: DynamicModule): Promise<TestingModule> => {
+    module = await Test.createTestingModule({ imports: [AppGlobalsModule, relayModule] }).compile();
+    return module;
+  };
+
+  afterEach(async () => {
+    await module?.close();
+    module = undefined;
+  });
+
+  it("should provide the relay with the default options, built on the app's ORM and AMQP service", async () => {
+    const compiled = await compile(OutboxRelayModule.forRoot());
+
+    expect(compiled.get<OutboxRelayOptions>(OUTBOX_RELAY_OPTIONS)).toStrictEqual({
+      pollIntervalMs: 1_000,
+      batchSize: 100,
+      maxRetryDelayMs: 30_000,
+    });
+    expect(compiled.get(OutboxRelay)).toBeInstanceOf(OutboxRelay);
+  });
+
+  it.each([
+    [{ pollIntervalMs: 250 }, { pollIntervalMs: 250, batchSize: 100, maxRetryDelayMs: 30_000 }],
+    [{ batchSize: 10 }, { pollIntervalMs: 1_000, batchSize: 10, maxRetryDelayMs: 30_000 }],
+    [{ maxRetryDelayMs: 5_000 }, { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 5_000 }],
+  ])('should let an app override %j and keep the other defaults', async (overrides, expected) => {
+    const compiled = await compile(OutboxRelayModule.forRoot(overrides));
+
+    expect(compiled.get<OutboxRelayOptions>(OUTBOX_RELAY_OPTIONS)).toStrictEqual(expected);
+  });
+});

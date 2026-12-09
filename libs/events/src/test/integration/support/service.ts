@@ -38,17 +38,16 @@ export const subscriptionTo = (queue: string, handler: Subscription['handler']):
 });
 
 export interface Logs {
+  log: MockInstance<typeof Logger.log>;
   warn: MockInstance<typeof Logger.warn>;
   error: MockInstance<typeof Logger.error>;
 }
 
-export const muteLogs = (): Logs => {
-  vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
-  return {
-    warn: vi.spyOn(Logger, 'warn').mockImplementation(() => undefined),
-    error: vi.spyOn(Logger, 'error').mockImplementation(() => undefined),
-  };
-};
+export const muteLogs = (): Logs => ({
+  log: vi.spyOn(Logger, 'log').mockImplementation(() => undefined),
+  warn: vi.spyOn(Logger, 'warn').mockImplementation(() => undefined),
+  error: vi.spyOn(Logger, 'error').mockImplementation(() => undefined),
+});
 
 export const loggedWith = (spy: MockInstance, text: string): boolean =>
   spy.mock.calls.some((call) => call.some((argument) => typeof argument === 'string' && argument.includes(text)));
