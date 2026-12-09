@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { AmqpHealthIndicator } from '@vending-machines/events/amqp';
+import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
@@ -21,6 +22,7 @@ import { ManagementModule } from './management/management.module';
       appName: 'management',
       url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
     }),
+    OutboxRelayModule.forRoot(),
     ManagementModule,
     HealthModule.forRoot([AmqpHealthIndicator, RedisHealthIndicator]),
   ],

@@ -3,6 +3,8 @@ import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
+import { AggregateType, HeadOfficeCreatedEvent } from '@vending-machines/events';
+import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
 import HeadOfficeAtmEntity from '../../../../app/database/management/head-office-atm.entity';
 import HeadOfficeSnackMachineEntity from '../../../../app/database/management/head-office-snack-machine.entity';
@@ -43,10 +45,35 @@ describe('MikroOrmHeadOfficeRepository', () => {
   const entityManager = {
     flush: vi.fn<EntityManager['flush']>(),
     getReference: vi.fn<EntityManager['getReference']>(),
-    remove: vi.fn<() => Pick<EntityManager, 'flush'>>(() => ({ flush: vi.fn<EntityManager['flush']>() })),
+    remove: vi.fn<EntityManager['remove']>(),
+  };
+  const staged: object[][] = [];
+  const outbox = {
+    persist: vi.fn<Outbox['persist']>((events) => {
+      staged.push([...events]);
+    }),
   };
   let repository: MikroOrmHeadOfficeRepository;
   let ormRepository: EntityRepository<HeadOfficeEntity>;
+
+  const aCreatedHeadOffice = (): HeadOffice => {
+    const headOffice = new HeadOffice(id, atmIds, snackMachineIds, expiresAt);
+    headOffice.apply(
+      new HeadOfficeCreatedEvent({ aggregateId: id, aggregateType: AggregateType.HeadOffice, payload: {} }),
+    );
+    return headOffice;
+  };
+
+  const aDeletedHeadOffice = (): HeadOffice => {
+    const headOffice = new HeadOffice(id, atmIds, snackMachineIds, expiresAt);
+    headOffice.delete();
+    return headOffice;
+  };
+
+  const givenNoExistingEntity = (): void => {
+    vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+    vi.spyOn(ormRepository, 'create').mockImplementation(() => new HeadOfficeEntity());
+  };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -60,6 +87,10 @@ describe('MikroOrmHeadOfficeRepository', () => {
           provide: EntityManager,
           useValue: entityManager,
         },
+        {
+          provide: Outbox,
+          useValue: outbox,
+        },
       ],
     }).compile();
 
@@ -68,6 +99,7 @@ describe('MikroOrmHeadOfficeRepository', () => {
   });
 
   afterEach(() => {
+    staged.length = 0;
     vi.clearAllMocks();
     vi.restoreAllMocks();
   });
@@ -193,16 +225,41 @@ describe('MikroOrmHeadOfficeRepository', () => {
       expect(create).toHaveBeenCalledWith(HeadOfficeMapper.toPersistence(headOffice));
     });
 
-    it('should call entityManager.flush', async () => {
-      const headOfficeEntity = createHeadOfficeEntity(id, atmIds, snackMachineIds, expiresAt);
-      vi.spyOn(headOfficeEntity, 'assign').mockReturnThis();
-      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => headOfficeEntity);
-      const headOffice = new HeadOffice(id, atmIds, snackMachineIds, expiresAt);
-      headOffice.cash = Money.Dollar;
+    it('should stage the events of the head office in the outbox, then flush once', async () => {
+      givenNoExistingEntity();
+      const headOffice = aCreatedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
 
       await repository.save(headOffice);
 
-      expect(entityManager.flush).toHaveBeenCalled();
+      expect(staged).toStrictEqual([events]);
+      expect(entityManager.flush).toHaveBeenCalledOnce();
+      expect(outbox.persist.mock.invocationCallOrder[0]).toBeLessThan(entityManager.flush.mock.invocationCallOrder[0]);
+    });
+
+    it('should clear the events of the head office only after flushing them', async () => {
+      givenNoExistingEntity();
+      const headOffice = aCreatedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
+      let eventsWhenFlushed: object[] = [];
+      entityManager.flush.mockImplementationOnce(async () => {
+        eventsWhenFlushed = [...headOffice.getUncommittedEvents()];
+      });
+
+      await repository.save(headOffice);
+
+      expect(eventsWhenFlushed).toStrictEqual(events);
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
+    });
+
+    it('should keep the events of the head office if the flush fails', async () => {
+      givenNoExistingEntity();
+      const headOffice = aCreatedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
+      entityManager.flush.mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(repository.save(headOffice)).rejects.toThrow('connection lost');
+      expect(headOffice.getUncommittedEvents()).toStrictEqual(events);
     });
   });
 
@@ -210,20 +267,48 @@ describe('MikroOrmHeadOfficeRepository', () => {
     it('should call entityManager.getReference with proper id', async () => {
       const getReference = entityManager.getReference.mockImplementation(() => new HeadOfficeEntity());
 
-      await repository.delete(id);
+      await repository.delete(aDeletedHeadOffice());
 
       expect(getReference).toHaveBeenCalledWith(HeadOfficeEntity, id.value);
     });
 
-    it('should remove the reference returned by entityManager.getReference and flush', async () => {
+    it('should remove the reference and stage the events of the head office in the outbox, then flush once', async () => {
       const headOfficeRef = new HeadOfficeEntity();
       entityManager.getReference.mockImplementation(() => headOfficeRef);
-      const remove = entityManager.remove.mockImplementation(() => entityManager);
+      const headOffice = aDeletedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
 
-      await repository.delete(id);
+      await repository.delete(headOffice);
 
-      expect(remove).toHaveBeenCalledWith(headOfficeRef);
-      expect(entityManager.flush).toHaveBeenCalled();
+      expect(entityManager.remove.mock.calls).toStrictEqual([[headOfficeRef]]);
+      expect(staged).toStrictEqual([events]);
+      expect(entityManager.flush).toHaveBeenCalledOnce();
+      const [flushOrder] = entityManager.flush.mock.invocationCallOrder;
+      expect(entityManager.remove.mock.invocationCallOrder[0]).toBeLessThan(flushOrder);
+      expect(outbox.persist.mock.invocationCallOrder[0]).toBeLessThan(flushOrder);
+    });
+
+    it('should clear the events of the head office only after flushing them', async () => {
+      const headOffice = aDeletedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
+      let eventsWhenFlushed: object[] = [];
+      entityManager.flush.mockImplementationOnce(async () => {
+        eventsWhenFlushed = [...headOffice.getUncommittedEvents()];
+      });
+
+      await repository.delete(headOffice);
+
+      expect(eventsWhenFlushed).toStrictEqual(events);
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
+    });
+
+    it('should keep the events of the head office if the flush fails', async () => {
+      const headOffice = aDeletedHeadOffice();
+      const events = [...headOffice.getUncommittedEvents()];
+      entityManager.flush.mockRejectedValueOnce(new Error('connection lost'));
+
+      await expect(repository.delete(headOffice)).rejects.toThrow('connection lost');
+      expect(headOffice.getUncommittedEvents()).toStrictEqual(events);
     });
   });
 });

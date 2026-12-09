@@ -1,6 +1,5 @@
 import { MikroORM } from '@mikro-orm/core';
 import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
@@ -12,20 +11,12 @@ import { AtmProtoServiceClient } from '../../../../../app/management/proto-clien
 import { SnackMachineProtoServiceClient } from '../../../../../app/management/proto-clients/snack-machine-proto-service.client';
 
 describe('DeleteHeadOfficeHandler', () => {
-  const headOffice = new HeadOffice(
-    Id.generate(),
-    [Id.generate(), Id.generate()],
-    [Id.generate(), Id.generate()],
-    new Date(),
-  );
-  const [firstAtmId, secondAtmId] = headOffice.atmIds;
-  const [firstSnackMachineId, secondSnackMachineId] = headOffice.snackMachineIds;
+  const [firstAtmId, secondAtmId] = [Id.generate(), Id.generate()];
+  const [firstSnackMachineId, secondSnackMachineId] = [Id.generate(), Id.generate()];
+  let headOffice: HeadOffice;
   const repository = {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
     delete: vi.fn<HeadOfficeRepository['delete']>(),
-  };
-  const eventPublisher = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((headOffice) => headOffice),
   };
   const atmClient = { deleteAtm: vi.fn<AtmProtoServiceClient['deleteAtm']>(async () => undefined) };
   const snackMachineClient = {
@@ -45,13 +36,21 @@ describe('DeleteHeadOfficeHandler', () => {
         DeleteHeadOfficeHandler,
         { provide: MikroORM, useValue: orm },
         { provide: HeadOfficeRepository, useValue: repository },
-        { provide: EventPublisher, useValue: eventPublisher },
         { provide: AtmProtoServiceClient, useValue: atmClient },
         { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
       ],
     }).compile();
 
     handler = module.get<DeleteHeadOfficeHandler>(DeleteHeadOfficeHandler);
+  });
+
+  beforeEach(() => {
+    headOffice = new HeadOffice(
+      Id.generate(),
+      [firstAtmId, secondAtmId],
+      [firstSnackMachineId, secondSnackMachineId],
+      new Date(),
+    );
   });
 
   afterEach(() => {
@@ -61,8 +60,6 @@ describe('DeleteHeadOfficeHandler', () => {
 
   describe('#execute', () => {
     it('should call headOfficeRepository.findOne with proper id', async () => {
-      vi.spyOn(headOffice, 'commit').mockResolvedValue();
-
       await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
 
       expect(repository.findOne).toHaveBeenCalledWith(headOffice.id);
@@ -77,9 +74,11 @@ describe('DeleteHeadOfficeHandler', () => {
       expect(repository.delete).not.toHaveBeenCalled();
     });
 
-    it('should delete every ATM and every snack machine, then apply HeadOfficeDeletedEvent, delete the head office and commit', async () => {
-      const apply = vi.spyOn(headOffice, 'apply');
-      const commit = vi.spyOn(headOffice, 'commit').mockResolvedValue();
+    it('should delete every ATM and every snack machine, then delete the head office holding its HeadOfficeDeletedEvent', async () => {
+      let eventsWhenDeleted: object[] = [];
+      repository.delete.mockImplementationOnce((deleted) => {
+        eventsWhenDeleted = [...deleted.getUncommittedEvents()];
+      });
 
       await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
 
@@ -88,15 +87,32 @@ describe('DeleteHeadOfficeHandler', () => {
         [firstSnackMachineId.value],
         [secondSnackMachineId.value],
       ]);
-      expect(apply).toHaveBeenCalledWith(expect.any(HeadOfficeDeletedEvent));
-      expect(repository.delete).toHaveBeenCalledWith(headOffice.id);
-      expect(repository.delete.mock.invocationCallOrder[0]).toBeLessThan(commit.mock.invocationCallOrder[0]);
+      expect(repository.delete.mock.calls).toStrictEqual([[headOffice]]);
+      expect(eventsWhenDeleted).toStrictEqual([expect.any(HeadOfficeDeletedEvent)]);
+      expect(eventsWhenDeleted).toMatchObject([{ aggregateId: headOffice.id.value }]);
+    });
+
+    it('should delete the head office only once every machine delete has finished', async () => {
+      let finishAtmDelete: () => void = () => undefined;
+      atmClient.deleteAtm.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishAtmDelete = resolve;
+        }),
+      );
+
+      const execution = handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(repository.delete).not.toHaveBeenCalled();
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
+      finishAtmDelete();
+      await execution;
+      expect(repository.delete).toHaveBeenCalledOnce();
     });
 
     it('should rethrow a failed ATM delete and keep the head office, after still deleting every other machine', async () => {
       const error = new ServiceUnavailableException();
       atmClient.deleteAtm.mockImplementation(failingFor(firstAtmId, error));
-      const commit = vi.spyOn(headOffice, 'commit').mockResolvedValue();
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
       expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[firstAtmId.value], [secondAtmId.value]]);
@@ -105,13 +121,12 @@ describe('DeleteHeadOfficeHandler', () => {
         [secondSnackMachineId.value],
       ]);
       expect(repository.delete).not.toHaveBeenCalled();
-      expect(commit).not.toHaveBeenCalled();
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
     });
 
     it('should rethrow a failed snack machine delete and keep the head office, after still deleting every other machine', async () => {
       const error = new GatewayTimeoutException();
       snackMachineClient.deleteSnackMachine.mockImplementation(failingFor(secondSnackMachineId, error));
-      const commit = vi.spyOn(headOffice, 'commit').mockResolvedValue();
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
       expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[firstAtmId.value], [secondAtmId.value]]);
@@ -120,7 +135,7 @@ describe('DeleteHeadOfficeHandler', () => {
         [secondSnackMachineId.value],
       ]);
       expect(repository.delete).not.toHaveBeenCalled();
-      expect(commit).not.toHaveBeenCalled();
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
     });
 
     it('should wait for every machine delete before failing', async () => {
@@ -151,19 +166,17 @@ describe('DeleteHeadOfficeHandler', () => {
       snackMachineClient.deleteSnackMachine.mockImplementation(
         failingFor(firstSnackMachineId, new GatewayTimeoutException()),
       );
-      const commit = vi.spyOn(headOffice, 'commit').mockResolvedValue();
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(atmError);
       expect(repository.delete).not.toHaveBeenCalled();
-      expect(commit).not.toHaveBeenCalled();
+      expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
     });
 
-    it('should not commit when the head office delete fails', async () => {
-      repository.delete.mockRejectedValueOnce(new Error('connection lost'));
-      const commit = vi.spyOn(headOffice, 'commit').mockResolvedValue();
+    it('should rethrow a failed head office delete', async () => {
+      const error = new Error('connection lost');
+      repository.delete.mockRejectedValueOnce(error);
 
-      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toThrow('connection lost');
-      expect(commit).not.toHaveBeenCalled();
+      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
     });
   });
 });

@@ -19,7 +19,6 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
   async execute({ id, atmId, snackMachineId }: CreateHeadOfficeCommand) {
     const headOffice = this.headOfficeFactory.create(id, [atmId], [snackMachineId]);
     await this.headOfficeRepository.save(headOffice);
-    await headOffice.commit();
 
     try {
       await allSettledOrThrow([
