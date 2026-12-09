@@ -1,6 +1,6 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext } from '@mikro-orm/decorators/legacy';
-import { CommandHandler, EventPublisher, ICommandHandler } from '@nestjs/cqrs';
+import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { SnackMachineRepository } from '../../snack-machine.repository.interface';
 import { DeleteSnackMachineCommand } from '../impl/delete-snack-machine.command';
 
@@ -9,19 +9,16 @@ export class DeleteSnackMachineHandler implements ICommandHandler<DeleteSnackMac
   constructor(
     private readonly orm: MikroORM, // MikroORM needed for @CreateRequestContext()
     private readonly snackMachineRepository: SnackMachineRepository,
-    private readonly eventPublisher: EventPublisher,
   ) {}
 
   @CreateRequestContext()
   async execute({ id }: DeleteSnackMachineCommand) {
-    const existingSnackMachine = await this.snackMachineRepository.findOne(id);
-    if (!existingSnackMachine) {
+    const snackMachine = await this.snackMachineRepository.findOne(id);
+    if (!snackMachine) {
       return;
     }
 
-    const snackMachine = this.eventPublisher.mergeObjectContext(existingSnackMachine);
     snackMachine.delete();
-    await this.snackMachineRepository.delete(id);
-    await snackMachine.commit();
+    await this.snackMachineRepository.delete(snackMachine);
   }
 }

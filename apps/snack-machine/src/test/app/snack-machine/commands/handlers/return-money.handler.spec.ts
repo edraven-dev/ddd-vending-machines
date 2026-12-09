@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { ReturnMoneyHandler } from '../../../../../app/snack-machine/commands/handlers/return-money.handler';
@@ -11,24 +10,16 @@ describe('ReturnMoneyHandler', () => {
   const snackMachine = {
     id: Id.generate(),
     returnMoney: vi.fn<SnackMachine['returnMoney']>(),
-    commit: vi.fn<SnackMachine['commit']>(),
   };
   const repositoryMock = {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
-  };
   let handler: ReturnMoneyHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        ReturnMoneyHandler,
-        { provide: SnackMachineRepository, useValue: repositoryMock },
-        { provide: EventPublisher, useValue: eventPublisherMock },
-      ],
+      providers: [ReturnMoneyHandler, { provide: SnackMachineRepository, useValue: repositoryMock }],
     }).compile();
 
     handler = module.get<ReturnMoneyHandler>(ReturnMoneyHandler);
@@ -66,12 +57,12 @@ describe('ReturnMoneyHandler', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should call snackMachine.commit', async () => {
-      const id = snackMachine.id;
+    it('should save the snack machine after returning the money, so that its event is staged', async () => {
+      await handler.execute(new ReturnMoneyCommand(snackMachine.id));
 
-      await handler.execute(new ReturnMoneyCommand(id));
-
-      expect(snackMachine.commit).toHaveBeenCalled();
+      expect(snackMachine.returnMoney.mock.invocationCallOrder[0]).toBeLessThan(
+        repositoryMock.save.mock.invocationCallOrder[0],
+      );
     });
   });
 });

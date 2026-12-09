@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
@@ -16,24 +15,16 @@ describe('LoadSnacksHandler', () => {
     id: Id.generate(),
     getSnackPile: vi.fn<SnackMachine['getSnackPile']>(() => snackPile),
     loadSnacks: vi.fn<SnackMachine['loadSnacks']>(),
-    commit: vi.fn<SnackMachine['commit']>(),
   };
   const repositoryMock = {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
-  };
   let handler: LoadSnacksHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        LoadSnacksHandler,
-        { provide: SnackMachineRepository, useValue: repositoryMock },
-        { provide: EventPublisher, useValue: eventPublisherMock },
-      ],
+      providers: [LoadSnacksHandler, { provide: SnackMachineRepository, useValue: repositoryMock }],
     }).compile();
 
     handler = module.get<LoadSnacksHandler>(LoadSnacksHandler);
@@ -101,14 +92,12 @@ describe('LoadSnacksHandler', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should commit events', async () => {
-      const id = snackMachine.id;
-      const position = 1;
-      const quantity = 10;
+    it('should save the snack machine after loading the snacks, so that its event is staged', async () => {
+      await handler.execute(new LoadSnacksCommand(snackMachine.id, 1, 10));
 
-      await handler.execute(new LoadSnacksCommand(id, position, quantity));
-
-      expect(snackMachine.commit).toHaveBeenCalled();
+      expect(snackMachine.loadSnacks.mock.invocationCallOrder[0]).toBeLessThan(
+        repositoryMock.save.mock.invocationCallOrder[0],
+      );
     });
   });
 });

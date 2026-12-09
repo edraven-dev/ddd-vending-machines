@@ -1,6 +1,7 @@
 import { EntityManager, EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
+import { Outbox } from '@vending-machines/events/outbox';
 import type { Id } from '@vending-machines/shared';
 import { SnackMachine } from '../../snack-machine/snack-machine';
 import { SnackMachineRepository } from '../../snack-machine/snack-machine.repository.interface';
@@ -13,6 +14,7 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
     @InjectRepository(SnackMachineEntity)
     private readonly snackMachineRepository: EntityRepository<SnackMachineEntity>,
     private readonly em: EntityManager,
+    private readonly outbox: Outbox,
   ) {}
 
   async exists(id: Id): Promise<boolean> {
@@ -44,12 +46,16 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
       this.snackMachineRepository.create(SnackMachineMapper.toPersistence(snackMachine));
     }
 
+    this.outbox.persist(snackMachine.getUncommittedEvents());
     await this.em.flush();
+    snackMachine.uncommit();
   }
 
-  async delete(id: Id): Promise<void> {
-    const snackMachineRef = this.em.getReference(SnackMachineEntity, id.value);
-    await this.em.remove(snackMachineRef).flush();
+  async delete(snackMachine: SnackMachine): Promise<void> {
+    this.em.remove(this.em.getReference(SnackMachineEntity, snackMachine.id.value));
+    this.outbox.persist(snackMachine.getUncommittedEvents());
+    await this.em.flush();
+    snackMachine.uncommit();
   }
 }
 

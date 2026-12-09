@@ -1,6 +1,7 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { AmqpHealthIndicator } from '@vending-machines/events/amqp';
+import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
@@ -17,6 +18,7 @@ import { SnackMachineModule } from './snack-machine/snack-machine.module';
       appName: 'snack-machine',
       url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
     }),
+    OutboxRelayModule.forRoot(),
     SnackMachineModule,
     HealthModule.forRoot([AmqpHealthIndicator]),
   ],

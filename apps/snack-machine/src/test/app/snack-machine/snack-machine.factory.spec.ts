@@ -1,38 +1,30 @@
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { SnackMachineCreatedEvent } from '@vending-machines/events';
+import { AggregateType, SnackMachineCreatedEvent } from '@vending-machines/events';
 import { Id, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
-import { SnackMachine } from '../../../app/snack-machine/snack-machine';
 import { SnackMachineFactory } from '../../../app/snack-machine/snack-machine.factory';
 
 describe('SnackMachineFactory', () => {
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
-  };
   let factory: SnackMachineFactory;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [SnackMachineFactory, { provide: EventPublisher, useValue: eventPublisherMock }],
+      providers: [SnackMachineFactory],
     }).compile();
 
     factory = module.get<SnackMachineFactory>(SnackMachineFactory);
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
-  });
-
   describe('#create', () => {
-    it('should apply SnackMachineCreatedEvent', () => {
-      const spy = vi.spyOn(SnackMachine.prototype, 'apply');
+    it('should raise exactly one SnackMachineCreatedEvent for the new SnackMachine', () => {
       const id = Id.generate();
 
-      factory.create(id);
+      const snackMachine = factory.create(id);
 
-      expect(spy).toHaveBeenCalledWith(expect.any(SnackMachineCreatedEvent));
+      expect(snackMachine.getUncommittedEvents()).toEqual([expect.any(SnackMachineCreatedEvent)]);
+      expect(snackMachine.getUncommittedEvents()).toMatchObject([
+        { aggregateId: id.value, aggregateType: AggregateType.SnackMachine, payload: {} },
+      ]);
     });
 
     it('should return SnackMachine with proper id', () => {
