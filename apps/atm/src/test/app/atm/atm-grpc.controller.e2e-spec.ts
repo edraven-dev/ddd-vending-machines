@@ -1,24 +1,34 @@
-import { status } from '@grpc/grpc-js';
+import { type Client, status } from '@grpc/grpc-js';
 import { ConflictException, INestApplication, NotFoundException } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
-import type { AtmProtoService } from '@vending-machines/proto';
+import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { connectGrpcMicroservice, Id, Money } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AtmGrpcController } from '../../../app/atm/atm-grpc.controller';
 import { AtmService } from '../../../app/atm/atm.service';
 import { CreateAtmCommand } from '../../../app/atm/commands/impl/create-atm.command';
 import { DeleteAtmCommand } from '../../../app/atm/commands/impl/delete-atm.command';
 
+const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
+const protoPath = join(protoDir, 'src/lib/atm/atm.proto');
+
+const deferred = () => {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((onResolve) => {
+    resolve = onResolve;
+  });
+  return { promise, resolve };
+};
+
 describe('AtmGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const atmServiceMock = { loadMoney: vi.fn<AtmService['loadMoney']>() };
-  const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
-  const grpcOptions = { package: 'atm', protoPath: join(protoDir, 'src/lib/atm/atm.proto'), url: 'localhost:40151' };
+  const grpcOptions = { package: 'atm', protoPath, url: 'localhost:40151' };
 
   let app: INestApplication;
   let grpcClient: ClientGrpcProxy;
@@ -127,5 +137,78 @@ describe('AtmGrpcController - e2e', () => {
 
       expect(commandBusMock.execute).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('AtmGrpcController - e2e - closing the app', () => {
+  const atmServiceMock = { loadMoney: vi.fn<AtmService['loadMoney']>() };
+  const grpcOptions = { package: 'atm', protoPath, url: 'localhost:40153' };
+  const request: LoadMoneyRequest = { id: Id.generate().value, money: [1, 1, 1, 1, 1, 1] };
+
+  let app: INestApplication;
+  let grpcClient: ClientGrpcProxy;
+  let atmProtoService: AtmProtoService;
+
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      controllers: [AtmGrpcController],
+      providers: [
+        { provide: CommandBus, useValue: { execute: vi.fn<CommandBus['execute']>() } },
+        { provide: AtmService, useValue: atmServiceMock },
+      ],
+    }).compile();
+
+    app = module.createNestApplication();
+    connectGrpcMicroservice(app, grpcOptions);
+    await app.init();
+    await app.startAllMicroservices();
+
+    grpcClient = ClientProxyFactory.create({ transport: Transport.GRPC, options: grpcOptions });
+    atmProtoService = grpcClient.getService<AtmProtoService>('AtmProtoService');
+    await new Promise<void>((resolve, reject) => {
+      grpcClient
+        .getClientByServiceName<Client>('AtmProtoService')
+        .waitForReady(Date.now() + 5_000, (error) => (error ? reject(error) : resolve()));
+    });
+  });
+
+  afterEach(async () => {
+    grpcClient.close();
+    await app.close();
+  });
+
+  it('should answer a call in flight before the app finishes closing', async () => {
+    const answer = deferred();
+    atmServiceMock.loadMoney.mockReturnValueOnce(answer.promise);
+    const settled: string[] = [];
+    const call = lastValueFrom(atmProtoService.loadMoney(request)).then(() => {
+      settled.push('call answered');
+    });
+    await vi.waitFor(() => expect(atmServiceMock.loadMoney).toHaveBeenCalledOnce(), { timeout: 5_000 });
+    const closeMicroservice = vi.spyOn(app.getMicroservices()[0], 'close');
+
+    const closing = app.close().then(() => {
+      settled.push('app closed');
+    });
+    await vi.waitFor(() => expect(closeMicroservice).toHaveBeenCalledOnce(), { timeout: 5_000 });
+    answer.resolve();
+
+    await call;
+    await closing;
+    expect(settled).toStrictEqual(['call answered', 'app closed']);
+  });
+
+  it('should finish closing at the deadline of a call that never answers', async () => {
+    atmServiceMock.loadMoney.mockReturnValueOnce(deferred().promise);
+    const failure = lastValueFrom(atmProtoService.loadMoney(request, { deadline: Date.now() + 300 })).catch(
+      (error: unknown) => error,
+    );
+    await vi.waitFor(() => expect(atmServiceMock.loadMoney).toHaveBeenCalledOnce(), { timeout: 5_000 });
+    const closeStarted = performance.now();
+
+    await app.close();
+
+    expect(performance.now() - closeStarted).toBeLessThan(2_000);
+    await expect(failure).resolves.toMatchObject({ code: status.DEADLINE_EXCEEDED });
   });
 });
