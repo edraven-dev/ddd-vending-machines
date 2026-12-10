@@ -3,9 +3,10 @@
   "envMode": "loose",
   "globalDependencies": [
     ".nvmrc",
-    ".dockerignore",
+    ".containerignore",
     ".oxlintrc.json",
-    "Dockerfile",
+    "Containerfile",
+    "Containerfile.dockerignore",
     "pnpm-workspace.yaml",
     "tsconfig.base.json",
     ".circleci/**",

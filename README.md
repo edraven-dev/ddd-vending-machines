@@ -17,7 +17,7 @@ pnpm install
 docker compose up -d   # Postgres, Redis, RabbitMQ
 ```
 
-Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Dockerfile` name their images in full (`docker.io/library/...`), so no short-name registry setup is needed.
+Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/library/...`), so no short-name registry setup is needed.
 
 Each service reads its settings from `apps/<app>/.env` (see `.env.example`).
 
@@ -89,7 +89,7 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 
 ## CI and Docker
 
-CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `docker build --build-arg APP=<app> .` (or `podman build` with the same arguments), which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
+CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Podman and Buildah read the build context exclusions from `.containerignore`; Docker reads `Containerfile.dockerignore`, its name for a `Containerfile`'s ignore file. Keep the two identical: CI fails when they differ.
 
 ## Upgrade note: transactional outbox
 
