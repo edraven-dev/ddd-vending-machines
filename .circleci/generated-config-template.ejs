@@ -51,9 +51,6 @@ jobs:
       - run:
           name: Check formatting
           command: pnpm format:check
-      - run:
-          name: Check that the ignore files match
-          command: cmp .containerignore Containerfile.dockerignore
   <% for (let i = 0; i < buildable_projects.length; i++) { %>
   build-<%= buildable_projects[i].id %>:
     <<: *defaults
