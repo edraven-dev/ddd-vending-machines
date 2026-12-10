@@ -22,6 +22,7 @@ describe('MikroOrmEventStoreRepository', () => {
   const anEvent = () => ({
     eventId: randomUUIDv7(),
     eventType: EventType.AtmCreated,
+    schemaVersion: 1,
     timestamp: new Date(),
     aggregateId: randomUUIDv7(),
     aggregateType: AggregateType.Atm,

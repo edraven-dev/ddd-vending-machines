@@ -43,6 +43,21 @@ describe('Outbox messages', () => {
       });
     });
 
+    it('should write the schema version of the event right after its type, in a fixed order of fields', () => {
+      const body: Record<string, unknown> = EJSON.parse(toOutboxRecord(anEvent()).content);
+
+      expect(Object.keys(body)).toStrictEqual([
+        'eventId',
+        'eventType',
+        'schemaVersion',
+        'timestamp',
+        'aggregateId',
+        'aggregateType',
+        'payload',
+      ]);
+      expect(body['schemaVersion']).toBe(1);
+    });
+
     it.each([
       ['a plain object', {}, 'Object is not a domain event'],
       ['an event parsed back from extended JSON', parsedCopyOf(anEvent()), 'Object is not a domain event'],
