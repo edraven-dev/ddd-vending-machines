@@ -1,3 +1,4 @@
+import type { CallOptions } from '@grpc/grpc-js';
 import type { UnloadMoneyDto } from '@vending-machines/shared';
 import type { Observable } from 'rxjs';
 
@@ -14,7 +15,7 @@ export interface DeleteSnackMachineRequest {
 }
 
 export interface SnackMachineProtoService {
-  unloadMoney(request: UnloadMoneyRequest): Observable<UnloadMoneyDto>;
-  createSnackMachine(request: CreateSnackMachineRequest): Observable<void>;
-  deleteSnackMachine(request: DeleteSnackMachineRequest): Observable<void>;
+  unloadMoney(request: UnloadMoneyRequest, options?: CallOptions): Observable<UnloadMoneyDto>;
+  createSnackMachine(request: CreateSnackMachineRequest, options?: CallOptions): Observable<void>;
+  deleteSnackMachine(request: DeleteSnackMachineRequest, options?: CallOptions): Observable<void>;
 }

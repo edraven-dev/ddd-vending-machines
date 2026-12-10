@@ -954,6 +954,9 @@ importers:
 
   libs/proto:
     dependencies:
+      '@grpc/grpc-js':
+        specifier: 'catalog:'
+        version: 1.14.7
       '@vending-machines/shared':
         specifier: workspace:*
         version: link:../shared

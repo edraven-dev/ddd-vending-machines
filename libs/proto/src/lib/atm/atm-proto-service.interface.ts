@@ -1,3 +1,4 @@
+import type { CallOptions } from '@grpc/grpc-js';
 import type { CoinsAndNotes } from '@vending-machines/shared';
 import type { Observable } from 'rxjs';
 
@@ -15,7 +16,7 @@ export interface DeleteAtmRequest {
 }
 
 export interface AtmProtoService {
-  loadMoney(request: LoadMoneyRequest): Observable<void>;
-  createAtm(request: CreateAtmRequest): Observable<void>;
-  deleteAtm(request: DeleteAtmRequest): Observable<void>;
+  loadMoney(request: LoadMoneyRequest, options?: CallOptions): Observable<void>;
+  createAtm(request: CreateAtmRequest, options?: CallOptions): Observable<void>;
+  deleteAtm(request: DeleteAtmRequest, options?: CallOptions): Observable<void>;
 }
