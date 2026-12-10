@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./env": "./src/env.ts",
     "./health": "./src/health.ts",
     "./package.json": "./package.json"
   },
