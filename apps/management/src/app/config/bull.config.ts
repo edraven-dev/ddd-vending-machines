@@ -2,6 +2,7 @@ import { RegisterQueueOptions, RegisterQueueOptionsFactory, SharedBullConfigurat
 import { QueueOptions } from 'bullmq';
 
 export const PRUNE_HEAD_OFFICES_QUEUE_NAME = 'prune-head-offices-queue';
+export const PRUNE_INBOX_QUEUE_NAME = 'prune-inbox-queue';
 
 export class BullConfig implements SharedBullConfigurationFactory, RegisterQueueOptionsFactory {
   createSharedConfiguration(): QueueOptions {
