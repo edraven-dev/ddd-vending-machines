@@ -67,18 +67,16 @@ describe('CreateAtmHandler', () => {
       expect(atmRepository.save).toHaveBeenCalledWith(atm);
     });
 
-    it('should commit events', async () => {
-      const commit = vi.spyOn(Atm.prototype, 'commit');
-      const id = atm.id;
+    it('should save ATM after loading its money, so that its events are saved with it', async () => {
+      const loadMoney = vi.spyOn(Atm.prototype, 'loadMoney');
 
-      await handler.execute(new CreateAtmCommand(id));
+      await handler.execute(new CreateAtmCommand(atm.id));
 
-      expect(commit).toHaveBeenCalled();
+      expect(loadMoney.mock.invocationCallOrder[0]).toBeLessThan(atmRepository.save.mock.invocationCallOrder[0]);
     });
 
     it('should throw ConflictException and save nothing if the ATM already exists', async () => {
       atmRepository.exists.mockResolvedValueOnce(true);
-      const commit = vi.spyOn(Atm.prototype, 'commit');
 
       await expect(handler.execute(new CreateAtmCommand(atm.id))).rejects.toThrow(
         new ConflictException(`Atm with id ${atm.id.value} already exists`),
@@ -86,7 +84,6 @@ describe('CreateAtmHandler', () => {
 
       expect(factory.create).not.toHaveBeenCalled();
       expect(atmRepository.save).not.toHaveBeenCalled();
-      expect(commit).not.toHaveBeenCalled();
     });
 
     it('should check whether the ATM exists and save it in one transaction', async () => {
@@ -102,42 +99,13 @@ describe('CreateAtmHandler', () => {
       await handler.execute(new CreateAtmCommand(atm.id));
 
       expect(inTransactionAt).toEqual([true, true]);
+      expect(transactional).toHaveBeenCalledOnce();
     });
 
-    it('should publish the events only after the transaction committed', async () => {
-      const steps: string[] = [];
-      transactional.mockImplementationOnce(async (callback) => {
-        steps.push('begin transaction');
-        const result = await callback();
-        steps.push('commit transaction');
-        return result;
-      });
-      vi.spyOn(Atm.prototype, 'commit').mockImplementationOnce(async () => {
-        steps.push('publish events');
-      });
-
-      await handler.execute(new CreateAtmCommand(atm.id));
-
-      expect(steps).toStrictEqual(['begin transaction', 'commit transaction', 'publish events']);
-    });
-
-    it('should publish nothing when the transaction fails', async () => {
+    it('should fail the command when the transaction fails', async () => {
       atmRepository.save.mockRejectedValueOnce(new Error('connection lost'));
-      const commit = vi.spyOn(Atm.prototype, 'commit');
 
       await expect(handler.execute(new CreateAtmCommand(atm.id))).rejects.toThrow('connection lost');
-
-      expect(commit).not.toHaveBeenCalled();
-    });
-
-    it('should fail the command when publishing fails after the transaction committed', async () => {
-      const failure = new Error('Publishing event.atm.created failed: timeout');
-      vi.spyOn(Atm.prototype, 'commit').mockRejectedValueOnce(failure);
-
-      await expect(handler.execute(new CreateAtmCommand(atm.id))).rejects.toBe(failure);
-
-      expect(transactional).toHaveBeenCalledOnce();
-      expect(atmRepository.save).toHaveBeenCalledOnce();
     });
   });
 });

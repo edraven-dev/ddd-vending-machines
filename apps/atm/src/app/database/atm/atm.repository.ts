@@ -1,6 +1,7 @@
 import { EntityManager, EntityRepository } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
+import { Outbox } from '@vending-machines/events/outbox';
 import type { Id } from '@vending-machines/shared';
 import { Atm } from '../../atm/atm';
 import { AtmRepository } from '../../atm/atm.repository.interface';
@@ -13,6 +14,7 @@ export class MikroOrmAtmRepository implements AtmRepository {
     @InjectRepository(AtmEntity)
     private readonly atmRepository: EntityRepository<AtmEntity>,
     private readonly em: EntityManager,
+    private readonly outbox: Outbox,
   ) {}
 
   async exists(id: Id): Promise<boolean> {
@@ -38,12 +40,16 @@ export class MikroOrmAtmRepository implements AtmRepository {
       this.atmRepository.create(AtmMapper.toPersistence(atm));
     }
 
+    this.outbox.persist(atm.getUncommittedEvents());
     await this.em.flush();
+    atm.uncommit();
   }
 
-  async delete(id: Id): Promise<void> {
-    const atmRef = this.em.getReference(AtmEntity, id.value);
-    await this.em.remove(atmRef).flush();
+  async delete(atm: Atm): Promise<void> {
+    this.em.remove(this.em.getReference(AtmEntity, atm.id.value));
+    this.outbox.persist(atm.getUncommittedEvents());
+    await this.em.flush();
+    atm.uncommit();
   }
 }
 

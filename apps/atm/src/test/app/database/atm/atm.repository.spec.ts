@@ -1,6 +1,7 @@
 import { EntityManager, EntityRepository } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
+import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
 import { Atm } from '../../../../app/atm/atm';
 import AtmEntity from '../../../../app/database/atm/atm.entity';
@@ -11,10 +12,24 @@ describe('MikroOrmAtmRepository', () => {
   const entityManagerMock = {
     flush: vi.fn<EntityManager['flush']>(),
     getReference: vi.fn<EntityManager['getReference']>(),
-    remove: vi.fn<() => Pick<EntityManager, 'flush'>>(() => ({ flush: vi.fn<EntityManager['flush']>() })),
+    remove: vi.fn<EntityManager['remove']>(),
   };
+  const outbox = { persist: vi.fn<Outbox['persist']>() };
+  let staged: object[][];
   let repository: MikroOrmAtmRepository;
   let ormRepository: EntityRepository<AtmEntity>;
+
+  const anAtmWithEvents = (): Atm => {
+    const atm = new Atm(id);
+    atm.loadMoney(Money.Dollar);
+    return atm;
+  };
+
+  const aDeletedAtm = (): Atm => {
+    const atm = new Atm(id);
+    atm.delete();
+    return atm;
+  };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -25,11 +40,19 @@ describe('MikroOrmAtmRepository', () => {
           useClass: EntityRepository<AtmEntity>,
         },
         { provide: EntityManager, useValue: entityManagerMock },
+        { provide: Outbox, useValue: outbox },
       ],
     }).compile();
 
     repository = module.get<MikroOrmAtmRepository>(MikroOrmAtmRepository);
     ormRepository = module.get<EntityRepository<AtmEntity>>(getRepositoryToken(AtmEntity));
+  });
+
+  beforeEach(() => {
+    staged = [];
+    outbox.persist.mockImplementation((events) => {
+      staged.push([...events]);
+    });
   });
 
   afterEach(() => {
@@ -131,41 +154,95 @@ describe('MikroOrmAtmRepository', () => {
 
       expect(entityManagerMock.flush).toHaveBeenCalled();
     });
+
+    it('should stage the events of the atm in the outbox before flushing', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      const atm = anAtmWithEvents();
+      const events = [...atm.getUncommittedEvents()];
+
+      await repository.save(atm);
+
+      expect(staged).toEqual([events]);
+      expect(outbox.persist.mock.invocationCallOrder[0]).toBeLessThan(
+        entityManagerMock.flush.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should clear the events of the atm only after the flush succeeded', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      const atm = anAtmWithEvents();
+      const uncommit = vi.spyOn(atm, 'uncommit');
+
+      await repository.save(atm);
+
+      expect(entityManagerMock.flush.mock.invocationCallOrder[0]).toBeLessThan(uncommit.mock.invocationCallOrder[0]);
+      expect(atm.getUncommittedEvents()).toEqual([]);
+    });
+
+    it('should keep the events of the atm when the flush fails', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      entityManagerMock.flush.mockRejectedValueOnce(new Error('connection lost'));
+      const atm = anAtmWithEvents();
+      const events = [...atm.getUncommittedEvents()];
+
+      await expect(repository.save(atm)).rejects.toThrow('connection lost');
+
+      expect(atm.getUncommittedEvents()).toEqual(events);
+    });
   });
 
   describe('#delete', () => {
     it('should call entityManager.getReference with proper id', async () => {
-      const atmEntity = new AtmEntity();
-      atmEntity.id = id.value;
-      const getReference = entityManagerMock.getReference.mockImplementation(() => atmEntity);
+      const getReference = entityManagerMock.getReference.mockImplementation(() => new AtmEntity());
 
-      await repository.delete(id);
+      await repository.delete(aDeletedAtm());
 
       expect(getReference).toHaveBeenCalledWith(AtmEntity, id.value);
     });
 
     it('should call entityManager.remove with reference returned by entityManager.getReference', async () => {
-      const atmEntity = new AtmEntity();
-      atmEntity.id = id.value;
       const atmRef = new AtmEntity();
       entityManagerMock.getReference.mockImplementation(() => atmRef);
-      const remove = entityManagerMock.remove.mockImplementation(() => entityManagerMock);
 
-      await repository.delete(id);
+      await repository.delete(aDeletedAtm());
 
-      expect(remove).toHaveBeenCalledWith(atmRef);
+      expect(entityManagerMock.remove).toHaveBeenCalledWith(atmRef);
     });
 
-    it('should call entityManager.flush', async () => {
-      const atmEntity = new AtmEntity();
-      atmEntity.id = id.value;
-      entityManagerMock.getReference.mockImplementation(() => atmEntity);
-      entityManagerMock.remove.mockImplementation(() => entityManagerMock);
-      const flush = entityManagerMock.flush.mockImplementation(() => Promise.resolve());
+    it('should remove the atm and stage its events before a single flush', async () => {
+      const atm = aDeletedAtm();
+      const events = [...atm.getUncommittedEvents()];
 
-      await repository.delete(id);
+      await repository.delete(atm);
 
-      expect(flush).toHaveBeenCalled();
+      expect(staged).toEqual([events]);
+      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
+      const [flushedAt] = entityManagerMock.flush.mock.invocationCallOrder;
+      expect(entityManagerMock.remove.mock.invocationCallOrder[0]).toBeLessThan(flushedAt);
+      expect(outbox.persist.mock.invocationCallOrder[0]).toBeLessThan(flushedAt);
+    });
+
+    it('should clear the events of the atm only after the flush succeeded', async () => {
+      const atm = aDeletedAtm();
+      const uncommit = vi.spyOn(atm, 'uncommit');
+
+      await repository.delete(atm);
+
+      expect(entityManagerMock.flush.mock.invocationCallOrder[0]).toBeLessThan(uncommit.mock.invocationCallOrder[0]);
+      expect(atm.getUncommittedEvents()).toEqual([]);
+    });
+
+    it('should keep the events of the atm when the flush fails', async () => {
+      entityManagerMock.flush.mockRejectedValueOnce(new Error('connection lost'));
+      const atm = aDeletedAtm();
+      const events = [...atm.getUncommittedEvents()];
+
+      await expect(repository.delete(atm)).rejects.toThrow('connection lost');
+
+      expect(atm.getUncommittedEvents()).toEqual(events);
     });
   });
 });

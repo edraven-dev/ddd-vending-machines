@@ -6,7 +6,7 @@ export interface HeadOfficeRepository {
   findByAtmId(atmId: Id): HeadOffice | null | Promise<HeadOffice | null>;
   findExpired(now: Date): HeadOffice[] | Promise<HeadOffice[]>;
   save(headOffice: HeadOffice): void | Promise<void>;
-  delete(id: Id): void | Promise<void>;
+  delete(headOffice: HeadOffice): void | Promise<void>;
 }
 
 export const HeadOfficeRepository = Symbol('HeadOfficeRepository');

@@ -1,6 +1,7 @@
 import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
+import { Outbox } from '@vending-machines/events/outbox';
 import type { Id } from '@vending-machines/shared';
 import { HeadOffice } from '../../management/head-office';
 import { HeadOfficeRepository } from '../../management/head-office.repository.interface';
@@ -13,6 +14,7 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
     @InjectRepository(HeadOfficeEntity)
     private readonly headOfficeRepository: EntityRepository<HeadOfficeEntity>,
     private readonly em: EntityManager,
+    private readonly outbox: Outbox,
   ) {}
 
   async findOne(id: Id): Promise<HeadOffice | null> {
@@ -62,12 +64,16 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
       this.headOfficeRepository.create(HeadOfficeMapper.toPersistence(headOffice));
     }
 
+    this.outbox.persist(headOffice.getUncommittedEvents());
     await this.em.flush();
+    headOffice.uncommit();
   }
 
-  async delete(id: Id): Promise<void> {
-    const headOfficeRef = this.em.getReference(HeadOfficeEntity, id.value);
-    await this.em.remove(headOfficeRef).flush();
+  async delete(headOffice: HeadOffice): Promise<void> {
+    this.em.remove(this.em.getReference(HeadOfficeEntity, headOffice.id.value));
+    this.outbox.persist(headOffice.getUncommittedEvents());
+    await this.em.flush();
+    headOffice.uncommit();
   }
 }
 

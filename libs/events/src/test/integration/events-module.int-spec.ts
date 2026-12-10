@@ -1,16 +1,14 @@
 import { Injectable, type OnApplicationShutdown, type Provider } from '@nestjs/common';
-import { EventPublisher as NestEventPublisher } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { AggregateRoot, Id } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { BalanceChangedEvent, MoneyLoadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
+import { AmqpService } from '../../lib/amqp/amqp.service';
 import { deferred } from '../../lib/amqp/amqp.util';
 import { EventsModule } from '../../lib/events.module';
 import { type DomainEventHandler, OnDomainEvent } from '../../lib/on-domain-event.decorator';
 import { Inspector, TestVhost } from './support/broker';
-import { fastModuleOptions, muteLogs, sleep } from './support/service';
-
-class TestAggregate extends AggregateRoot {}
+import { fastModuleOptions, muteLogs, publishEvent, sleep } from './support/service';
 
 @OnDomainEvent(BalanceChangedEvent, 'int-projection')
 class ProjectionHandler implements DomainEventHandler<BalanceChangedEvent> {
@@ -62,15 +60,6 @@ describe('EventsModule against RabbitMQ', () => {
       providers,
     }).compile();
 
-  const commit = async (
-    publisher: NestEventPublisher,
-    event: BalanceChangedEvent | MoneyLoadedEvent,
-  ): Promise<void> => {
-    const aggregate = publisher.mergeObjectContext(new TestAggregate(Id.generate()));
-    aggregate.apply(event);
-    await aggregate.commit();
-  };
-
   beforeAll(async () => {
     await vhost.create();
     inspector = await Inspector.open(vhost);
@@ -89,7 +78,7 @@ describe('EventsModule against RabbitMQ', () => {
     await vhost.delete();
   });
 
-  it('should hand an event that an aggregate committed to its handler as an instance of the event', async () => {
+  it('should hand a published event to its handler as an instance of the event', async () => {
     const module = await compile(ProjectionHandler);
     await module.init();
     const event = new BalanceChangedEvent({
@@ -98,7 +87,7 @@ describe('EventsModule against RabbitMQ', () => {
       payload: { delta: '0.01' },
     });
 
-    await commit(module.get(NestEventPublisher), event);
+    await publishEvent(module.get(AmqpService), event);
 
     const handler = module.get(ProjectionHandler);
     await vi.waitFor(() => expect(handler.received).toHaveLength(1));
@@ -125,8 +114,8 @@ describe('EventsModule against RabbitMQ', () => {
     const module = await compile(SlowHandler, Resource);
     await module.init();
     const handler = module.get(SlowHandler);
-    await commit(
-      module.get(NestEventPublisher),
+    await publishEvent(
+      module.get(AmqpService),
       new MoneyLoadedEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,

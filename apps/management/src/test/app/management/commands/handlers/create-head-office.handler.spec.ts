@@ -56,29 +56,43 @@ describe('CreateHeadOfficeHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should create the head office with its ATM and snack machine, save and commit it, then create both machines', async () => {
-      const commit = vi.spyOn(headOffice, 'commit');
-
+    it('should create the head office with its ATM and snack machine, save it, then create both machines', async () => {
       await handler.execute(command);
 
       expect(factory.create.mock.calls).toStrictEqual([[id, [atmId], [snackMachineId]]]);
       expect(repository.save.mock.calls).toStrictEqual([[headOffice]]);
-      expect(commit).toHaveBeenCalledOnce();
       expect(atmClient.createAtm.mock.calls).toStrictEqual([[atmId.value]]);
       expect(snackMachineClient.createSnackMachine.mock.calls).toStrictEqual([[snackMachineId.value]]);
       expect(headOffice.expiresAt).toStrictEqual(expiresAt);
     });
 
-    it('should save and commit the head office before creating its machines', async () => {
-      const commit = vi.spyOn(headOffice, 'commit');
+    it('should create the machines only once the head office is saved', async () => {
+      let finishSave: () => void = () => undefined;
+      repository.save.mockReturnValueOnce(
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+      );
 
-      await handler.execute(command);
+      const execution = handler.execute(command);
+      await new Promise((resolve) => setTimeout(resolve, 0));
 
-      const [saveOrder] = repository.save.mock.invocationCallOrder;
-      const [commitOrder] = commit.mock.invocationCallOrder;
-      expect(saveOrder).toBeLessThan(commitOrder);
-      expect(commitOrder).toBeLessThan(atmClient.createAtm.mock.invocationCallOrder[0]);
-      expect(commitOrder).toBeLessThan(snackMachineClient.createSnackMachine.mock.invocationCallOrder[0]);
+      expect(atmClient.createAtm).not.toHaveBeenCalled();
+      expect(snackMachineClient.createSnackMachine).not.toHaveBeenCalled();
+      finishSave();
+      await execution;
+      expect(atmClient.createAtm.mock.calls).toStrictEqual([[atmId.value]]);
+      expect(snackMachineClient.createSnackMachine.mock.calls).toStrictEqual([[snackMachineId.value]]);
+    });
+
+    it('should create no machine and rethrow if saving the head office fails', async () => {
+      const error = new Error('connection lost');
+      repository.save.mockRejectedValueOnce(error);
+
+      await expect(handler.execute(command)).rejects.toBe(error);
+      expect(repository.save).toHaveBeenCalledOnce();
+      expect(atmClient.createAtm).not.toHaveBeenCalled();
+      expect(snackMachineClient.createSnackMachine).not.toHaveBeenCalled();
     });
 
     it('should still create the snack machine, then expire the head office, save it again and rethrow if the ATM create fails', async () => {

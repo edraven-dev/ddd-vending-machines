@@ -1,39 +1,32 @@
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { HeadOfficeCreatedEvent } from '@vending-machines/events';
+import { AggregateType, HeadOfficeCreatedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
-import { HeadOffice } from '../../../app/management/head-office';
 import { HeadOfficeFactory } from '../../../app/management/head-office.factory';
 
 describe('HeadOfficeFactory', () => {
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((headOffice) => headOffice),
-  };
   let factory: HeadOfficeFactory;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [HeadOfficeFactory, { provide: EventPublisher, useValue: eventPublisherMock }],
+      providers: [HeadOfficeFactory],
     }).compile();
 
     factory = module.get<HeadOfficeFactory>(HeadOfficeFactory);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
     vi.useRealTimers();
   });
 
   describe('#create', () => {
-    it('should apply HeadOfficeCreatedEvent for the head office', () => {
-      const apply = vi.spyOn(HeadOffice.prototype, 'apply');
+    it('should raise exactly one HeadOfficeCreatedEvent for the head office', () => {
       const id = Id.generate();
 
-      factory.create(id, [Id.generate(), Id.generate()], [Id.generate(), Id.generate()]);
+      const headOffice = factory.create(id, [Id.generate(), Id.generate()], [Id.generate(), Id.generate()]);
 
-      expect(apply).toHaveBeenCalledWith(expect.any(HeadOfficeCreatedEvent));
-      expect(apply).toHaveBeenCalledWith(expect.objectContaining({ aggregateId: id.value }));
+      const events = headOffice.getUncommittedEvents();
+      expect(events).toStrictEqual([expect.any(HeadOfficeCreatedEvent)]);
+      expect(events).toMatchObject([{ aggregateId: id.value, aggregateType: AggregateType.HeadOffice, payload: {} }]);
     });
 
     it('should return HeadOffice with the given id, atm ids and snack machine ids', () => {

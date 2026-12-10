@@ -99,7 +99,7 @@ describe('Atm', () => {
     it('should apply BalanceChangedEvent', async () => {
       const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Dollar);
-      await atm.commit();
+      atm.uncommit();
 
       atm.takeMoney(new Currency('1.00'));
 

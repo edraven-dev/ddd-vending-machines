@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
@@ -9,21 +8,16 @@ import { TakeMoneyHandler } from '../../../../../app/atm/commands/handlers/take-
 import { TakeMoneyCommand } from '../../../../../app/atm/commands/impl/take-money.command';
 
 describe('TakeMoneyHandler', () => {
-  const atm = { id: Id.generate(), takeMoney: vi.fn<Atm['takeMoney']>(), commit: vi.fn<Atm['commit']>() };
+  const atm = { id: Id.generate(), takeMoney: vi.fn<Atm['takeMoney']>() };
   const atmRepository = {
     findOne: vi.fn<(id: Id) => Promise<typeof atm | undefined>>(async () => atm),
     save: vi.fn<AtmRepository['save']>(),
   };
-  const eventPublisher = { mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((atm) => atm) };
   let handler: TakeMoneyHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        TakeMoneyHandler,
-        { provide: AtmRepository, useValue: atmRepository },
-        { provide: EventPublisher, useValue: eventPublisher },
-      ],
+      providers: [TakeMoneyHandler, { provide: AtmRepository, useValue: atmRepository }],
     }).compile();
 
     handler = module.get<TakeMoneyHandler>(TakeMoneyHandler);
@@ -66,13 +60,13 @@ describe('TakeMoneyHandler', () => {
       expect(atmRepository.save).toHaveBeenCalledWith(atm);
     });
 
-    it('should call atm.commit', async () => {
+    it('should save the atm after taking the money, so that its event is saved with it', async () => {
       const id = atm.id;
       const amount = new Currency(1);
 
       await handler.execute(new TakeMoneyCommand(id, amount));
 
-      expect(atm.commit).toHaveBeenCalled();
+      expect(atm.takeMoney.mock.invocationCallOrder[0]).toBeLessThan(atmRepository.save.mock.invocationCallOrder[0]);
     });
   });
 });

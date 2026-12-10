@@ -1,0 +1,487 @@
+import { EntityManager } from '@mikro-orm/core';
+import { Id } from '@vending-machines/shared';
+import type { GetMessage } from 'amqplib';
+import { EJSON } from 'bson';
+import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
+import { AggregateType } from '../../lib/aggregate-type';
+import type { AmqpService } from '../../lib/amqp/amqp.service';
+import { assertEventsExchange } from '../../lib/amqp/amqp.topology';
+import { EXCHANGE_NAME } from '../../lib/constants';
+import { EventType } from '../../lib/event-type';
+import { OutboxRelay } from '../../lib/outbox/outbox-relay';
+import { type OutboxRelayModuleOptions, resolveOutboxRelayOptions } from '../../lib/outbox/outbox-relay.options';
+import { Inspector, TestVhost } from './support/broker';
+import { database } from './support/database';
+import { type OutboxApp, type OutboxAppOptions, resetDatabase, startOutboxApp } from './support/outbox-app';
+import { loggedWith, type Logs, muteLogs, sleep, startService, stopService } from './support/service';
+import { TcpProxy } from './support/tcp-proxy';
+
+describe('Relaying the outbox to RabbitMQ', () => {
+  const vhost = new TestVhost('events-int-outbox-relay');
+  const apps: OutboxApp[] = [];
+  const relays: OutboxRelay[] = [];
+  const services: AmqpService[] = [];
+  const proxies: TcpProxy[] = [];
+  const queues: string[] = [];
+  let inspector: Inspector;
+  let logs: Logs;
+
+  const start = async (options: Partial<OutboxAppOptions> = {}): Promise<OutboxApp> => {
+    const app = await startOutboxApp({ amqpUrl: vhost.url(), ...options });
+    apps.push(app);
+    return app;
+  };
+
+  const startSecondRelay = async (app: OutboxApp, options: OutboxRelayModuleOptions): Promise<AmqpService> => {
+    const service = startService(vhost.url());
+    services.push(service);
+    await service.onApplicationBootstrap();
+    const relay = new OutboxRelay(resolveOutboxRelayOptions({ maxRetryDelayMs: 400, ...options }), app.orm, service);
+    relays.push(relay);
+    relay.onApplicationBootstrap();
+    return service;
+  };
+
+  const startProxy = async (targetHost?: string, targetPort?: number): Promise<TcpProxy> => {
+    const proxy = new TcpProxy(targetHost, targetPort);
+    proxies.push(proxy);
+    await proxy.start();
+    return proxy;
+  };
+
+  const stoppedProxy = async (): Promise<TcpProxy> => {
+    const proxy = await startProxy();
+    await proxy.stop();
+    return proxy;
+  };
+
+  const through = (proxy: TcpProxy) => vhost.url({ host: '127.0.0.1', port: proxy.port });
+
+  const bindQueue = async (
+    queue: string,
+    eventType: EventType = EventType.MoneyLoaded,
+    queueArguments: Record<string, unknown> = {},
+  ): Promise<void> => {
+    queues.push(queue);
+    await inspector.run(async (channel) => {
+      await assertEventsExchange(channel);
+      await channel.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum', ...queueArguments } });
+      await channel.bindQueue(queue, EXCHANGE_NAME, `event.${eventType}`);
+    });
+  };
+
+  const messagesIn = (queue: string, count: number, timeout = 3_000) =>
+    vi.waitFor(async () => expect(await inspector.messageCount(queue)).toBe(count), { timeout });
+
+  const takeAll = (queue: string): Promise<GetMessage[]> =>
+    inspector.run(async (channel) => {
+      const messages: GetMessage[] = [];
+      let message = await channel.get(queue, { noAck: true });
+      while (message !== false) {
+        messages.push(message);
+        message = await channel.get(queue, { noAck: true });
+      }
+      return messages;
+    });
+
+  const outboxEmptied = (app: OutboxApp, timeout = 3_000) =>
+    vi.waitFor(async () => expect(await app.rows()).toStrictEqual([]), { timeout });
+
+  const idsOf = (items: readonly { eventId: string }[]): string[] => items.map(({ eventId }) => eventId);
+
+  const messageIdOf = ({ properties }: GetMessage): string => String(properties.messageId);
+
+  const relayWarnings = () =>
+    logs.warn.mock.calls.filter(
+      ([message]) => typeof message === 'string' && message.startsWith('Relaying the outbox failed'),
+    );
+
+  const recoveries = (): number[] =>
+    logs.log.mock.calls.flatMap(([message]) => {
+      const match =
+        typeof message === 'string'
+          ? /^Relaying the outbox works again after (\d+) failed attempts?$/.exec(message)
+          : null;
+      return match === null ? [] : [Number(match[1])];
+    });
+
+  const failedAttemptsBeforeRecovery = async (): Promise<number> => {
+    await vi.waitFor(() => expect(recoveries()).toHaveLength(1));
+    return recoveries()[0];
+  };
+
+  const moneyLoaded = () =>
+    new MoneyLoadedEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.Atm,
+      payload: { loadedMoney: [1, 0, 0, 0, 0, 0] },
+    });
+
+  const moneyUnloaded = () =>
+    new MoneyUnloadedEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.SnackMachine,
+      payload: { unloadedMoney: [0, 1, 0, 0, 0, 0] },
+    });
+
+  beforeAll(async () => {
+    await vhost.create();
+    inspector = await Inspector.open(vhost);
+  });
+
+  beforeEach(async () => {
+    logs = muteLogs();
+    await resetDatabase();
+  });
+
+  afterEach(async () => {
+    for (const relay of relays.splice(0)) {
+      await relay.beforeApplicationShutdown();
+    }
+    for (const service of services.splice(0)) {
+      await stopService(service);
+    }
+    for (const app of apps.splice(0).reverse()) {
+      await app.close();
+    }
+    for (const proxy of proxies.splice(0)) {
+      await proxy.stop();
+    }
+    for (const queue of queues.splice(0)) {
+      await inspector.deleteQueue(queue);
+    }
+    vi.restoreAllMocks();
+  });
+
+  afterAll(async () => {
+    await inspector.close();
+    await vhost.delete();
+  });
+
+  describe('publishing', () => {
+    it('should publish at startup the rows that an app without a relay committed, and empty the outbox', async () => {
+      const writer = await start({ relay: false });
+      const events = [moneyLoaded(), moneyLoaded(), moneyLoaded()];
+      await writer.record(events.slice(0, 2));
+      await writer.record(events.slice(2));
+      expect(idsOf(await writer.rows())).toStrictEqual(idsOf(events));
+      await writer.close();
+      await bindQueue('q.relay.startup');
+
+      const relaying = await start({ relay: { pollIntervalMs: 60_000 } });
+
+      await messagesIn('q.relay.startup', 3);
+      await outboxEmptied(relaying);
+      expect((await takeAll('q.relay.startup')).map(messageIdOf).toSorted()).toStrictEqual(idsOf(events).toSorted());
+    });
+
+    it('should empty the outbox once its events are published, and publish nothing again', async () => {
+      const app = await start();
+      await bindQueue('q.relay.drained');
+      const events = [moneyLoaded(), moneyLoaded(), moneyLoaded()];
+
+      await app.record(events);
+
+      await messagesIn('q.relay.drained', 3);
+      await outboxEmptied(app);
+      await sleep(500);
+      await expect(inspector.messageCount('q.relay.drained')).resolves.toBe(3);
+      expect(await app.rows()).toStrictEqual([]);
+    });
+
+    it('should keep the row of an event that the broker nacks, and publish it once its queue has room', async () => {
+      const app = await start();
+      await bindQueue('q.relay.full', EventType.MoneyLoaded, { 'x-max-length': 1, 'x-overflow': 'reject-publish' });
+      await bindQueue('q.relay.room', EventType.MoneyUnloaded);
+      await inspector.publish('', 'q.relay.full', 'filler');
+      await inspector.publish('', 'q.relay.full', 'filler');
+      const nacked = moneyLoaded();
+      const confirmed = moneyUnloaded();
+
+      await app.record([nacked, confirmed]);
+
+      await vi.waitFor(
+        () => expect(loggedWith(logs.warn, 'Publishing event.money.loaded failed: message nacked')).toBe(true),
+        { timeout: 3_000 },
+      );
+      expect(idsOf(await app.rows())).toStrictEqual([nacked.eventId]);
+      expect(loggedWith(logs.warn, '1 of 2 events were not published')).toBe(true);
+      await messagesIn('q.relay.room', 1);
+      expect((await takeAll('q.relay.room')).map(messageIdOf)).toStrictEqual([confirmed.eventId]);
+      await inspector.run((channel) => channel.purgeQueue('q.relay.full'));
+
+      await messagesIn('q.relay.full', 1);
+      await outboxEmptied(app);
+      expect((await takeAll('q.relay.full')).map(messageIdOf)).toStrictEqual([nacked.eventId]);
+    });
+
+    it('should publish a persistent JSON message with the id, type and time of the event and its extended JSON', async () => {
+      const app = await start();
+      await bindQueue('q.relay.message');
+      const event = moneyLoaded();
+
+      await app.record([event]);
+
+      await messagesIn('q.relay.message', 1);
+      const message = await inspector.get('q.relay.message');
+      assert(message, 'the event should be in the queue');
+      expect(message.fields.routingKey).toBe(`event.${EventType.MoneyLoaded}`);
+      expect(message.properties).toMatchObject({
+        deliveryMode: 2,
+        contentType: 'application/json',
+        appId: 'int-test',
+        messageId: event.eventId,
+        type: event.eventType,
+        timestamp: Math.floor(event.timestamp.getTime() / 1_000),
+      });
+      expect(Number.isInteger(message.properties.timestamp)).toBe(true);
+      expect(message.content.toString()).toBe(EJSON.stringify(event));
+      expect(EJSON.parse(message.content.toString())).toEqual(event);
+    });
+
+    it('should publish full batches back to back, long before the next poll', async () => {
+      const app = await start({ relay: { batchSize: 10, pollIntervalMs: 60_000 } });
+      await bindQueue('q.relay.batches');
+      const events = Array.from({ length: 35 }, () => moneyLoaded());
+
+      await app.record(events);
+
+      await messagesIn('q.relay.batches', 35, 2_000);
+      await outboxEmptied(app);
+      expect((await takeAll('q.relay.batches')).map(messageIdOf).toSorted()).toStrictEqual(idsOf(events).toSorted());
+    });
+
+    it('should log no SQL while it polls an empty outbox, while a command still logs its own', async () => {
+      const lines: string[] = [];
+      const app = await start({ database: { debug: true, logger: (line) => void lines.push(line) } });
+      await bindQueue('q.relay.quiet');
+      const linesAtStartup = lines.length;
+
+      await sleep(1_500);
+
+      expect(lines.slice(linesAtStartup)).toStrictEqual([]);
+      await app.record([moneyLoaded()]);
+      expect(lines.some((line) => line.includes('insert into "outbox"'))).toBe(true);
+      await messagesIn('q.relay.quiet', 1);
+      await outboxEmptied(app);
+      expect(
+        lines.filter((line) => line.includes('skip locked') || line.includes('delete from "outbox"')),
+      ).toStrictEqual([]);
+    });
+  });
+
+  describe('recovering', () => {
+    it('should commit commands while the broker is unreachable, and publish each of their events once when it is back', async () => {
+      const proxy = await stoppedProxy();
+      const app = await start({ amqpUrl: through(proxy) });
+      await bindQueue('q.relay.unreachable');
+      const events = [moneyLoaded(), moneyLoaded(), moneyLoaded()];
+      const durations: number[] = [];
+
+      for (const event of events) {
+        const startedAt = Date.now();
+        await app.record([event]);
+        durations.push(Date.now() - startedAt);
+      }
+
+      expect(Math.max(...durations)).toBeLessThan(500);
+      expect(idsOf(await app.rows())).toStrictEqual(idsOf(events));
+      await vi.waitFor(() => expect(relayWarnings()).toHaveLength(1), { timeout: 5_000 });
+      expect(idsOf(await app.rows())).toStrictEqual(idsOf(events));
+      await proxy.start();
+
+      await messagesIn('q.relay.unreachable', 3, 5_000);
+      await outboxEmptied(app);
+      await expect(failedAttemptsBeforeRecovery()).resolves.toBeGreaterThanOrEqual(1);
+      await sleep(300);
+      expect((await takeAll('q.relay.unreachable')).map(messageIdOf).toSorted()).toStrictEqual(
+        idsOf(events).toSorted(),
+      );
+      expect(relayWarnings()).toHaveLength(1);
+    });
+
+    it('should publish an event again with the same id when its confirm is lost', async () => {
+      const proxy = await startProxy();
+      const app = await start({ amqpUrl: through(proxy) });
+      await bindQueue('q.relay.unconfirmed');
+      await vi.waitFor(() => expect(app.amqpService.readiness()).toStrictEqual([]), { timeout: 5_000 });
+      const event = moneyLoaded();
+      proxy.freeze();
+
+      await app.record([event]);
+
+      await messagesIn('q.relay.unconfirmed', 1);
+      expect(idsOf(await app.rows())).toStrictEqual([event.eventId]);
+      proxy.reset();
+      await vi.waitFor(async () => expect(await inspector.messageCount('q.relay.unconfirmed')).toBeGreaterThan(1), {
+        timeout: 5_000,
+      });
+      await outboxEmptied(app);
+      const messages = await takeAll('q.relay.unconfirmed');
+      expect(messages.length).toBeGreaterThan(1);
+      expect(new Set(messages.map(messageIdOf))).toStrictEqual(new Set([event.eventId]));
+      expect(new Set(messages.map(({ content }) => content.toString()))).toStrictEqual(
+        new Set([EJSON.stringify(event)]),
+      );
+    });
+
+    it('should publish an event again with the same id when deleting its row fails after the confirm', async () => {
+      const app = await start();
+      await bindQueue('q.relay.undeleted');
+      vi.spyOn(EntityManager.prototype, 'nativeDelete').mockRejectedValueOnce(new Error('the connection was lost'));
+      const event = moneyLoaded();
+
+      await app.record([event]);
+
+      await messagesIn('q.relay.undeleted', 2);
+      await outboxEmptied(app);
+      expect((await takeAll('q.relay.undeleted')).map(messageIdOf)).toStrictEqual([event.eventId, event.eventId]);
+      expect(relayWarnings()).toStrictEqual([[expect.stringContaining('the connection was lost'), OutboxRelay.name]]);
+    });
+
+    it('should warn once during a 5 s broker outage', async () => {
+      const proxy = await startProxy();
+      const app = await start({ amqpUrl: through(proxy), amqp: { publishTimeoutMs: 2_000 } });
+      await bindQueue('q.relay.outage');
+      await vi.waitFor(() => expect(app.amqpService.readiness()).toStrictEqual([]), { timeout: 5_000 });
+      const outageStartedAt = Date.now();
+      await proxy.stop();
+      const event = moneyLoaded();
+
+      await app.record([event]);
+      await sleep(5_000 - (Date.now() - outageStartedAt));
+      await proxy.start();
+
+      await messagesIn('q.relay.outage', 1, 5_000);
+      await outboxEmptied(app);
+      await expect(failedAttemptsBeforeRecovery()).resolves.toBeGreaterThanOrEqual(2);
+      expect(relayWarnings()).toHaveLength(1);
+    });
+
+    it('should back off while Postgres is unreachable, and publish the pending rows once it is back', async () => {
+      const databaseProxy = await startProxy(database.host, database.port);
+      const brokerProxy = await stoppedProxy();
+      const app = await start({
+        amqpUrl: through(brokerProxy),
+        database: { host: '127.0.0.1', port: databaseProxy.port },
+      });
+      await bindQueue('q.relay.database-outage');
+      const publish = vi.spyOn(app.amqpService, 'publish');
+      const pending = moneyLoaded();
+      await app.record([pending]);
+      await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+      await databaseProxy.stop();
+
+      await vi.waitFor(() => expect(relayWarnings()).toHaveLength(1), { timeout: 5_000 });
+      await expect(app.record([moneyLoaded()])).rejects.toThrow('ECONNREFUSED');
+      await sleep(1_000);
+      expect(relayWarnings()).toHaveLength(1);
+      await databaseProxy.start();
+      await brokerProxy.start();
+
+      await messagesIn('q.relay.database-outage', 1, 5_000);
+      await outboxEmptied(app);
+      expect((await takeAll('q.relay.database-outage')).map(messageIdOf)).toStrictEqual([pending.eventId]);
+      await expect(failedAttemptsBeforeRecovery()).resolves.toBeGreaterThanOrEqual(2);
+      expect(relayWarnings()).toHaveLength(1);
+    });
+  });
+
+  describe('running two relays on one database', () => {
+    it('should publish each of 200 events exactly once', async () => {
+      const app = await start({ relay: { batchSize: 10, pollIntervalMs: 60_000 } });
+      await bindQueue('q.relay.two-relays');
+      const secondService = await startSecondRelay(app, { batchSize: 10, pollIntervalMs: 60_000 });
+      const firstPublishes = vi.spyOn(app.amqpService, 'publish');
+      const secondPublishes = vi.spyOn(secondService, 'publish');
+      const events = Array.from({ length: 200 }, () => moneyLoaded());
+
+      await app.record(events);
+
+      await messagesIn('q.relay.two-relays', 200, 5_000);
+      await outboxEmptied(app);
+      await sleep(300);
+      const ids = (await takeAll('q.relay.two-relays')).map(messageIdOf);
+      expect(ids).toHaveLength(200);
+      expect(ids.toSorted()).toStrictEqual(idsOf(events).toSorted());
+      expect(firstPublishes).toHaveBeenCalled();
+      expect(secondPublishes).toHaveBeenCalled();
+    });
+
+    it('should let the second relay publish the rows that a stuck relay has not locked, and keep commands fast', async () => {
+      const proxy = await stoppedProxy();
+      const app = await start({
+        amqpUrl: through(proxy),
+        relay: { batchSize: 5, pollIntervalMs: 60_000 },
+        amqp: { publishTimeoutMs: 5_000 },
+      });
+      await bindQueue('q.relay.stuck');
+      const stuckPublishes = vi.spyOn(app.amqpService, 'publish');
+      const events = Array.from({ length: 10 }, () => moneyLoaded());
+      await app.record(events);
+      await vi.waitFor(() => expect(stuckPublishes).toHaveBeenCalledTimes(5));
+      const stuckSince = Date.now();
+      const stuckIds = stuckPublishes.mock.calls.map(([, , properties]) => String(properties?.messageId));
+
+      await startSecondRelay(app, { batchSize: 5, pollIntervalMs: 60_000 });
+
+      await messagesIn('q.relay.stuck', 5);
+      expect(relayWarnings()).toStrictEqual([]);
+      expect(Date.now() - stuckSince).toBeLessThan(5_000);
+      expect(idsOf(await app.rows()).toSorted()).toStrictEqual(stuckIds.toSorted());
+      expect((await takeAll('q.relay.stuck')).map(messageIdOf).toSorted()).toStrictEqual(
+        idsOf(events)
+          .filter((id) => !stuckIds.includes(id))
+          .toSorted(),
+      );
+      const command = moneyLoaded();
+      const commandStartedAt = Date.now();
+      await app.record([command]);
+      expect(Date.now() - commandStartedAt).toBeLessThan(500);
+      await messagesIn('q.relay.stuck', 1);
+      expect(relayWarnings()).toStrictEqual([]);
+
+      await proxy.start();
+
+      await outboxEmptied(app, 5_000);
+      expect((await takeAll('q.relay.stuck')).map(messageIdOf).toSorted()).toStrictEqual(
+        [...stuckIds, command.eventId].toSorted(),
+      );
+    });
+  });
+
+  describe('stopping', () => {
+    it('should finish a batch stuck on the broker before closing, and leave its rows for the next start', async () => {
+      const publishTimeoutMs = 2_000;
+      const proxy = await stoppedProxy();
+      const app = await start({
+        amqpUrl: through(proxy),
+        relay: { pollIntervalMs: 60_000 },
+        amqp: { publishTimeoutMs },
+      });
+      await bindQueue('q.relay.next-start');
+      const publish = vi.spyOn(app.amqpService, 'publish');
+      const event = moneyLoaded();
+      await app.record([event]);
+      await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+
+      const closingAt = Date.now();
+      await app.close();
+      const closedAfter = Date.now() - closingAt;
+
+      expect(closedAfter).toBeGreaterThanOrEqual(publishTimeoutMs - 500);
+      expect(closedAfter).toBeLessThan(publishTimeoutMs + 2_000);
+      expect(relayWarnings()).toStrictEqual([[expect.stringContaining('timeout'), OutboxRelay.name]]);
+      expect(loggedWith(logs.warn, 'publisher is closed')).toBe(false);
+      expect(loggedWith(logs.error, 'publisher is closed')).toBe(false);
+      await expect(inspector.messageCount('q.relay.next-start')).resolves.toBe(0);
+
+      const next = await start({ relay: { pollIntervalMs: 60_000 } });
+
+      await messagesIn('q.relay.next-start', 1);
+      await outboxEmptied(next);
+      expect((await takeAll('q.relay.next-start')).map(messageIdOf)).toStrictEqual([event.eventId]);
+    });
+  });
+});

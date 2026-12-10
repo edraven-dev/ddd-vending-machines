@@ -57,13 +57,17 @@ The apps also apply pending migrations on startup.
 Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) health checks for Kubernetes probes:
 
 - `GET /api/health/live` runs no checks, so it fails only when the process can't answer
-- `GET /api/health/ready` pings Postgres, checks that the app can publish to RabbitMQ and consumes every queue it subscribes to (management also checks Redis), and returns 503 with the reason when one of them is not ready
+- `GET /api/health/ready` pings Postgres (management also checks Redis; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
 
 ## CI and Docker
 
 CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
+
+## Upgrade note: transactional outbox
+
+atm, snack-machine and management now stage their events in an `outbox` table in their own database, which a migration creates at startup, and publish them from there, so deploying needs no preparation. Before rolling back to an earlier version, stop command traffic and wait until `select count(*) from outbox` returns 0 in the atm, snack-machine and management databases: an earlier version neither publishes nor deletes the events left in it.
 
 ## Upgrade note: RabbitMQ topology
 

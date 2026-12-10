@@ -1,6 +1,6 @@
 # events
 
-Domain events between the apps, carried by RabbitMQ.
+Domain events between the apps: staged in a transactional outbox, carried by RabbitMQ.
 
 ## Configuring
 
@@ -18,9 +18,31 @@ An app imports `EventsModule.forRoot({ appName, url })`. event-store, which only
 
 Each app opens two connections, named `<app>:publisher` and `<app>:consumer`; the consumer connection opens only when the app subscribes to something.
 
+An app that publishes also uses the outbox (`@vending-machines/events/outbox`, built on MikroORM):
+
+- its `DatabaseModule` imports `OutboxModule`, and its repositories inject `Outbox`;
+- its `AppModule` imports `OutboxRelayModule.forRoot()`;
+- its MikroORM CLI config lists `OutboxEntity` in `entities` and `entitiesTs`, and `pnpm --filter <app> migration:generate AddOutbox` creates the `outbox` table.
+
+| Option            | Default | Meaning                                                                             |
+| ----------------- | ------- | ----------------------------------------------------------------------------------- |
+| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                         |
+| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once |
+| `maxRetryDelayMs` | 30000   | Longest wait after a failed batch; the wait doubles from `pollIntervalMs`           |
+
 ## Publishing
 
-An aggregate applies a `DomainEvent` subclass, and `commit()` publishes it through `EventPublisher`, one event at a time, each confirmed by the broker. The routing key is `event.<eventType>`; the message id is the event id and the message type is the event type. A publish fails, rather than hangs, when the broker doesn't confirm within `publishTimeoutMs`.
+An aggregate applies a `DomainEvent` subclass. Its repository stages the aggregate's events in the outbox before flushing, so they are inserted into the `outbox` table in the same transaction as the aggregate's changes, and clears them once the flush succeeded:
+
+```ts
+this.outbox.persist(atm.getUncommittedEvents());
+await this.em.flush();
+atm.uncommit();
+```
+
+`delete` takes the aggregate for the same reason. `Outbox.persist` goes through the unit of work, so like any repository call it needs a request context or a transaction, and it refuses anything that is not a `DomainEvent`.
+
+The relay publishes the rows after their transaction commits: at once, woken by the commit, and every `pollIntervalMs` otherwise. A batch locks up to `batchSize` rows with `for update skip locked`, so replicas never take the same row, publishes them concurrently, each confirmed by the broker or failed within `publishTimeoutMs`, and deletes the confirmed rows in the same transaction. The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON.
 
 Each event class declares a static `eventType` and a zod `payloadSchema`; the constructor refuses a payload the schema rejects.
 
@@ -39,12 +61,13 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 
 ## Delivery contract
 
-- **At least once.** A handler can see an event more than once: after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent, e.g. by recording the event in the inbox (`@vending-machines/events/inbox`) in the handler's transaction.
-- **Unordered.** Up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
+- **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the inbox (`@vending-machines/events/inbox`) in the handler's transaction.
+- **RabbitMQ down.** Commands still succeed. Their events wait in the outbox and go out once the broker is back; the relay retries at least every `maxRetryDelayMs`.
+- **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
 - **Retries.** When a handler throws, the broker redelivers the message after `minDelayMs` × attempt, at most `maxDelayMs` (2, 4, 6 … 30 s with the defaults), and moves it to `<queue>.dlx` after `deliveryLimit` retries (16 deliveries, about 4 minutes). A lost connection counts as a failed attempt for the messages in flight.
 - **Invalid events.** A message that is not an event, has another event type, or a payload its schema rejects goes to `<queue>.dlx` at once.
 - **Shutdown.** The app stops consuming, waits up to `shutdownTimeoutMs` for running handlers, and then closes; anything not acked is redelivered.
-- **Startup.** An app whose queue or exchange arguments the broker refuses does not start, and logs the broker's reason. An app that cannot reach the broker starts anyway, reports not ready, and subscribes once the broker is back.
+- **Startup.** An app whose queue or exchange arguments the broker refuses does not start, and logs the broker's reason. An app that cannot reach the broker starts anyway and subscribes once the broker is back; event-store reports not ready meanwhile.
 
 ## Topology
 
@@ -56,9 +79,12 @@ The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue o
 ## Operating
 
 - Watch the `*.dlx` queues and `q.unrouted`. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
-- `GET /api/health/ready` reports `rabbitmq` down with the reasons: the publisher's state and each subscription's state or the broker's last refusal.
+- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
+- An event the broker keeps refusing stays in the outbox. Each batch that holds it fails, so the relay backs off to one batch every `maxRetryDelayMs` and the other events wait up to that long. Fix the cause and it goes out on its own; deleting its row drops the event.
+- `GET /api/health/ready` of event-store reports `rabbitmq` down with the reasons: the publisher's state, and each subscription's state or the broker's last refusal. atm, snack-machine and management don't check RabbitMQ.
+- Before rolling back to a version without the outbox, stop command traffic and wait for an empty outbox in all three databases: that version neither publishes nor deletes the events left in it.
 
 ## Tests
 
 - Unit tests: `pnpm turbo run test --filter=@vending-machines/events`.
-- Integration tests against a real broker: `pnpm turbo run test:integration --filter=@vending-machines/events`. They expect RabbitMQ from `docker compose up -d`, or `RABBITMQ_URL` and `RABBITMQ_MANAGEMENT_URL`; each spec file works in its own vhost.
+- Integration tests against RabbitMQ and PostgreSQL: `pnpm turbo run test:integration --filter=@vending-machines/events`. They expect both from `docker compose up -d`, or `RABBITMQ_URL`, `RABBITMQ_MANAGEMENT_URL`, `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_PASSWORD`. Each spec file works in its own vhost; the outbox specs share the `vending_machines_events_test` database, which they create on first use.

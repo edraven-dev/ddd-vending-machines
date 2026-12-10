@@ -3,6 +3,7 @@ import type { MockInstance } from 'vitest';
 import type { Subscription } from '../../../lib/amqp/amqp-consumer';
 import { type AmqpModuleOptions, type AmqpRetryOptions, resolveAmqpOptions } from '../../../lib/amqp/amqp.options';
 import { AmqpService } from '../../../lib/amqp/amqp.service';
+import { toOutboxMessage, toOutboxRecord } from '../../../lib/outbox/outbox-message';
 
 export type ServiceOverrides = Partial<Omit<AmqpModuleOptions, 'retry'>> & { retry?: Partial<AmqpRetryOptions> };
 
@@ -31,6 +32,11 @@ export const stopService = async (service: AmqpService): Promise<void> => {
   await service.onApplicationShutdown();
 };
 
+export const publishEvent = async (service: AmqpService, event: object): Promise<void> => {
+  const { routingKey, content, properties } = toOutboxMessage(toOutboxRecord(event));
+  await service.publish(routingKey, content, properties);
+};
+
 export const subscriptionTo = (queue: string, handler: Subscription['handler']): Subscription => ({
   queue,
   routingKey: `event.${queue}`,
@@ -38,17 +44,16 @@ export const subscriptionTo = (queue: string, handler: Subscription['handler']):
 });
 
 export interface Logs {
+  log: MockInstance<typeof Logger.log>;
   warn: MockInstance<typeof Logger.warn>;
   error: MockInstance<typeof Logger.error>;
 }
 
-export const muteLogs = (): Logs => {
-  vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
-  return {
-    warn: vi.spyOn(Logger, 'warn').mockImplementation(() => undefined),
-    error: vi.spyOn(Logger, 'error').mockImplementation(() => undefined),
-  };
-};
+export const muteLogs = (): Logs => ({
+  log: vi.spyOn(Logger, 'log').mockImplementation(() => undefined),
+  warn: vi.spyOn(Logger, 'warn').mockImplementation(() => undefined),
+  error: vi.spyOn(Logger, 'error').mockImplementation(() => undefined),
+});
 
 export const loggedWith = (spy: MockInstance, text: string): boolean =>
   spy.mock.calls.some((call) => call.some((argument) => typeof argument === 'string' && argument.includes(text)));

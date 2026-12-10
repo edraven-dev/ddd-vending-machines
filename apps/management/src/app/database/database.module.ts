@@ -2,6 +2,7 @@ import { MikroORM } from '@mikro-orm/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { InboxModule } from '@vending-machines/events/inbox';
+import { OutboxModule } from '@vending-machines/events/outbox';
 import ormConfig from '../../database/mikro-orm-app.config';
 import HeadOfficeEntity from './management/head-office.entity';
 import { HeadOfficeRepositoryProvider } from './management/head-office.repository';
@@ -12,6 +13,7 @@ import { HeadOfficeRepositoryProvider } from './management/head-office.repositor
     MikroOrmModule.forRoot({ ...ormConfig, autoLoadEntities: true }),
     MikroOrmModule.forFeature([HeadOfficeEntity]),
     InboxModule,
+    OutboxModule,
   ],
   providers: [HeadOfficeRepositoryProvider],
   exports: [HeadOfficeRepositoryProvider, InboxModule],

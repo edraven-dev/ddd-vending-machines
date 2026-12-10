@@ -1,6 +1,7 @@
 import { EntityManager, EntityRepository } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
+import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
 import SnackMachineEntity from '../../../../app/database/snack-machine/snack-machine.entity';
 import { SnackMachineMapper } from '../../../../app/database/snack-machine/snack-machine.mapper';
@@ -12,10 +13,26 @@ describe('MikroOrmSnackMachineRepository', () => {
   const entityManagerMock = {
     flush: vi.fn<EntityManager['flush']>(),
     getReference: vi.fn<EntityManager['getReference']>(),
-    remove: vi.fn<() => Pick<EntityManager, 'flush'>>(() => ({ flush: vi.fn<EntityManager['flush']>() })),
+    remove: vi.fn<EntityManager['remove']>(),
   };
+  const outboxMock = { persist: vi.fn<Outbox['persist']>() };
   let repository: MikroOrmSnackMachineRepository;
   let ormRepository: EntityRepository<SnackMachineEntity>;
+
+  const captureStagedEvents = (): unknown[][] => {
+    const staged: unknown[][] = [];
+    outboxMock.persist.mockImplementationOnce((events) => {
+      staged.push([...events]);
+    });
+    return staged;
+  };
+
+  const aSnackMachineWithEvents = (): SnackMachine => {
+    const snackMachine = new SnackMachine(id);
+    snackMachine.insertMoney(Money.Dollar);
+    snackMachine.returnMoney();
+    return snackMachine;
+  };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -26,6 +43,7 @@ describe('MikroOrmSnackMachineRepository', () => {
           useClass: EntityRepository<SnackMachineEntity>,
         },
         { provide: EntityManager, useValue: entityManagerMock },
+        { provide: Outbox, useValue: outboxMock },
       ],
     }).compile();
 
@@ -138,26 +156,89 @@ describe('MikroOrmSnackMachineRepository', () => {
 
       expect(entityManagerMock.flush).toHaveBeenCalled();
     });
+
+    it('should stage the events of the snack machine in the outbox before flushing', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      const snackMachine = aSnackMachineWithEvents();
+      const events = [...snackMachine.getUncommittedEvents()];
+      const staged = captureStagedEvents();
+
+      await repository.save(snackMachine);
+
+      expect(staged).toEqual([events]);
+      expect(outboxMock.persist.mock.invocationCallOrder[0]).toBeLessThan(
+        entityManagerMock.flush.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should clear the events of the snack machine once the flush succeeded', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      const snackMachine = aSnackMachineWithEvents();
+
+      await repository.save(snackMachine);
+
+      expect(snackMachine.getUncommittedEvents()).toEqual([]);
+    });
+
+    it('should keep the events of the snack machine when the flush fails', async () => {
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      entityManagerMock.flush.mockRejectedValueOnce(new Error('connection lost'));
+      const snackMachine = aSnackMachineWithEvents();
+      const events = [...snackMachine.getUncommittedEvents()];
+
+      await expect(repository.save(snackMachine)).rejects.toThrow('connection lost');
+
+      expect(snackMachine.getUncommittedEvents()).toEqual(events);
+    });
   });
 
   describe('#delete', () => {
     it('should call entityManager.getReference with proper id', async () => {
       const getReference = entityManagerMock.getReference.mockImplementation(() => new SnackMachineEntity());
 
-      await repository.delete(id);
+      await repository.delete(new SnackMachine(id));
 
       expect(getReference).toHaveBeenCalledWith(SnackMachineEntity, id.value);
     });
 
-    it('should remove the reference returned by entityManager.getReference and flush', async () => {
+    it('should remove the reference returned by entityManager.getReference and flush once', async () => {
       const snackMachineRef = new SnackMachineEntity();
       entityManagerMock.getReference.mockImplementation(() => snackMachineRef);
-      const remove = entityManagerMock.remove.mockImplementation(() => entityManagerMock);
 
-      await repository.delete(id);
+      await repository.delete(new SnackMachine(id));
 
-      expect(remove).toHaveBeenCalledWith(snackMachineRef);
-      expect(entityManagerMock.flush).toHaveBeenCalled();
+      expect(entityManagerMock.remove).toHaveBeenCalledWith(snackMachineRef);
+      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
+    });
+
+    it('should stage the events of the snack machine in the outbox before its single flush', async () => {
+      const snackMachine = new SnackMachine(id);
+      snackMachine.delete();
+      const events = [...snackMachine.getUncommittedEvents()];
+      const staged = captureStagedEvents();
+
+      await repository.delete(snackMachine);
+
+      expect(staged).toEqual([events]);
+      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
+      expect(entityManagerMock.remove.mock.invocationCallOrder[0]).toBeLessThan(
+        entityManagerMock.flush.mock.invocationCallOrder[0],
+      );
+      expect(outboxMock.persist.mock.invocationCallOrder[0]).toBeLessThan(
+        entityManagerMock.flush.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('should clear the events of the snack machine once the flush succeeded', async () => {
+      const snackMachine = new SnackMachine(id);
+      snackMachine.delete();
+
+      await repository.delete(snackMachine);
+
+      expect(snackMachine.getUncommittedEvents()).toEqual([]);
     });
   });
 });

@@ -1,13 +1,17 @@
-import { type IEvent, WithAggregateRoot } from '@nestjs/cqrs';
 import { Entity } from './entity';
-import type { Id } from './id';
 
-export abstract class AggregateRoot<TEvent extends IEvent = IEvent> extends WithAggregateRoot(Entity)<TEvent> {
-  constructor(id: Id) {
-    super(id);
+export abstract class AggregateRoot<TEvent extends object = object> extends Entity {
+  readonly #events: TEvent[] = [];
+
+  apply(event: TEvent): void {
+    this.#events.push(event);
   }
 
-  override async commit(dispatcherContext?: unknown): Promise<void> {
-    await super.commit(dispatcherContext);
+  getUncommittedEvents(): readonly TEvent[] {
+    return [...this.#events];
+  }
+
+  uncommit(): void {
+    this.#events.length = 0;
   }
 }

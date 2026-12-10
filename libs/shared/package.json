@@ -20,7 +20,6 @@
     "@mikro-orm/decorators": "catalog:",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
-    "@nestjs/cqrs": "catalog:",
     "@nestjs/microservices": "catalog:",
     "@nestjs/swagger": "catalog:",
     "@nestjs/terminus": "catalog:",

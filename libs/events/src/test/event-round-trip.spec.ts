@@ -1,6 +1,5 @@
 import { Logger } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
-import { CqrsModule, type IEvent } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
@@ -9,10 +8,10 @@ import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import { EventPublisher } from '../lib/event-publisher';
 import { EventSubscriber } from '../lib/event-subscriber';
 import { InvalidEventError } from '../lib/invalid-event.error';
 import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
+import { type OutboxMessage, toOutboxMessage, toOutboxRecord } from '../lib/outbox/outbox-message';
 
 @OnDomainEvent(BalanceChangedEvent, 'projection')
 class BalanceChangedTestHandler implements DomainEventHandler<BalanceChangedEvent> {
@@ -24,21 +23,11 @@ class BalanceChangedTestHandler implements DomainEventHandler<BalanceChangedEven
 }
 
 describe('Event round trip', () => {
-  const amqpService = {
-    publish: vi.fn<AmqpService['publish']>(),
-    subscribe: vi.fn<AmqpService['subscribe']>(),
-  };
-  let publisher: EventPublisher<IEvent>;
+  const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
   let handler: BalanceChangedTestHandler;
   let deliver: (content: Buffer | string) => Promise<void>;
 
-  const publishedContent = (): Buffer => {
-    const content = amqpService.publish.mock.lastCall?.[1];
-    if (content === undefined) {
-      throw new Error('Nothing was published');
-    }
-    return content;
-  };
+  const messageOf = (event: BalanceChangedEvent): OutboxMessage => toOutboxMessage(toOutboxRecord(event));
 
   const aBalanceChangedEvent = () =>
     new BalanceChangedEvent({
@@ -52,9 +41,8 @@ describe('Event round trip', () => {
   beforeEach(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     const module = await Test.createTestingModule({
-      imports: [CqrsModule, DiscoveryModule],
+      imports: [DiscoveryModule],
       providers: [
-        EventPublisher,
         EventSubscriber,
         BalanceChangedTestHandler,
         { provide: AmqpService, useValue: amqpService },
@@ -62,7 +50,6 @@ describe('Event round trip', () => {
       ],
     }).compile();
 
-    publisher = module.get(EventPublisher);
     handler = module.get(BalanceChangedTestHandler);
     await module.get(EventSubscriber).onApplicationBootstrap();
     const subscription = amqpService.subscribe.mock.lastCall?.[0];
@@ -86,17 +73,14 @@ describe('Event round trip', () => {
     });
   });
 
-  it('should publish with the event type as routing key', async () => {
-    await publisher.publish(aBalanceChangedEvent());
-
-    expect(amqpService.publish.mock.lastCall?.[0]).toBe('event.atm.balance-changed');
+  it('should route a staged event to the queue its handler is bound to', () => {
+    expect(messageOf(aBalanceChangedEvent()).routingKey).toBe(amqpService.subscribe.mock.lastCall?.[0].routingKey);
   });
 
-  it('should hand a published event to its handler as an instance of the event class', async () => {
+  it('should hand a staged event to its handler as an instance of the event class', async () => {
     const event = aBalanceChangedEvent();
 
-    await publisher.publish(event);
-    await deliver(publishedContent());
+    await deliver(messageOf(event).content);
 
     expect(handler.received).toHaveLength(1);
     expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
@@ -104,10 +88,10 @@ describe('Event round trip', () => {
     expect(handler.received[0]).toStrictEqual(event);
   });
 
-  it('should write the timestamp as a relaxed extended JSON date', async () => {
-    await publisher.publish(aBalanceChangedEvent());
-
-    expect(publishedContent().toString('utf-8')).toMatch(/"timestamp":\{"\$date":"\d{4}-\d{2}-\d{2}T[\d:.]+Z"\}/);
+  it('should write the timestamp as a relaxed extended JSON date', () => {
+    expect(messageOf(aBalanceChangedEvent()).content.toString('utf-8')).toMatch(
+      /"timestamp":\{"\$date":"\d{4}-\d{2}-\d{2}T[\d:.]+Z"\}/,
+    );
   });
 
   it('should accept the numeric date format written by the previous ejson serializer', async () => {

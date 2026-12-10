@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
 import { InsertMoneyHandler } from '../../../../../app/snack-machine/commands/handlers/insert-money.handler';
@@ -11,24 +10,16 @@ describe('InsertMoneyHandler', () => {
   const snackMachine = {
     id: Id.generate(),
     insertMoney: vi.fn<SnackMachine['insertMoney']>(),
-    commit: vi.fn<SnackMachine['commit']>(),
   };
   const repositoryMock = {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
-  };
   let handler: InsertMoneyHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        InsertMoneyHandler,
-        { provide: SnackMachineRepository, useValue: repositoryMock },
-        { provide: EventPublisher, useValue: eventPublisherMock },
-      ],
+      providers: [InsertMoneyHandler, { provide: SnackMachineRepository, useValue: repositoryMock }],
     }).compile();
 
     handler = module.get<InsertMoneyHandler>(InsertMoneyHandler);
@@ -70,13 +61,12 @@ describe('InsertMoneyHandler', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should call snackMachine.commit', async () => {
-      const id = snackMachine.id;
-      const money = Money.Dollar;
+    it('should save the snack machine after inserting the money, so that its event is staged', async () => {
+      await handler.execute(new InsertMoneyCommand(snackMachine.id, Money.Dollar));
 
-      await handler.execute(new InsertMoneyCommand(id, money));
-
-      expect(snackMachine.commit).toHaveBeenCalled();
+      expect(snackMachine.insertMoney.mock.invocationCallOrder[0]).toBeLessThan(
+        repositoryMock.save.mock.invocationCallOrder[0],
+      );
     });
   });
 });

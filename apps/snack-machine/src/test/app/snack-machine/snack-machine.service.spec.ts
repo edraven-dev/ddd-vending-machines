@@ -1,6 +1,5 @@
 import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
 import type { SnackMachine } from '../../../app/snack-machine/snack-machine';
@@ -11,14 +10,10 @@ describe('SnackMachineService', () => {
   const snackMachine = {
     id: Id.generate(),
     unloadMoney: vi.fn<SnackMachine['unloadMoney']>(() => Money.TwentyDollar),
-    commit: vi.fn<SnackMachine['commit']>(),
   };
   const repositoryMock = {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
-  };
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
   };
   let service: SnackMachineService;
 
@@ -29,7 +24,6 @@ describe('SnackMachineService', () => {
         SnackMachineService,
         { provide: MikroORM, useValue: orm },
         { provide: SnackMachineRepository, useValue: repositoryMock },
-        { provide: EventPublisher, useValue: eventPublisherMock },
       ],
     }).compile();
 
@@ -66,10 +60,12 @@ describe('SnackMachineService', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should call snackMachine.commit', async () => {
+    it('should save the snack machine after unloading its money, so that its event is staged', async () => {
       await service.unloadMoney(snackMachine.id);
 
-      expect(snackMachine.commit).toHaveBeenCalled();
+      expect(snackMachine.unloadMoney.mock.invocationCallOrder[0]).toBeLessThan(
+        repositoryMock.save.mock.invocationCallOrder[0],
+      );
     });
   });
 });

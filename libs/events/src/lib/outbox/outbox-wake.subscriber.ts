@@ -1,0 +1,43 @@
+import { ChangeSetType, type EventSubscriber } from '@mikro-orm/core';
+import { Logger } from '@nestjs/common';
+import { messageOf } from '../amqp/amqp.util';
+import { OutboxEntity } from './outbox.entity';
+
+export interface FlushArgs {
+  readonly em: object;
+  readonly uow: { getChangeSets(): readonly { readonly type: ChangeSetType; readonly entity: unknown }[] };
+}
+
+export interface TransactionArgs {
+  readonly em: object;
+  readonly transaction?: { readonly savepointName?: string };
+}
+
+export class OutboxWakeSubscriber implements EventSubscriber {
+  private readonly flushedOutbox = new WeakSet<object>();
+
+  constructor(private readonly wake: () => void) {}
+
+  onFlush({ em, uow }: FlushArgs): void {
+    if (
+      uow.getChangeSets().some(({ type, entity }) => type === ChangeSetType.CREATE && entity instanceof OutboxEntity)
+    ) {
+      this.flushedOutbox.add(em);
+    }
+  }
+
+  afterTransactionCommit({ em, transaction }: TransactionArgs): void {
+    if (transaction?.savepointName !== undefined || !this.flushedOutbox.delete(em)) {
+      return;
+    }
+    try {
+      this.wake();
+    } catch (error) {
+      Logger.error(`Waking the outbox relay failed: ${messageOf(error)}`, OutboxWakeSubscriber.name);
+    }
+  }
+
+  afterTransactionRollback({ em }: TransactionArgs): void {
+    this.flushedOutbox.delete(em);
+  }
+}

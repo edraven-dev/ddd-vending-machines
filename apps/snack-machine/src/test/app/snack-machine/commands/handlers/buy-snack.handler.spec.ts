@@ -1,5 +1,4 @@
 import { NotFoundException } from '@nestjs/common';
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { BuySnackHandler } from '../../../../../app/snack-machine/commands/handlers/buy-snack.handler';
@@ -11,24 +10,16 @@ describe('BuySnackHandler', () => {
   const snackMachine = {
     id: Id.generate(),
     buySnack: vi.fn<SnackMachine['buySnack']>(),
-    commit: vi.fn<SnackMachine['commit']>(),
   };
   const repositoryMock = {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
-  const eventPublisherMock = {
-    mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((snackMachine) => snackMachine),
-  };
   let handler: BuySnackHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        BuySnackHandler,
-        { provide: SnackMachineRepository, useValue: repositoryMock },
-        { provide: EventPublisher, useValue: eventPublisherMock },
-      ],
+      providers: [BuySnackHandler, { provide: SnackMachineRepository, useValue: repositoryMock }],
     }).compile();
 
     handler = module.get<BuySnackHandler>(BuySnackHandler);
@@ -70,13 +61,12 @@ describe('BuySnackHandler', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should call snackMachine.commit', async () => {
-      const id = snackMachine.id;
-      const position = 1;
+    it('should save the snack machine after buying the snack, so that its event is staged', async () => {
+      await handler.execute(new BuySnackCommand(snackMachine.id, 1));
 
-      await handler.execute(new BuySnackCommand(id, position));
-
-      expect(snackMachine.commit).toHaveBeenCalled();
+      expect(snackMachine.buySnack.mock.invocationCallOrder[0]).toBeLessThan(
+        repositoryMock.save.mock.invocationCallOrder[0],
+      );
     });
   });
 });

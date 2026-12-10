@@ -30,7 +30,7 @@ export class AmqpPublisher {
     }
     const connection = openConnection(this.options, 'publisher');
     connection.on('connectFailed', ({ err }) => {
-      this.failure = `connection failed: ${err.message}`;
+      this.failure = `connection failed: ${messageOf(err)}`;
       this.firstAttempt.resolve();
     });
     connection.on('disconnect', ({ err }) => {

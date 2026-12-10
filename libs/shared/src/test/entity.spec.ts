@@ -1,5 +1,3 @@
-import { NestFactory } from '@nestjs/core';
-import { CqrsModule, EventPublisher, type IEvent } from '@nestjs/cqrs';
 import { AggregateRoot } from '../lib/aggregate-root';
 import { Entity } from '../lib/entity';
 import { Id } from '../lib/id';
@@ -75,46 +73,53 @@ describe('AggregateRoot', () => {
     expect(new TestEntity(Id.from(uuid)).equals(new TestAggregate(Id.from(uuid)))).toBe(false);
   });
 
-  it('should still equal an instance of the same class after merging the event publisher', async () => {
-    const app = await NestFactory.createApplicationContext(CqrsModule, { logger: false });
-    const merged = app.get(EventPublisher).mergeObjectContext(new TestAggregate(Id.from(uuid)));
+  it('should equal an instance of the same class with an equal id whatever events either applied', () => {
+    const aggregate = new TestAggregate(Id.from(uuid));
+    aggregate.apply({ name: 'TestEvent' });
 
-    expect(merged.equals(new TestAggregate(Id.from(uuid)))).toBe(true);
-    expect(new TestAggregate(Id.from(uuid)).equals(merged)).toBe(true);
-
-    await app.close();
+    expect(aggregate.equals(new TestAggregate(Id.from(uuid)))).toBe(true);
+    expect(new TestAggregate(Id.from(uuid)).equals(aggregate)).toBe(true);
   });
 
-  describe('#commit', () => {
-    it('should return a promise even without an event publisher', async () => {
-      const committing = new TestAggregate(Id.generate()).commit();
-
-      expect(committing).toBeInstanceOf(Promise);
-      await committing;
+  describe('events', () => {
+    it('should start without events', () => {
+      expect(new TestAggregate(Id.generate()).getUncommittedEvents()).toStrictEqual([]);
     });
 
-    it('should wait for the event publisher', async () => {
+    it('should keep the events it applied, in order', () => {
+      const aggregate = new TestAggregate(Id.generate());
+      const first = { name: 'FirstEvent' };
+      const second = { name: 'SecondEvent' };
+
+      aggregate.apply(first);
+      aggregate.apply(second);
+
+      expect(aggregate.getUncommittedEvents()).toStrictEqual([first, second]);
+    });
+
+    it('should hand out a copy that later events and uncommit leave alone', () => {
       const aggregate = new TestAggregate(Id.generate());
       const event = { name: 'TestEvent' };
-      const published: IEvent[] = [];
-      aggregate.publishAll = async (events) => {
-        const batch = [...events];
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        published.push(...batch);
-      };
       aggregate.apply(event);
 
-      await aggregate.commit();
+      const events = aggregate.getUncommittedEvents();
+      aggregate.apply({ name: 'LaterEvent' });
+      aggregate.uncommit();
 
-      expect(published).toEqual([event]);
+      expect(events).toStrictEqual([event]);
     });
 
-    it('should reject when publishing fails', async () => {
+    it('should forget its events once uncommitted', () => {
       const aggregate = new TestAggregate(Id.generate());
-      aggregate.publishAll = () => Promise.reject(new Error('Broker unavailable'));
       aggregate.apply({ name: 'TestEvent' });
 
-      await expect(aggregate.commit()).rejects.toThrow('Broker unavailable');
+      aggregate.uncommit();
+
+      expect(aggregate.getUncommittedEvents()).toStrictEqual([]);
+    });
+
+    it('should not publish its events itself', () => {
+      expect('commit' in new TestAggregate(Id.generate())).toBe(false);
     });
   });
 });

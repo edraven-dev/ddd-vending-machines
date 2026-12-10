@@ -1,35 +1,28 @@
-import { EventPublisher } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AtmCreatedEvent } from '@vending-machines/events';
+import { AggregateType, AtmCreatedEvent } from '@vending-machines/events';
 import { Id, Money } from '@vending-machines/shared';
-import { Atm } from '../../../app/atm/atm';
 import { AtmFactory } from '../../../app/atm/atm.factory';
 
 describe('AtmFactory', () => {
-  const eventPublisher = { mergeObjectContext: vi.fn<EventPublisher['mergeObjectContext']>((atm) => atm) };
   let factory: AtmFactory;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [AtmFactory, { provide: EventPublisher, useValue: eventPublisher }],
+      providers: [AtmFactory],
     }).compile();
 
     factory = module.get<AtmFactory>(AtmFactory);
   });
 
-  afterEach(() => {
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
-  });
-
   describe('#create', () => {
-    it('should apply AtmCreatedEvent', () => {
-      const apply = vi.spyOn(Atm.prototype, 'apply');
+    it('should return Atm holding exactly one AtmCreatedEvent for its id', () => {
       const id = Id.generate();
 
-      factory.create(id);
+      const atm = factory.create(id);
 
-      expect(apply).toHaveBeenCalledWith(expect.any(AtmCreatedEvent));
+      const events = atm.getUncommittedEvents();
+      expect(events).toEqual([expect.any(AtmCreatedEvent)]);
+      expect(events[0]).toMatchObject({ aggregateId: id.value, aggregateType: AggregateType.Atm, payload: {} });
     });
 
     it('should return Atm with proper id', () => {
