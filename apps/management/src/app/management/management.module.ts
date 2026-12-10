@@ -3,6 +3,7 @@ import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { ClientProxyFactory, Transport } from '@nestjs/microservices';
 import type { AtmProtoService, SnackMachineProtoService } from '@vending-machines/proto';
+import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
 import { join } from 'node:path';
 import { BullConfig, PRUNE_HEAD_OFFICES_QUEUE_NAME } from '../config/bull.config';
 import { BalanceChangedHandler } from './balance-changed.handler';
@@ -14,6 +15,8 @@ import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client'
 import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
 import { PruneHeadOfficesProcessor } from './prune-head-offices.processor';
 import { QueryHandlers } from './queries/handlers';
+
+const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
 
 @Module({
   imports: [BullModule.registerQueueAsync({ name: PRUNE_HEAD_OFFICES_QUEUE_NAME, useClass: BullConfig }), CqrsModule],
@@ -36,6 +39,7 @@ import { QueryHandlers } from './queries/handlers';
             url: process.env.ATM_GRPC_URL || 'localhost:40051',
           },
         }).getService<AtmProtoService>('AtmProtoService'),
+        grpcDeadlineMs,
       ),
     },
     {
@@ -49,6 +53,7 @@ import { QueryHandlers } from './queries/handlers';
             url: process.env.SNACK_MACHINE_GRPC_URL || 'localhost:40052',
           },
         }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
+        grpcDeadlineMs,
       ),
     },
   ],
