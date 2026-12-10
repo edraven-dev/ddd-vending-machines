@@ -162,7 +162,7 @@ export class AmqpConsumer {
   private async setUpSubscription(channel: Channel, subscription: SubscriptionState): Promise<void> {
     try {
       await assertEventsExchange(channel);
-      await assertSubscription(channel, subscription, this.options.retry);
+      await assertSubscription(channel, subscription, this.options);
       const { consumerTag } = await channel.consume(subscription.queue, (message) => {
         void this.onMessage(channel, subscription, message);
       });

@@ -30,6 +30,11 @@ const decodeEvent = (eventClass: DomainEventClass, content: Buffer): DomainEvent
   if (envelope.eventType !== eventClass.eventType) {
     throw new InvalidEventError(`Expected a ${eventClass.eventType} event, got ${envelope.eventType}`);
   }
+  if (envelope.schemaVersion !== eventClass.schemaVersion) {
+    throw new InvalidEventError(
+      `${envelope.eventType} has schema version ${envelope.schemaVersion}, expected ${eventClass.schemaVersion}`,
+    );
+  }
   const payload = eventClass.payloadSchema.safeParse(envelope.payload);
   if (!payload.success) {
     throw new InvalidEventError(`${envelope.eventType} has an invalid payload: ${z.prettifyError(payload.error)}`);

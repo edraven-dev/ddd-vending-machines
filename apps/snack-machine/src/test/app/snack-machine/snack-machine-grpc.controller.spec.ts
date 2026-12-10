@@ -24,12 +24,21 @@ describe('SnackMachineGrpcController', () => {
   });
 
   describe('#unloadMoney', () => {
-    it('should execute SnackMachineService.unloadMoney', async () => {
+    it('should execute SnackMachineService.unloadMoney with the id of the snack machine and of the operation', async () => {
       const id = Id.generate();
+      const operationId = Id.generate();
 
-      await controller.unloadMoney({ id });
+      await controller.unloadMoney({ id, operationId });
 
-      expect(service.unloadMoney).toHaveBeenCalledWith(id);
+      expect(service.unloadMoney.mock.calls).toStrictEqual([[id, operationId]]);
+    });
+
+    it('should return the money unloaded by SnackMachineService.unloadMoney', async () => {
+      service.unloadMoney.mockResolvedValueOnce({ money: [1, 2, 3, 4, 5, 6] });
+
+      await expect(controller.unloadMoney({ id: Id.generate(), operationId: Id.generate() })).resolves.toEqual({
+        money: [1, 2, 3, 4, 5, 6],
+      });
     });
   });
 

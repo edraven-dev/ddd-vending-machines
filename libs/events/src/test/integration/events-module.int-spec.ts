@@ -1,14 +1,17 @@
 import { Injectable, type OnApplicationShutdown, type Provider } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
+import { EJSON } from 'bson';
 import { BalanceChangedEvent, MoneyLoadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
+import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
+import { EXCHANGE_NAME } from '../../lib/constants';
 import { EventsModule } from '../../lib/events.module';
 import { type DomainEventHandler, OnDomainEvent } from '../../lib/on-domain-event.decorator';
 import { Inspector, TestVhost } from './support/broker';
-import { fastModuleOptions, muteLogs, publishEvent, sleep } from './support/service';
+import { fastModuleOptions, loggedWith, type Logs, muteLogs, publishEvent, sleep } from './support/service';
 
 @OnDomainEvent(BalanceChangedEvent, 'int-projection')
 class ProjectionHandler implements DomainEventHandler<BalanceChangedEvent> {
@@ -52,7 +55,9 @@ class SlowHandler implements DomainEventHandler<MoneyLoadedEvent> {
 
 describe('EventsModule against RabbitMQ', () => {
   const vhost = new TestVhost('events-int-module');
+  const projectionQueue = 'q.int-test.atm.balance-changed.int-projection';
   let inspector: Inspector;
+  let logs: Logs;
 
   const compile = (...providers: Provider[]) =>
     Test.createTestingModule({
@@ -60,13 +65,31 @@ describe('EventsModule against RabbitMQ', () => {
       providers,
     }).compile();
 
+  const aBalanceChangedEvent = () =>
+    new BalanceChangedEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.Atm,
+      payload: { delta: '0.01' },
+    });
+
+  const publishBody = (event: BalanceChangedEvent, body: Record<string, unknown>) =>
+    inspector.publish(EXCHANGE_NAME, `event.${event.eventType}`, EJSON.stringify(body), {
+      messageId: event.eventId,
+      type: event.eventType,
+    });
+
+  const failedDeliveriesFrom = (queue: string) =>
+    logs.error.mock.calls.filter(
+      ([message]) => typeof message === 'string' && message.startsWith(`Handling a message from ${queue} failed`),
+    );
+
   beforeAll(async () => {
     await vhost.create();
     inspector = await Inspector.open(vhost);
   });
 
   beforeEach(() => {
-    muteLogs();
+    logs = muteLogs();
   });
 
   afterEach(() => {
@@ -93,6 +116,43 @@ describe('EventsModule against RabbitMQ', () => {
     await vi.waitFor(() => expect(handler.received).toHaveLength(1));
     expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
     expect(handler.received[0]).toStrictEqual(event);
+    await module.close();
+  });
+
+  it('should hand over a message written before schema versions as version 1', async () => {
+    const module = await compile(ProjectionHandler);
+    await module.init();
+    const event = aBalanceChangedEvent();
+
+    await publishBody(event, Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'schemaVersion')));
+
+    const handler = module.get(ProjectionHandler);
+    await vi.waitFor(() => expect(handler.received).toHaveLength(1));
+    expect(handler.received[0]).toStrictEqual(event);
+    expect(handler.received[0]?.schemaVersion).toBe(1);
+    await module.close();
+  });
+
+  it('should dead-letter a message of another schema version at its first delivery, without handing it over', async () => {
+    const module = await compile(ProjectionHandler);
+    await module.init();
+    await inspector.run((channel) => channel.purgeQueue(deadLetterQueueOf(projectionQueue)));
+    const event = aBalanceChangedEvent();
+    const body = { ...Object.fromEntries(Object.entries(event)), schemaVersion: 2 };
+
+    await publishBody(event, body);
+
+    await vi.waitFor(async () => expect(await inspector.messageCount(deadLetterQueueOf(projectionQueue))).toBe(1), {
+      timeout: 5_000,
+    });
+    const deadLetter = await inspector.get(deadLetterQueueOf(projectionQueue));
+    assert(deadLetter, 'the message should be dead-lettered');
+    expect(deadLetter.content.toString()).toBe(EJSON.stringify(body));
+    expect(deadLetter.properties.messageId).toBe(event.eventId);
+    expect(deadLetter.properties.headers?.['x-first-death-reason']).toBe('rejected');
+    expect(failedDeliveriesFrom(projectionQueue)).toHaveLength(1);
+    expect(loggedWith(logs.error, 'atm.balance-changed has schema version 2, expected 1')).toBe(true);
+    expect(module.get(ProjectionHandler).received).toStrictEqual([]);
     await module.close();
   });
 

@@ -13,10 +13,19 @@ describe('DeleteAtmHandler', () => {
     findOne: vi.fn<AtmRepository['findOne']>(async () => atm),
     delete: vi.fn<AtmRepository['delete']>(),
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: DeleteAtmHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
+    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeleteAtmHandler,
@@ -29,10 +38,10 @@ describe('DeleteAtmHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should call atmRepository.findOne with proper id', async () => {
+    it('should lock the atm with the proper id while reading it', async () => {
       await handler.execute(new DeleteAtmCommand(atm.id));
 
-      expect(repository.findOne).toHaveBeenCalledWith(atm.id);
+      expect(repository.findOne).toHaveBeenCalledExactlyOnceWith(atm.id, { lock: true });
     });
 
     it('should resolve without deleting if Atm not found', async () => {
@@ -55,6 +64,22 @@ describe('DeleteAtmHandler', () => {
       expect(repository.delete).toHaveBeenCalledExactlyOnceWith(found);
       expect(heldEvents).toEqual([expect.any(AtmDeletedEvent)]);
       expect(heldEvents[0]).toMatchObject({ aggregateId: found.id.value, aggregateType: AggregateType.Atm });
+    });
+
+    it('should read the atm with its lock and delete it in one transaction', async () => {
+      const inTransactionAt: boolean[] = [];
+      repository.findOne.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+        return atm;
+      });
+      repository.delete.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+      });
+
+      await handler.execute(new DeleteAtmCommand(atm.id));
+
+      expect(inTransactionAt).toEqual([true, true]);
+      expect(transactional).toHaveBeenCalledOnce();
     });
 
     it('should reject when the delete fails', async () => {

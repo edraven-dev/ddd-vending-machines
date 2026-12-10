@@ -17,10 +17,10 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
     private readonly outbox: Outbox,
   ) {}
 
-  async findOne(id: Id): Promise<HeadOffice | null> {
+  async findOne(id: Id, options?: { lock?: boolean }): Promise<HeadOffice | null> {
     const headOfficeEntity = await this.headOfficeRepository.findOne(
       { id: id.value },
-      { populate: ['atms', 'snackMachines'] },
+      { populate: ['atms', 'snackMachines'], ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE }) },
     );
 
     if (!headOfficeEntity) {

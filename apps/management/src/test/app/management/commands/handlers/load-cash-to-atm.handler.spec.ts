@@ -1,104 +1,70 @@
-import { NotFoundException } from '@nestjs/common';
+import { GatewayTimeoutException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { CashMove, CashMoveKind } from '../../../../../app/management/cash-move';
+import { CashMovesService } from '../../../../../app/management/cash-moves.service';
 import { LoadCashToAtmHandler } from '../../../../../app/management/commands/handlers/load-cash-to-atm.handler';
 import { LoadCashToAtmCommand } from '../../../../../app/management/commands/impl/load-cash-to-atm.command';
-import { HeadOffice } from '../../../../../app/management/head-office';
-import { HeadOfficeRepository } from '../../../../../app/management/head-office.repository.interface';
-import { AtmProtoServiceClient } from '../../../../../app/management/proto-clients/atm-proto-service.client';
 
 describe('LoadCashToAtmHandler', () => {
-  const headOffice = new HeadOffice(
-    Id.generate(),
-    [Id.generate(), Id.generate()],
-    [Id.generate(), Id.generate()],
-    new Date(),
-  );
-  const [, atmId] = headOffice.atmIds;
-  const repository = {
-    findOne: vi.fn<HeadOfficeRepository['findOne']>(),
-    save: vi.fn<HeadOfficeRepository['save']>(),
+  const headOfficeId = Id.generate();
+  const atmId = Id.generate();
+  const move = new CashMove(Id.generate(), CashMoveKind.LoadToAtm, headOfficeId, atmId, Money.Dollar, 0, new Date());
+  const cashMovesService = {
+    startLoadToAtm: vi.fn<CashMovesService['startLoadToAtm']>(async () => move),
+    run: vi.fn<CashMovesService['run']>(async () => undefined),
   };
-  const protoClient = { loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>() };
   let handler: LoadCashToAtmHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        LoadCashToAtmHandler,
-        { provide: HeadOfficeRepository, useValue: repository },
-        { provide: AtmProtoServiceClient, useValue: protoClient },
-      ],
+      providers: [LoadCashToAtmHandler, { provide: CashMovesService, useValue: cashMovesService }],
     }).compile();
 
     handler = module.get<LoadCashToAtmHandler>(LoadCashToAtmHandler);
   });
 
-  beforeEach(() => {
-    repository.findOne.mockImplementation(async () => headOffice);
-  });
-
   afterEach(() => {
-    vi.clearAllMocks();
     vi.resetAllMocks();
-    vi.restoreAllMocks();
   });
 
   describe('#execute', () => {
-    it('should call HeadOfficeRepository.findOne', async () => {
-      const id = headOffice.id;
+    it('should start a load of the cash of the head office to the atm, then run it', async () => {
+      await handler.execute(new LoadCashToAtmCommand(headOfficeId, atmId));
 
-      await handler.execute(new LoadCashToAtmCommand(id, atmId));
-
-      expect(repository.findOne).toHaveBeenCalledWith(id);
-    });
-
-    it('should throw NotFoundException and load nothing if HeadOffice not found', async () => {
-      repository.findOne.mockResolvedValueOnce(null);
-      const id = headOffice.id;
-
-      await expect(handler.execute(new LoadCashToAtmCommand(id, atmId))).rejects.toThrow(
-        new NotFoundException(`Head office with id ${id.value} not found`),
+      expect(cashMovesService.startLoadToAtm.mock.calls).toStrictEqual([[headOfficeId, atmId]]);
+      expect(cashMovesService.run.mock.calls).toStrictEqual([[move]]);
+      expect(cashMovesService.startLoadToAtm.mock.invocationCallOrder[0]).toBeLessThan(
+        cashMovesService.run.mock.invocationCallOrder[0],
       );
-      expect(protoClient.loadMoney).not.toHaveBeenCalled();
-      expect(repository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and load nothing if the ATM is not in the head office', async () => {
-      const id = headOffice.id;
-      const otherAtmId = Id.generate();
+    it('should wait until the move has run', async () => {
+      let ran = false;
+      cashMovesService.run.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        ran = true;
+      });
 
-      await expect(handler.execute(new LoadCashToAtmCommand(id, otherAtmId))).rejects.toThrow(
-        new NotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${id.value}`),
-      );
-      expect(protoClient.loadMoney).not.toHaveBeenCalled();
-      expect(repository.save).not.toHaveBeenCalled();
+      await handler.execute(new LoadCashToAtmCommand(headOfficeId, atmId));
+
+      expect(ran).toBe(true);
     });
 
-    it('should call headOffice.unloadCash', async () => {
-      const unloadCash = vi.spyOn(headOffice, 'unloadCash');
-      const id = headOffice.id;
+    it('should rethrow the error of the start and run nothing', async () => {
+      const error = new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+      cashMovesService.startLoadToAtm.mockRejectedValueOnce(error);
 
-      await handler.execute(new LoadCashToAtmCommand(id, atmId));
+      await expect(handler.execute(new LoadCashToAtmCommand(headOfficeId, atmId))).rejects.toBe(error);
 
-      expect(unloadCash).toHaveBeenCalledWith();
+      expect(cashMovesService.run).not.toHaveBeenCalled();
     });
 
-    it('should call protoClient.loadMoney with the ATM id and the unloaded cash', async () => {
-      headOffice.cash = new Money(1, 1, 1, 1, 1, 1);
-      const id = headOffice.id;
+    it('should rethrow the error of the run unchanged', async () => {
+      const error = new GatewayTimeoutException();
+      cashMovesService.run.mockRejectedValueOnce(error);
 
-      await handler.execute(new LoadCashToAtmCommand(id, atmId));
-
-      expect(protoClient.loadMoney).toHaveBeenCalledWith({ id: atmId.value, money: [1, 1, 1, 1, 1, 1] });
-    });
-
-    it('should call headOfficeRepository.save', async () => {
-      const id = headOffice.id;
-
-      await handler.execute(new LoadCashToAtmCommand(id, atmId));
-
-      expect(repository.save).toHaveBeenCalledWith(headOffice);
+      await expect(handler.execute(new LoadCashToAtmCommand(headOfficeId, atmId))).rejects.toBe(error);
     });
   });
 });

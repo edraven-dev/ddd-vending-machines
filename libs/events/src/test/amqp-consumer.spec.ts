@@ -109,6 +109,21 @@ describe('AmqpConsumer', () => {
       expect(channel.calls).toStrictEqual(['prefetch 10', ...declarationsOf('q.first'), ...declarationsOf('q.second')]);
     });
 
+    it('should limit the length of each queue it declares for a subscription to the configured value', async () => {
+      consumer = new AmqpConsumer({ ...options, maxQueueLength: 7 });
+
+      const channel = await connectWith(aSubscription('q.first'));
+
+      expect(channel.assertQueue).toHaveBeenCalledWith(
+        'q.first',
+        expect.objectContaining({ arguments: expect.objectContaining({ 'x-max-length': 7 }) }),
+      );
+      expect(channel.assertQueue).toHaveBeenCalledWith(
+        'q.unrouted',
+        expect.objectContaining({ arguments: expect.objectContaining({ 'x-max-length': 100_000 }) }),
+      );
+    });
+
     it('should set a subscription up at once when the channel is already up', async () => {
       const channel = await connectWith(aSubscription('q.first'));
 

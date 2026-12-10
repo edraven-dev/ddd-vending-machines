@@ -107,6 +107,7 @@ describe('Atm', () => {
         {
           eventId: expect.any(String),
           eventType: EventType.BalanceChanged,
+          schemaVersion: 1,
           timestamp: expect.any(Date),
           aggregateId: atm.id.value,
           aggregateType: AggregateType.Atm,

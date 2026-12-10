@@ -1,6 +1,12 @@
 import type { Channel } from 'amqplib';
-import { DEAD_LETTER_EXCHANGE_NAME, EXCHANGE_NAME, UNROUTED_EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../constants';
-import type { AmqpRetryOptions } from './amqp.options';
+import {
+  DEAD_LETTER_EXCHANGE_NAME,
+  EXCHANGE_NAME,
+  UNROUTED_EXCHANGE_NAME,
+  UNROUTED_QUEUE_MAX_LENGTH,
+  UNROUTED_QUEUE_NAME,
+} from '../constants';
+import type { AmqpOptions } from './amqp.options';
 
 export type TopologyChannel = Pick<Channel, 'assertExchange' | 'assertQueue' | 'bindQueue'>;
 
@@ -15,7 +21,14 @@ const deadLetterRoutingKeyOf = (queue: string): string => deadLetterQueueOf(queu
 
 export const assertEventsExchange = async (channel: TopologyChannel): Promise<void> => {
   await channel.assertExchange(UNROUTED_EXCHANGE_NAME, 'fanout', { durable: true });
-  await channel.assertQueue(UNROUTED_QUEUE_NAME, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
+  await channel.assertQueue(UNROUTED_QUEUE_NAME, {
+    durable: true,
+    arguments: {
+      'x-queue-type': 'quorum',
+      'x-max-length': UNROUTED_QUEUE_MAX_LENGTH,
+      'x-overflow': 'reject-publish',
+    },
+  });
   await channel.bindQueue(UNROUTED_QUEUE_NAME, UNROUTED_EXCHANGE_NAME, '');
   await channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true, alternateExchange: UNROUTED_EXCHANGE_NAME });
 };
@@ -23,7 +36,7 @@ export const assertEventsExchange = async (channel: TopologyChannel): Promise<vo
 export const assertSubscription = async (
   channel: TopologyChannel,
   { queue, routingKey }: SubscriptionTopology,
-  retry: AmqpRetryOptions,
+  { retry, maxQueueLength }: Pick<AmqpOptions, 'retry' | 'maxQueueLength'>,
 ): Promise<void> => {
   const deadLetterQueue = deadLetterQueueOf(queue);
   const deadLetterRoutingKey = deadLetterRoutingKeyOf(queue);
@@ -41,6 +54,7 @@ export const assertSubscription = async (
       'x-delivery-limit': retry.deliveryLimit,
       'x-dead-letter-routing-key': deadLetterRoutingKey,
       'x-dead-letter-strategy': 'at-least-once',
+      'x-max-length': maxQueueLength,
       'x-overflow': 'reject-publish',
       'x-delayed-retry-type': 'failed',
       'x-delayed-retry-min': retry.minDelayMs,

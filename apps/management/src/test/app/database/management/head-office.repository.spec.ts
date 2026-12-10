@@ -105,12 +105,48 @@ describe('MikroOrmHeadOfficeRepository', () => {
   });
 
   describe('#findOne', () => {
-    it('should call ormRepository.findOne with proper id and populated machines', async () => {
+    it('should call ormRepository.findOne with proper id and populated machines and no lock', async () => {
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findOne(id);
 
-      expect(findOne).toHaveBeenCalledWith({ id: id.value }, { populate: ['atms', 'snackMachines'] });
+      expect(findOne.mock.lastCall).toStrictEqual([{ id: id.value }, { populate: ['atms', 'snackMachines'] }]);
+    });
+
+    it('should not lock the head office when the lock is not asked for', async () => {
+      const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, {});
+      await repository.findOne(id, { lock: false });
+
+      expect(findOne.mock.calls).toStrictEqual([
+        [{ id: id.value }, { populate: ['atms', 'snackMachines'] }],
+        [{ id: id.value }, { populate: ['atms', 'snackMachines'] }],
+      ]);
+    });
+
+    it('should lock the head office for the rest of the transaction when asked to', async () => {
+      const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, { lock: true });
+
+      expect(findOne.mock.lastCall).toStrictEqual([
+        { id: id.value },
+        { populate: ['atms', 'snackMachines'], lockMode: LockMode.PESSIMISTIC_WRITE },
+      ]);
+    });
+
+    it('should return the locked HeadOffice if ormRepository.findOne returns HeadOfficeEntity', async () => {
+      const headOfficeEntity = createHeadOfficeEntity(id, atmIds, snackMachineIds, expiresAt);
+      vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => headOfficeEntity);
+
+      const result = await repository.findOne(id, { lock: true });
+
+      assert(result instanceof HeadOffice, 'result should be an instance of HeadOffice');
+      expect(result.id).toEqual(id);
+      expect(result.atmIds).toEqual(atmIds);
+      expect(result.snackMachineIds).toEqual(snackMachineIds);
+      expect(result.cash.oneDollarCount).toBe(1);
     });
 
     it('should return null if ormRepository.findOne returns null', async () => {

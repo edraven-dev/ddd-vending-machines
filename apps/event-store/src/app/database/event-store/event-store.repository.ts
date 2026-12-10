@@ -14,6 +14,7 @@ export class MikroOrmEventStoreRepository implements EventStoreRepository {
       .insert({
         event_id: event.eventId,
         event_type: event.eventType,
+        schema_version: event.schemaVersion,
         timestamp: event.timestamp,
         aggregate_id: event.aggregateId,
         aggregate_type: event.aggregateType,

@@ -4,6 +4,8 @@ import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { InboxModule } from '@vending-machines/events/inbox';
 import { OutboxModule } from '@vending-machines/events/outbox';
 import ormConfig from '../../database/mikro-orm-app.config';
+import CashMoveEntity from './management/cash-move.entity';
+import { CashMoveRepositoryProvider } from './management/cash-move.repository';
 import HeadOfficeEntity from './management/head-office.entity';
 import { HeadOfficeRepositoryProvider } from './management/head-office.repository';
 
@@ -11,12 +13,12 @@ import { HeadOfficeRepositoryProvider } from './management/head-office.repositor
 @Module({
   imports: [
     MikroOrmModule.forRoot({ ...ormConfig, autoLoadEntities: true }),
-    MikroOrmModule.forFeature([HeadOfficeEntity]),
+    MikroOrmModule.forFeature([HeadOfficeEntity, CashMoveEntity]),
     InboxModule,
     OutboxModule,
   ],
-  providers: [HeadOfficeRepositoryProvider],
-  exports: [HeadOfficeRepositoryProvider, InboxModule],
+  providers: [HeadOfficeRepositoryProvider, CashMoveRepositoryProvider],
+  exports: [HeadOfficeRepositoryProvider, CashMoveRepositoryProvider, InboxModule],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(private readonly orm: MikroORM) {}

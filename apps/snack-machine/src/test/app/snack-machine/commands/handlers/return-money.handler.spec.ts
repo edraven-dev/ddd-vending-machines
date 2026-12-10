@@ -1,3 +1,4 @@
+import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
@@ -15,23 +16,37 @@ describe('ReturnMoneyHandler', () => {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: ReturnMoneyHandler;
 
   beforeAll(async () => {
+    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
-      providers: [ReturnMoneyHandler, { provide: SnackMachineRepository, useValue: repositoryMock }],
+      providers: [
+        ReturnMoneyHandler,
+        { provide: MikroORM, useValue: orm },
+        { provide: SnackMachineRepository, useValue: repositoryMock },
+      ],
     }).compile();
 
     handler = module.get<ReturnMoneyHandler>(ReturnMoneyHandler);
   });
 
   describe('#execute', () => {
-    it('should call snackMachineRepository.findOne with correct id', async () => {
+    it('should call snackMachineRepository.findOne with correct id and lock the snack machine', async () => {
       const id = snackMachine.id;
 
       await handler.execute(new ReturnMoneyCommand(id));
 
-      expect(repositoryMock.findOne).toHaveBeenCalledWith(id);
+      expect(repositoryMock.findOne).toHaveBeenCalledWith(id, { lock: true });
     });
 
     it('should throw NotFoundException if SnackMachine not found', async () => {
@@ -63,6 +78,22 @@ describe('ReturnMoneyHandler', () => {
       expect(snackMachine.returnMoney.mock.invocationCallOrder[0]).toBeLessThan(
         repositoryMock.save.mock.invocationCallOrder[0],
       );
+    });
+
+    it('should lock and save the snack machine in one transaction', async () => {
+      const inTransactionAt: boolean[] = [];
+      repositoryMock.findOne.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+        return snackMachine;
+      });
+      repositoryMock.save.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+      });
+
+      await handler.execute(new ReturnMoneyCommand(snackMachine.id));
+
+      expect(transactional).toHaveBeenCalledOnce();
+      expect(inTransactionAt).toEqual([true, true]);
     });
   });
 });
