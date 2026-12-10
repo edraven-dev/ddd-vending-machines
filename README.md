@@ -61,6 +61,17 @@ Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) 
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
 
+## Shutdown
+
+On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
+
+- the health checks report 503 at once, while HTTP keeps serving until the RabbitMQ consumers have drained (up to 10 s) and the outbox relay has stopped
+- the HTTP server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
+- atm and snack-machine let the gRPC calls in flight finish; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
+- management lets a running prune job finish
+
+The delay before the signal and the time allowed before a kill are deployment settings.
+
 ## CI and Docker
 
 CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
