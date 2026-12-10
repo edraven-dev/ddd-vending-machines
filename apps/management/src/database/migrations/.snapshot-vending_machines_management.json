@@ -414,6 +414,16 @@
           "keyName": "inbox_pkey",
           "primary": true,
           "unique": true
+        },
+        {
+          "columnNames": [
+            "processed_at"
+          ],
+          "composite": false,
+          "constraint": false,
+          "keyName": "inbox_processed_at_index",
+          "primary": false,
+          "unique": false
         }
       ],
       "checks": [],

@@ -17,4 +17,8 @@ export class MikroOrmInbox implements Inbox {
 
     return affectedRows === 1;
   }
+
+  async prune(olderThan: Date): Promise<number> {
+    return this.em.nativeDelete(InboxEntity, { processedAt: { $lt: olderThan } });
+  }
 }
