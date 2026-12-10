@@ -1,3 +1,5 @@
+import { MikroORM } from '@mikro-orm/core';
+import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Money } from '@vending-machines/shared';
@@ -8,12 +10,15 @@ import { UnloadCashFromSnackMachineCommand } from '../impl/unload-cash-from-snac
 @CommandHandler(UnloadCashFromSnackMachineCommand)
 export class UnloadCashFromSnackMachineHandler implements ICommandHandler<UnloadCashFromSnackMachineCommand, void> {
   constructor(
+    private readonly orm: MikroORM,
     private readonly headOfficeRepository: HeadOfficeRepository,
     private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
   ) {}
 
+  @CreateRequestContext()
+  @Transactional()
   async execute({ id, snackMachineId }: UnloadCashFromSnackMachineCommand) {
-    const headOffice = await this.headOfficeRepository.findOne(id);
+    const headOffice = await this.headOfficeRepository.findOne(id, { lock: true });
 
     if (!headOffice) {
       throw new NotFoundException(`Head office with id ${id.value} not found`);

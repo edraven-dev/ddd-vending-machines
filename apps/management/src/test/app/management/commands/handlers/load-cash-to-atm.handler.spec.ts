@@ -1,4 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
+import { MikroORM } from '@mikro-orm/core';
+import { GatewayTimeoutException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
 import { LoadCashToAtmHandler } from '../../../../../app/management/commands/handlers/load-cash-to-atm.handler';
@@ -20,12 +21,23 @@ describe('LoadCashToAtmHandler', () => {
     save: vi.fn<HeadOfficeRepository['save']>(),
   };
   const protoClient = { loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>() };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: LoadCashToAtmHandler;
 
   beforeAll(async () => {
+    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LoadCashToAtmHandler,
+        { provide: MikroORM, useValue: orm },
         { provide: HeadOfficeRepository, useValue: repository },
         { provide: AtmProtoServiceClient, useValue: protoClient },
       ],
@@ -45,12 +57,45 @@ describe('LoadCashToAtmHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should call HeadOfficeRepository.findOne', async () => {
+    it('should call HeadOfficeRepository.findOne with a lock', async () => {
       const id = headOffice.id;
 
       await handler.execute(new LoadCashToAtmCommand(id, atmId));
 
-      expect(repository.findOne).toHaveBeenCalledWith(id);
+      expect(repository.findOne.mock.calls).toStrictEqual([[id, { lock: true }]]);
+    });
+
+    it('should lock the head office, load its cash into the ATM, then save it, all in one transaction', async () => {
+      const calls: { call: string; inTransaction: boolean }[] = [];
+      repository.findOne.mockImplementationOnce(async () => {
+        calls.push({ call: 'findOne', inTransaction });
+        return headOffice;
+      });
+      protoClient.loadMoney.mockImplementationOnce(async () => {
+        calls.push({ call: 'loadMoney', inTransaction });
+      });
+      repository.save.mockImplementationOnce(async () => {
+        calls.push({ call: 'save', inTransaction });
+      });
+
+      await handler.execute(new LoadCashToAtmCommand(headOffice.id, atmId));
+
+      expect(transactional).toHaveBeenCalledOnce();
+      expect(calls).toStrictEqual([
+        { call: 'findOne', inTransaction: true },
+        { call: 'loadMoney', inTransaction: true },
+        { call: 'save', inTransaction: true },
+      ]);
+    });
+
+    it('should save nothing and rethrow the error inside the transaction if loading the ATM fails', async () => {
+      const error = new GatewayTimeoutException();
+      protoClient.loadMoney.mockRejectedValueOnce(error);
+
+      await expect(handler.execute(new LoadCashToAtmCommand(headOffice.id, atmId))).rejects.toBe(error);
+
+      expect(repository.save).not.toHaveBeenCalled();
+      expect(transactional.mock.settledResults).toStrictEqual([{ type: 'rejected', value: error }]);
     });
 
     it('should throw NotFoundException and load nothing if HeadOffice not found', async () => {

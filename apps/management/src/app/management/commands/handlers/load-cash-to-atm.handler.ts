@@ -1,3 +1,5 @@
+import { MikroORM } from '@mikro-orm/core';
+import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { HeadOfficeRepository } from '../../head-office.repository.interface';
@@ -7,12 +9,15 @@ import { LoadCashToAtmCommand } from '../impl/load-cash-to-atm.command';
 @CommandHandler(LoadCashToAtmCommand)
 export class LoadCashToAtmHandler implements ICommandHandler<LoadCashToAtmCommand, void> {
   constructor(
+    private readonly orm: MikroORM,
     private readonly headOfficeRepository: HeadOfficeRepository,
     private readonly atmProtoServiceClient: AtmProtoServiceClient,
   ) {}
 
+  @CreateRequestContext()
+  @Transactional()
   async execute({ id, atmId }: LoadCashToAtmCommand) {
-    const headOffice = await this.headOfficeRepository.findOne(id);
+    const headOffice = await this.headOfficeRepository.findOne(id, { lock: true });
 
     if (!headOffice) {
       throw new NotFoundException(`Head office with id ${id.value} not found`);
