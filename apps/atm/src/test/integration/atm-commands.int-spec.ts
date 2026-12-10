@@ -14,9 +14,11 @@ import { TakeMoneyHandler } from '../../app/atm/commands/handlers/take-money.han
 import { DeleteAtmCommand } from '../../app/atm/commands/impl/delete-atm.command';
 import { TakeMoneyCommand } from '../../app/atm/commands/impl/take-money.command';
 import { AtmDto } from '../../app/atm/dto/atm.dto';
+import { MoneyLoads } from '../../app/atm/money-loads.interface';
 import { GetAtmHandler } from '../../app/atm/queries/handlers/get-atm.handler';
 import { GetAtmQuery } from '../../app/atm/queries/impl/get-atm.query';
 import AtmEntity from '../../app/database/atm/atm.entity';
+import MoneyLoadEntity from '../../app/database/atm/money-load.entity';
 import { DatabaseModule } from '../../app/database/database.module';
 
 const deferred = () => {
@@ -35,6 +37,7 @@ describe('ATM commands against PostgreSQL', () => {
   let deleteAtm: DeleteAtmHandler;
   let atmService: AtmService;
   let getAtm: GetAtmHandler;
+  let moneyLoads: MoneyLoads;
   const releases: (() => void)[] = [];
 
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
@@ -56,6 +59,11 @@ describe('ATM commands against PostgreSQL', () => {
 
   const stagedEventTypes = async (): Promise<string[]> =>
     (await orm.em.fork().find(OutboxEntity, {}, { orderBy: { position: 'asc' } })).map(({ eventType }) => eventType);
+
+  const receipts = async (): Promise<Record<string, string>> =>
+    Object.fromEntries(
+      (await orm.em.fork().find(MoneyLoadEntity, {})).map(({ operationId, atmId }) => [operationId, atmId]),
+    );
 
   const lockWaiters = async (): Promise<number> => {
     const row: unknown = await orm.em
@@ -108,6 +116,7 @@ describe('ATM commands against PostgreSQL', () => {
     deleteAtm = module.get(DeleteAtmHandler);
     atmService = module.get(AtmService);
     getAtm = module.get(GetAtmHandler);
+    moneyLoads = module.get<MoneyLoads>(MoneyLoads);
   });
 
   beforeEach(async () => {
@@ -142,10 +151,11 @@ describe('ATM commands against PostgreSQL', () => {
       ]);
     });
 
-    it('should load money into the atm', async () => {
+    it('should load money into the atm and record the operation', async () => {
       const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
 
-      await run(() => atmService.loadMoney(id, Money.FiveDollar));
+      await run(() => atmService.loadMoney(id, Money.FiveDollar, operationId));
 
       await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 1, 0));
       await expect(stagedEventTypes()).resolves.toEqual([
@@ -153,6 +163,7 @@ describe('ATM commands against PostgreSQL', () => {
         EventType.MoneyLoaded,
         EventType.MoneyLoaded,
       ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
     });
 
     it('should delete the atm', async () => {
@@ -199,7 +210,7 @@ describe('ATM commands against PostgreSQL', () => {
     const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
     const first = await holdOpenAfter('save', () => takeMoney.execute(new TakeMoneyCommand(id, new Currency(1))));
 
-    const second = atmService.loadMoney(id, new Money(0, 0, 0, 2, 0, 0));
+    const second = atmService.loadMoney(id, new Money(0, 0, 0, 2, 0, 0), Id.generate());
     await waitUntilBlocked(second);
     first.release();
     await Promise.all([first.done, second]);
@@ -287,5 +298,179 @@ describe('ATM commands against PostgreSQL', () => {
 
     await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 0, 0));
     expect((await stagedEventTypes()).filter((eventType) => eventType === EventType.BalanceChanged)).toHaveLength(10);
+  });
+
+  describe('loading money once per operation', () => {
+    it('should load the money once when the same operation arrives twice in a row', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
+
+      await atmService.loadMoney(id, Money.FiveDollar, operationId);
+      await atmService.loadMoney(id, Money.FiveDollar, operationId);
+
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 1, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+      ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
+    });
+
+    it('should make a repeat of an operation in progress wait for the atm, then load nothing', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
+      const exists = vi.spyOn(moneyLoads, 'exists');
+      const tryRecord = vi.spyOn(moneyLoads, 'tryRecord');
+      const first = await holdOpenAfter('save', () => atmService.loadMoney(id, Money.FiveDollar, operationId));
+
+      const second = atmService.loadMoney(id, Money.FiveDollar, operationId);
+      await waitUntilBlocked(second);
+      expect(tryRecord).toHaveBeenCalledOnce();
+      first.release();
+      await Promise.all([first.done, second]);
+
+      expect(exists.mock.settledResults).toEqual([
+        { type: 'fulfilled', value: false },
+        { type: 'fulfilled', value: false },
+      ]);
+      expect(tryRecord.mock.settledResults).toEqual([
+        { type: 'fulfilled', value: true },
+        { type: 'fulfilled', value: false },
+      ]);
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 1, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+      ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
+    });
+
+    it('should make a waiting repeat load the money when the operation in progress fails', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
+      const reached = deferred();
+      const release = deferred();
+      releases.push(release.resolve);
+      const save = repository.save.bind(repository);
+      vi.spyOn(repository, 'save').mockImplementationOnce(async (atm) => {
+        await save(atm);
+        reached.resolve();
+        await release.promise;
+        throw new Error('connection lost');
+      });
+      const first = atmService.loadMoney(id, Money.FiveDollar, operationId);
+      await Promise.race([reached.promise, first]);
+
+      const second = atmService.loadMoney(id, Money.FiveDollar, operationId);
+      await waitUntilBlocked(second);
+      release.resolve();
+
+      await expect(first).rejects.toThrow('connection lost');
+      await second;
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 1, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+      ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
+    });
+
+    it('should load the money of two different operations', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const firstOperation = Id.generate();
+      const secondOperation = Id.generate();
+
+      await atmService.loadMoney(id, Money.FiveDollar, firstOperation);
+      await atmService.loadMoney(id, Money.FiveDollar, secondOperation);
+
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 2, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+      ]);
+      await expect(receipts()).resolves.toEqual({
+        [firstOperation.value]: id.value,
+        [secondOperation.value]: id.value,
+      });
+    });
+
+    it('should make another operation wait while one is loading the atm, then load both', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const firstOperation = Id.generate();
+      const secondOperation = Id.generate();
+      const first = await holdOpenAfter('save', () => atmService.loadMoney(id, Money.FiveDollar, firstOperation));
+
+      const second = atmService.loadMoney(id, Money.FiveDollar, secondOperation);
+      await waitUntilBlocked(second);
+      first.release();
+      await Promise.all([first.done, second]);
+
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 2, 0));
+      await expect(receipts()).resolves.toEqual({
+        [firstOperation.value]: id.value,
+        [secondOperation.value]: id.value,
+      });
+    });
+
+    it('should roll the receipt back with the money when the save fails, so that a retry loads the money', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
+      const save = repository.save.bind(repository);
+      vi.spyOn(repository, 'save').mockImplementationOnce(async (atm) => {
+        await save(atm);
+        throw new Error('connection lost');
+      });
+
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow('connection lost');
+
+      await expect(receipts()).resolves.toEqual({});
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 0, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([EventType.AtmCreated, EventType.MoneyLoaded]);
+
+      await atmService.loadMoney(id, Money.FiveDollar, operationId);
+
+      await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 1, 0));
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+      ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
+    });
+
+    it('should answer a repeat of an operation applied to an atm deleted since, without touching anything', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const operationId = Id.generate();
+      await atmService.loadMoney(id, Money.FiveDollar, operationId);
+      await deleteAtm.execute(new DeleteAtmCommand(id));
+      const findOne = vi.spyOn(repository, 'findOne');
+
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).resolves.toBeUndefined();
+
+      expect(findOne).not.toHaveBeenCalled();
+      await expect(atmExists(id)).resolves.toBe(false);
+      await expect(stagedEventTypes()).resolves.toEqual([
+        EventType.AtmCreated,
+        EventType.MoneyLoaded,
+        EventType.MoneyLoaded,
+        EventType.AtmDeleted,
+      ]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
+    });
+
+    it('should refuse an unknown atm and record nothing, so that a repeat is refused too', async () => {
+      const id = Id.generate();
+      const operationId = Id.generate();
+
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(NotFoundException);
+      await expect(receipts()).resolves.toEqual({});
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(NotFoundException);
+      await expect(receipts()).resolves.toEqual({});
+    });
   });
 });

@@ -1,12 +1,17 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Queue } from 'bullmq';
-import { PRUNE_HEAD_OFFICES_QUEUE_NAME, PRUNE_INBOX_QUEUE_NAME } from '../../../app/config/bull.config';
+import {
+  PRUNE_HEAD_OFFICES_QUEUE_NAME,
+  PRUNE_INBOX_QUEUE_NAME,
+  RETRY_CASH_MOVES_QUEUE_NAME,
+} from '../../../app/config/bull.config';
 import { ManagementService } from '../../../app/management/management.service';
 
 describe('ManagementService', () => {
   const pruneHeadOfficesQueue = { upsertJobScheduler: vi.fn<Queue['upsertJobScheduler']>() };
   const pruneInboxQueue = { upsertJobScheduler: vi.fn<Queue['upsertJobScheduler']>() };
+  const retryCashMovesQueue = { upsertJobScheduler: vi.fn<Queue['upsertJobScheduler']>() };
   let service: ManagementService;
 
   beforeAll(async () => {
@@ -15,6 +20,7 @@ describe('ManagementService', () => {
         ManagementService,
         { provide: getQueueToken(PRUNE_HEAD_OFFICES_QUEUE_NAME), useValue: pruneHeadOfficesQueue },
         { provide: getQueueToken(PRUNE_INBOX_QUEUE_NAME), useValue: pruneInboxQueue },
+        { provide: getQueueToken(RETRY_CASH_MOVES_QUEUE_NAME), useValue: retryCashMovesQueue },
       ],
     }).compile();
 
@@ -36,9 +42,10 @@ describe('ManagementService', () => {
       expect(service.constructor.prototype.schedulePruneHeadOfficesJob).toHaveBeenCalled();
     });
 
-    it('should schedule each prune job on its own queue', async () => {
+    it('should schedule each job on its own queue', async () => {
       vi.stubEnv('PRUNE_HEAD_OFFICES_CRON', undefined);
       vi.stubEnv('PRUNE_INBOX_CRON', undefined);
+      vi.stubEnv('RETRY_CASH_MOVES_CRON', undefined);
 
       await service.onModuleInit();
 
@@ -47,6 +54,9 @@ describe('ManagementService', () => {
       ]);
       expect(pruneInboxQueue.upsertJobScheduler.mock.calls).toStrictEqual([
         ['prune-inbox-job', { pattern: '0 3 * * *' }, { name: 'prune-inbox', data: null }],
+      ]);
+      expect(retryCashMovesQueue.upsertJobScheduler.mock.calls).toStrictEqual([
+        ['retry-cash-moves-job', { pattern: '* * * * *' }, { name: 'retry-cash-moves', data: null }],
       ]);
     });
   });
@@ -101,6 +111,31 @@ describe('ManagementService', () => {
 
       expect(pruneInboxQueue.upsertJobScheduler.mock.calls).toStrictEqual([
         ['prune-inbox-job', { pattern: '* * * * *' }, { name: 'prune-inbox', data: null }],
+      ]);
+    });
+  });
+
+  describe('#scheduleRetryCashMovesJob', () => {
+    it.each([undefined, ''])(
+      'should upsert the retry-cash-moves job scheduler to run every minute when RETRY_CASH_MOVES_CRON is %j',
+      async (cron) => {
+        vi.stubEnv('RETRY_CASH_MOVES_CRON', cron);
+
+        await service.onModuleInit();
+
+        expect(retryCashMovesQueue.upsertJobScheduler.mock.calls).toStrictEqual([
+          ['retry-cash-moves-job', { pattern: '* * * * *' }, { name: 'retry-cash-moves', data: null }],
+        ]);
+      },
+    );
+
+    it('should upsert the retry-cash-moves job scheduler with the RETRY_CASH_MOVES_CRON pattern', async () => {
+      vi.stubEnv('RETRY_CASH_MOVES_CRON', '*/5 * * * *');
+
+      await service.onModuleInit();
+
+      expect(retryCashMovesQueue.upsertJobScheduler.mock.calls).toStrictEqual([
+        ['retry-cash-moves-job', { pattern: '*/5 * * * *' }, { name: 'retry-cash-moves', data: null }],
       ]);
     });
   });

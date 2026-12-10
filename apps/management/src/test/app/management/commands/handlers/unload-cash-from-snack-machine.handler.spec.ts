@@ -1,152 +1,82 @@
-import { MikroORM } from '@mikro-orm/core';
 import { GatewayTimeoutException, NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { CashMove, CashMoveKind } from '../../../../../app/management/cash-move';
+import { CashMovesService } from '../../../../../app/management/cash-moves.service';
 import { UnloadCashFromSnackMachineHandler } from '../../../../../app/management/commands/handlers/unload-cash-from-snack-machine.handler';
 import { UnloadCashFromSnackMachineCommand } from '../../../../../app/management/commands/impl/unload-cash-from-snack-machine.command';
-import { HeadOffice } from '../../../../../app/management/head-office';
-import { HeadOfficeRepository } from '../../../../../app/management/head-office.repository.interface';
-import { SnackMachineProtoServiceClient } from '../../../../../app/management/proto-clients/snack-machine-proto-service.client';
 
 describe('UnloadCashFromSnackMachineHandler', () => {
-  const headOffice = new HeadOffice(
+  const headOfficeId = Id.generate();
+  const snackMachineId = Id.generate();
+  const move = new CashMove(
     Id.generate(),
-    [Id.generate(), Id.generate()],
-    [Id.generate(), Id.generate()],
+    CashMoveKind.UnloadFromSnackMachine,
+    headOfficeId,
+    snackMachineId,
+    Money.None,
+    0,
     new Date(),
   );
-  const [, snackMachineId] = headOffice.snackMachineIds;
-  const repository = {
-    findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
-    save: vi.fn<HeadOfficeRepository['save']>(),
+  const cashMovesService = {
+    startUnloadFromSnackMachine: vi.fn<CashMovesService['startUnloadFromSnackMachine']>(async () => move),
+    run: vi.fn<CashMovesService['run']>(async () => undefined),
   };
-  const protoClient = {
-    unloadMoney: vi.fn<SnackMachineProtoServiceClient['unloadMoney']>(async () => ({ money: [1, 1, 1, 1, 1, 1] })),
-  };
-  let inTransaction = false;
-  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
-    inTransaction = true;
-    try {
-      return await callback();
-    } finally {
-      inTransaction = false;
-    }
-  });
   let handler: UnloadCashFromSnackMachineHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        UnloadCashFromSnackMachineHandler,
-        { provide: MikroORM, useValue: orm },
-        { provide: HeadOfficeRepository, useValue: repository },
-        { provide: SnackMachineProtoServiceClient, useValue: protoClient },
-      ],
+      providers: [UnloadCashFromSnackMachineHandler, { provide: CashMovesService, useValue: cashMovesService }],
     }).compile();
 
     handler = module.get<UnloadCashFromSnackMachineHandler>(UnloadCashFromSnackMachineHandler);
   });
 
   afterEach(() => {
-    vi.clearAllMocks();
-    vi.restoreAllMocks();
+    vi.resetAllMocks();
   });
 
   describe('#execute', () => {
-    it('should call HeadOfficeRepository.findOne with a lock', async () => {
-      const id = headOffice.id;
+    it('should start an unload of the snack machine into the head office, then run it', async () => {
+      await handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
 
-      await handler.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-
-      expect(repository.findOne.mock.calls).toStrictEqual([[id, { lock: true }]]);
+      expect(cashMovesService.startUnloadFromSnackMachine.mock.calls).toStrictEqual([[headOfficeId, snackMachineId]]);
+      expect(cashMovesService.run.mock.calls).toStrictEqual([[move]]);
+      expect(cashMovesService.startUnloadFromSnackMachine.mock.invocationCallOrder[0]).toBeLessThan(
+        cashMovesService.run.mock.invocationCallOrder[0],
+      );
     });
 
-    it('should lock the head office, unload the snack machine, then save the head office, all in one transaction', async () => {
-      const calls: { call: string; inTransaction: boolean }[] = [];
-      repository.findOne.mockImplementationOnce(async () => {
-        calls.push({ call: 'findOne', inTransaction });
-        return headOffice;
-      });
-      protoClient.unloadMoney.mockImplementationOnce(async () => {
-        calls.push({ call: 'unloadMoney', inTransaction });
-        return { money: [1, 1, 1, 1, 1, 1] };
-      });
-      repository.save.mockImplementationOnce(async () => {
-        calls.push({ call: 'save', inTransaction });
+    it('should wait until the move has run', async () => {
+      let ran = false;
+      cashMovesService.run.mockImplementationOnce(async () => {
+        await Promise.resolve();
+        ran = true;
       });
 
-      await handler.execute(new UnloadCashFromSnackMachineCommand(headOffice.id, snackMachineId));
+      await handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
 
-      expect(transactional).toHaveBeenCalledOnce();
-      expect(calls).toStrictEqual([
-        { call: 'findOne', inTransaction: true },
-        { call: 'unloadMoney', inTransaction: true },
-        { call: 'save', inTransaction: true },
-      ]);
+      expect(ran).toBe(true);
     });
 
-    it('should save nothing and rethrow the error inside the transaction if unloading the snack machine fails', async () => {
-      const loadCash = vi.spyOn(headOffice, 'loadCash');
-      const error = new GatewayTimeoutException();
-      protoClient.unloadMoney.mockRejectedValueOnce(error);
+    it('should rethrow the error of the start and run nothing', async () => {
+      const error = new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+      cashMovesService.startUnloadFromSnackMachine.mockRejectedValueOnce(error);
 
-      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOffice.id, snackMachineId))).rejects.toBe(
+      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId))).rejects.toBe(
         error,
       );
 
-      expect(loadCash).not.toHaveBeenCalled();
-      expect(repository.save).not.toHaveBeenCalled();
-      expect(transactional.mock.settledResults).toStrictEqual([{ type: 'rejected', value: error }]);
+      expect(cashMovesService.run).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and unload nothing if HeadOffice not found', async () => {
-      repository.findOne.mockResolvedValueOnce(null);
-      const id = headOffice.id;
+    it('should rethrow the error of the run unchanged', async () => {
+      const error = new GatewayTimeoutException();
+      cashMovesService.run.mockRejectedValueOnce(error);
 
-      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId))).rejects.toThrow(
-        new NotFoundException(`Head office with id ${id.value} not found`),
+      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId))).rejects.toBe(
+        error,
       );
-      expect(protoClient.unloadMoney).not.toHaveBeenCalled();
-      expect(repository.save).not.toHaveBeenCalled();
-    });
-
-    it('should throw NotFoundException and unload nothing if the snack machine is not in the head office', async () => {
-      const id = headOffice.id;
-      const otherSnackMachineId = Id.generate();
-
-      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(id, otherSnackMachineId))).rejects.toThrow(
-        new NotFoundException(
-          `Snack machine with id ${otherSnackMachineId.value} not found in head office ${id.value}`,
-        ),
-      );
-      expect(protoClient.unloadMoney).not.toHaveBeenCalled();
-      expect(repository.save).not.toHaveBeenCalled();
-    });
-
-    it('should call protoClient.unloadMoney with the snack machine id', async () => {
-      const id = headOffice.id;
-
-      await handler.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-
-      expect(protoClient.unloadMoney).toHaveBeenCalledWith(snackMachineId.value);
-    });
-
-    it('should call headOffice.loadCash with correct data', async () => {
-      const loadCash = vi.spyOn(headOffice, 'loadCash');
-      const id = headOffice.id;
-
-      await handler.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-
-      expect(loadCash).toHaveBeenCalledWith(new Money(1, 1, 1, 1, 1, 1));
-    });
-
-    it('should call headOfficeRepository.save', async () => {
-      const id = headOffice.id;
-
-      await handler.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-
-      expect(repository.save).toHaveBeenCalledWith(headOffice);
     });
   });
 });

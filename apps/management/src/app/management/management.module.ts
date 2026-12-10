@@ -5,8 +5,14 @@ import { ClientProxyFactory, Transport } from '@nestjs/microservices';
 import type { AtmProtoService, SnackMachineProtoService } from '@vending-machines/proto';
 import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
 import { join } from 'node:path';
-import { BullConfig, PRUNE_HEAD_OFFICES_QUEUE_NAME, PRUNE_INBOX_QUEUE_NAME } from '../config/bull.config';
+import {
+  BullConfig,
+  PRUNE_HEAD_OFFICES_QUEUE_NAME,
+  PRUNE_INBOX_QUEUE_NAME,
+  RETRY_CASH_MOVES_QUEUE_NAME,
+} from '../config/bull.config';
 import { BalanceChangedHandler } from './balance-changed.handler';
+import { CashMovesService } from './cash-moves.service';
 import { CommandHandlers } from './commands/handlers';
 import { HeadOfficeFactory } from './head-office.factory';
 import { ManagementController } from './management.controller';
@@ -16,6 +22,7 @@ import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-pr
 import { PruneHeadOfficesProcessor } from './prune-head-offices.processor';
 import { PruneInboxProcessor } from './prune-inbox.processor';
 import { QueryHandlers } from './queries/handlers';
+import { RetryCashMovesProcessor } from './retry-cash-moves.processor';
 
 const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
 
@@ -24,6 +31,7 @@ const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
     BullModule.registerQueueAsync(
       { name: PRUNE_HEAD_OFFICES_QUEUE_NAME, useClass: BullConfig },
       { name: PRUNE_INBOX_QUEUE_NAME, useClass: BullConfig },
+      { name: RETRY_CASH_MOVES_QUEUE_NAME, useClass: BullConfig },
     ),
     CqrsModule,
   ],
@@ -33,8 +41,10 @@ const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
     ...QueryHandlers,
     HeadOfficeFactory,
     ManagementService,
+    CashMovesService,
     PruneHeadOfficesProcessor,
     PruneInboxProcessor,
+    RetryCashMovesProcessor,
     BalanceChangedHandler,
     {
       provide: AtmProtoServiceClient,

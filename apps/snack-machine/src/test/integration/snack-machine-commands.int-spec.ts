@@ -1,4 +1,4 @@
-import { MikroORM, RequestContext } from '@mikro-orm/core';
+import { MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { EventType } from '@vending-machines/events';
@@ -6,6 +6,7 @@ import { OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { DatabaseModule } from '../../app/database/database.module';
+import MoneyUnloadEntity from '../../app/database/snack-machine/money-unload.entity';
 import SnackMachineEntity from '../../app/database/snack-machine/snack-machine.entity';
 import SnackEntity from '../../app/database/snack/snack.entity';
 import { BuySnackHandler } from '../../app/snack-machine/commands/handlers/buy-snack.handler';
@@ -18,6 +19,7 @@ import { DeleteSnackMachineCommand } from '../../app/snack-machine/commands/impl
 import { InsertMoneyCommand } from '../../app/snack-machine/commands/impl/insert-money.command';
 import { LoadSnacksCommand } from '../../app/snack-machine/commands/impl/load-snacks.command';
 import { ReturnMoneyCommand } from '../../app/snack-machine/commands/impl/return-money.command';
+import { MoneyUnloads } from '../../app/snack-machine/money-unloads.interface';
 import { GetMoneyInMachineHandler } from '../../app/snack-machine/queries/handlers/get-money-in-machine.handler';
 import { GetSnackMachineHandler } from '../../app/snack-machine/queries/handlers/get-snack-machine.handler';
 import { GetMoneyInMachineQuery } from '../../app/snack-machine/queries/impl/get-money-in-machine.query';
@@ -66,6 +68,7 @@ describe('Snack machine commands against PostgreSQL', () => {
   let module: TestingModule;
   let orm: MikroORM;
   let repository: SnackMachineRepository;
+  let moneyUnloads: MoneyUnloads;
   let buySnack: BuySnackHandler;
   let deleteSnackMachine: DeleteSnackMachineHandler;
   let insertMoney: InsertMoneyHandler;
@@ -173,6 +176,24 @@ describe('Snack machine commands against PostgreSQL', () => {
   const stagedEvents = async (): Promise<string[]> =>
     (await orm.em.fork().find(OutboxEntity, {}, { orderBy: { position: 'asc' } })).map(({ eventType }) => eventType);
 
+  const receipts = async () =>
+    Object.fromEntries(
+      (await orm.em.fork().find(MoneyUnloadEntity, {})).map(({ operationId, snackMachineId, money }) => [
+        operationId,
+        {
+          snackMachineId,
+          money: [
+            money.oneCentCount,
+            money.tenCentCount,
+            money.quarterCount,
+            money.oneDollarCount,
+            money.fiveDollarCount,
+            money.twentyDollarCount,
+          ],
+        },
+      ]),
+    );
+
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
@@ -191,6 +212,7 @@ describe('Snack machine commands against PostgreSQL', () => {
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<SnackMachineRepository>(SnackMachineRepository);
+    moneyUnloads = module.get<MoneyUnloads>(MoneyUnloads);
     buySnack = module.get(BuySnackHandler);
     deleteSnackMachine = module.get(DeleteSnackMachineHandler);
     insertMoney = module.get(InsertMoneyHandler);
@@ -288,7 +310,7 @@ describe('Snack machine commands against PostgreSQL', () => {
     it('should lose no money when money is inserted while the money inside is unloaded', async () => {
       const id = await aSnackMachine();
       const held = holdNext('save');
-      const unloading = track(snackMachineService.unloadMoney(id));
+      const unloading = track(snackMachineService.unloadMoney(id, Id.generate()));
       await reachesTheHold(unloading, held);
 
       const inserting = track(insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar)));
@@ -416,6 +438,169 @@ describe('Snack machine commands against PostgreSQL', () => {
     });
   });
 
+  describe('when the money of a snack machine is unloaded under an operation id', () => {
+    const allMoney = [10, 10, 10, 10, 10, 10];
+    const noMoney = [0, 0, 0, 0, 0, 0];
+
+    it('should unload once and return the same money when the operation is applied twice in a row', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
+      await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
+    });
+
+    it('should unload once and return the same money to both when the operation is applied twice at the same time', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      const held = holdNext('save');
+      const first = track(snackMachineService.unloadMoney(id, operationId));
+      await reachesTheHold(first, held);
+
+      const second = track(snackMachineService.unloadMoney(id, operationId));
+      await waitsForTheLock(second);
+      held.release();
+
+      await expect(first).resolves.toEqual({ money: allMoney });
+      await expect(second).resolves.toEqual({ money: allMoney });
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
+      await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
+    });
+
+    it('should return no money to a second operation once the first one unloaded the snack machine', async () => {
+      const id = await aSnackMachine();
+      const firstOperationId = Id.generate();
+      const secondOperationId = Id.generate();
+
+      await expect(snackMachineService.unloadMoney(id, firstOperationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, secondOperationId)).resolves.toEqual({ money: noMoney });
+
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
+      await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.MoneyUnloaded]);
+      await expect(receipts()).resolves.toEqual({
+        [firstOperationId.value]: { snackMachineId: id.value, money: allMoney },
+        [secondOperationId.value]: { snackMachineId: id.value, money: noMoney },
+      });
+    });
+
+    it('should roll the receipt back with the unload when the snack machine cannot be saved, so that a retry unloads it', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      const save = repository.save.bind(repository);
+      vi.spyOn(repository, 'save').mockImplementationOnce(async (snackMachine) => {
+        await save(snackMachine);
+        throw new Error('the commit failed');
+      });
+
+      await expect(snackMachineService.unloadMoney(id, operationId)).rejects.toThrow('the commit failed');
+
+      await expect(receipts()).resolves.toEqual({});
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: allMoney });
+      await expect(stagedEvents()).resolves.toEqual([]);
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
+    });
+
+    it('should return the recorded money to an operation whose snack machine was deleted since', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
+
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+
+      await expect(snackMachinesWith(id)).resolves.toBe(0);
+      await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.SnackMachineDeleted]);
+      await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
+    });
+
+    it('should return the recorded money when the snack machine was deleted while the repeat waited for its lock', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      const held = holdNext('delete');
+      const deleting = track(deleteSnackMachine.execute(new DeleteSnackMachineCommand(id)));
+      await reachesTheHold(deleting, held);
+
+      const repeat = track(snackMachineService.unloadMoney(id, operationId));
+      await waitsForTheLock(repeat);
+      await inRequest(async () => moneyUnloads.record(operationId, id, new Money(10, 10, 10, 10, 10, 10)));
+      held.release();
+
+      await expect(deleting).resolves.toBeUndefined();
+      await expect(repeat).resolves.toEqual({ money: allMoney });
+      await expect(snackMachinesWith(id)).resolves.toBe(0);
+      await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
+    });
+
+    it('should answer a repeated operation at once while another command holds the lock of the snack machine', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      const held = holdNext('save');
+      const inserting = track(insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar)));
+      await reachesTheHold(inserting, held);
+
+      const repeat = track(snackMachineService.unloadMoney(id, operationId));
+      const answeredWhileHeld = await settlesWithin(repeat, 5_000);
+      const waitersWhileHeld = await lockWaiters();
+      held.release();
+
+      expect(answeredWhileHeld).toBe(true);
+      expect(waitersWhileHeld).toBe(0);
+      await expect(repeat).resolves.toEqual({ money: allMoney });
+      await expect(inserting).resolves.toBeUndefined();
+      await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: [0, 0, 0, 1, 0, 0] });
+      await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.MoneyInserted]);
+    });
+
+    it('should refuse an unknown snack machine and record nothing', async () => {
+      const id = Id.generate();
+
+      await expect(snackMachineService.unloadMoney(id, Id.generate())).rejects.toThrow(
+        new NotFoundException(`Snack machine with id ${id.value} not found`),
+      );
+
+      await expect(receipts()).resolves.toEqual({});
+      await expect(stagedEvents()).resolves.toEqual([]);
+    });
+
+    it('should refuse to unload the money while money is in transaction and record nothing', async () => {
+      const id = await aSnackMachine({ inserted: [Money.Dollar] });
+
+      const unloading = snackMachineService.unloadMoney(id, Id.generate());
+
+      await expect(unloading).rejects.toBeInstanceOf(InvalidOperationException);
+      await expect(unloading).rejects.toThrow('Cannot unload money during transaction');
+      await expect(receipts()).resolves.toEqual({});
+      await expect(stateOf(id)).resolves.toEqual({
+        moneyInside: [10, 10, 10, 11, 10, 10],
+        moneyInTransaction: 1,
+        quantities: [10, 10, 10],
+      });
+      await expect(stagedEvents()).resolves.toEqual([]);
+    });
+
+    it('should refuse to record a second receipt under the same operation id', async () => {
+      const id = await aSnackMachine();
+      const operationId = Id.generate();
+      await inRequest(async () => moneyUnloads.record(operationId, id, Money.Dollar));
+
+      await expect(
+        inRequest(async () => moneyUnloads.record(operationId, id, Money.FiveDollar)),
+      ).rejects.toBeInstanceOf(UniqueConstraintViolationException);
+
+      await expect(receipts()).resolves.toEqual({
+        [operationId.value]: { snackMachineId: id.value, money: [0, 0, 0, 1, 0, 0] },
+      });
+    });
+  });
+
   describe.each([
     { context: 'on its own', within: <T>(work: () => Promise<T>): Promise<T> => work() },
     { context: 'inside a request context', within: <T>(work: () => Promise<T>): Promise<T> => inRequest(work) },
@@ -472,10 +657,11 @@ describe('Snack machine commands against PostgreSQL', () => {
       await expect(stagedEvents()).resolves.toEqual([EventType.SnacksLoaded]);
     });
 
-    it('should unload the money', async () => {
+    it('should unload the money and record it under the operation id', async () => {
       const id = await aSnackMachine();
+      const operationId = Id.generate();
 
-      await expect(within(async () => snackMachineService.unloadMoney(id))).resolves.toEqual({
+      await expect(within(async () => snackMachineService.unloadMoney(id, operationId))).resolves.toEqual({
         money: [10, 10, 10, 10, 10, 10],
       });
 
@@ -485,6 +671,9 @@ describe('Snack machine commands against PostgreSQL', () => {
         quantities: [10, 10, 10],
       });
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded]);
+      await expect(receipts()).resolves.toEqual({
+        [operationId.value]: { snackMachineId: id.value, money: [10, 10, 10, 10, 10, 10] },
+      });
     });
 
     it('should delete the snack machine', async () => {

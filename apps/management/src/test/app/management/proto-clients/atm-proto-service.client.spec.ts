@@ -3,7 +3,7 @@ import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableE
 import { Test, TestingModule } from '@nestjs/testing';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { CoinsAndNotes, InvalidOperationException } from '@vending-machines/shared';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
 import { AtmProtoServiceClient } from '../../../../app/management/proto-clients/atm-proto-service.client';
 
@@ -17,6 +17,12 @@ describe('AtmProtoServiceClient', () => {
   };
   const deadlineExceeded = { code: status.DEADLINE_EXCEEDED, details: 'Deadline exceeded after 5.001s' };
   let protoClient: AtmProtoServiceClient;
+
+  const aLoadMoneyRequest = (id = randomUUID()): LoadMoneyRequest => ({
+    id,
+    money: [1, 1, 1, 1, 1, 1],
+    operationId: randomUUIDv7(),
+  });
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -37,18 +43,20 @@ describe('AtmProtoServiceClient', () => {
   });
 
   describe('#loadMoney', () => {
-    it('should call grpc client with correct data and a deadline 5 s from now', async () => {
+    it('should send the atm id, the money and the operation id, with a deadline 5 s from now', async () => {
       const id = randomUUID();
-      const money: CoinsAndNotes = [1, 1, 1, 1, 1, 1];
-      const dto: LoadMoneyRequest = { id, money };
+      const money: CoinsAndNotes = [1, 2, 3, 4, 5, 6];
+      const operationId = randomUUIDv7();
 
-      await protoClient.loadMoney(dto);
+      await protoClient.loadMoney({ id, money, operationId });
 
-      expect(service.loadMoney.mock.calls).toStrictEqual([[{ id, money }, { deadline: now + deadlineMs }]]);
+      expect(service.loadMoney.mock.calls).toStrictEqual([
+        [{ id, money: [1, 2, 3, 4, 5, 6], operationId }, { deadline: now + deadlineMs }],
+      ]);
     });
 
     it('should give every call a deadline of its own', async () => {
-      const dto: LoadMoneyRequest = { id: randomUUID(), money: [1, 1, 1, 1, 1, 1] };
+      const dto = aLoadMoneyRequest();
 
       await protoClient.loadMoney(dto);
       vi.advanceTimersByTime(60_000);
@@ -64,16 +72,14 @@ describe('AtmProtoServiceClient', () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.loadMoney.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(protoClient.loadMoney({ id: randomUUID(), money: [1, 1, 1, 1, 1, 1] })).rejects.toBeInstanceOf(
-        GatewayTimeoutException,
-      );
+      await expect(protoClient.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
     });
 
     it('should rethrow FAILED_PRECONDITION as InvalidOperationException', async () => {
       const details = 'Money components cannot be negative';
       service.loadMoney.mockReturnValueOnce(throwError(() => ({ code: status.FAILED_PRECONDITION, details })));
 
-      const result = protoClient.loadMoney({ id: randomUUID(), money: [1, 1, 1, 1, 1, 1] });
+      const result = protoClient.loadMoney(aLoadMoneyRequest());
 
       await expect(result).rejects.toBeInstanceOf(InvalidOperationException);
       await expect(result).rejects.toThrow(details);
@@ -84,7 +90,7 @@ describe('AtmProtoServiceClient', () => {
       const details = `Atm with id ${id} not found`;
       service.loadMoney.mockReturnValueOnce(throwError(() => ({ code: status.NOT_FOUND, details })));
 
-      const result = protoClient.loadMoney({ id, money: [1, 1, 1, 1, 1, 1] });
+      const result = protoClient.loadMoney(aLoadMoneyRequest(id));
 
       await expect(result).rejects.toBeInstanceOf(NotFoundException);
       await expect(result).rejects.toThrow(details);
@@ -94,7 +100,7 @@ describe('AtmProtoServiceClient', () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.loadMoney.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.loadMoney({ id: randomUUID(), money: [1, 1, 1, 1, 1, 1] })).rejects.toBe(error);
+      await expect(protoClient.loadMoney(aLoadMoneyRequest())).rejects.toBe(error);
     });
   });
 

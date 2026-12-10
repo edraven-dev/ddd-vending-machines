@@ -15,8 +15,10 @@ export class SnackMachineProtoServiceClient {
     this.deadlineMs = deadlineMs;
   }
 
-  unloadMoney(id: string): Promise<UnloadMoneyDto> {
-    return lastValueFrom(this.service.unloadMoney({ id }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors));
+  unloadMoney(id: string, operationId: string): Promise<UnloadMoneyDto> {
+    return lastValueFrom(
+      this.service.unloadMoney({ id, operationId }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors),
+    );
   }
 
   createSnackMachine(id: string): Promise<void> {

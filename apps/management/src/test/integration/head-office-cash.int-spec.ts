@@ -1,10 +1,15 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
-import { GatewayTimeoutException, Logger } from '@nestjs/common';
+import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
-import { type CoinsAndNotes, Id, Money, MoneyDto } from '@vending-machines/shared';
+import { type CoinsAndNotes, Id, InvalidOperationException, Money, MoneyDto } from '@vending-machines/shared';
+import type { MockInstance } from 'vitest';
+import { z } from 'zod';
 import { DatabaseModule } from '../../app/database/database.module';
+import CashMoveEntity from '../../app/database/management/cash-move.entity';
 import { BalanceChangedHandler } from '../../app/management/balance-changed.handler';
+import { CashMoveRepository } from '../../app/management/cash-move.repository.interface';
+import { CashMovesService } from '../../app/management/cash-moves.service';
 import { LoadCashToAtmHandler } from '../../app/management/commands/handlers/load-cash-to-atm.handler';
 import { UnloadCashFromSnackMachineHandler } from '../../app/management/commands/handlers/unload-cash-from-snack-machine.handler';
 import { LoadCashToAtmCommand } from '../../app/management/commands/impl/load-cash-to-atm.command';
@@ -15,6 +20,17 @@ import { AtmProtoServiceClient } from '../../app/management/proto-clients/atm-pr
 import { SnackMachineProtoServiceClient } from '../../app/management/proto-clients/snack-machine-proto-service.client';
 import { GetHeadOfficeHandler } from '../../app/management/queries/handlers/get-head-office.handler';
 import { GetHeadOfficeQuery } from '../../app/management/queries/impl/get-head-office.query';
+import { RetryCashMovesProcessor } from '../../app/management/retry-cash-moves.processor';
+
+type StoredMove = {
+  id: string;
+  kind: string;
+  headOfficeId: string;
+  machineId: string;
+  money: CoinsAndNotes;
+  attempts: number;
+  lastAttemptAt: Date;
+};
 
 const deferred = () => {
   let resolve: () => void = () => undefined;
@@ -24,12 +40,15 @@ const deferred = () => {
   return { promise, resolve };
 };
 
+const isUuidV7 = (value: string): boolean => z.uuidv7().safeParse(value).success;
+
 describe('Head-office cash moves against PostgreSQL', () => {
   const headOfficeId = Id.generate();
   const [atmId, otherAtmId] = [Id.generate(), Id.generate()];
   const [snackMachineId, otherSnackMachineId] = [Id.generate(), Id.generate()];
   const initialCash = new Money(1, 2, 3, 4, 5, 6);
   const initialCoinsAndNotes: CoinsAndNotes = [1, 2, 3, 4, 5, 6];
+  const noCoinsAndNotes: CoinsAndNotes = [0, 0, 0, 0, 0, 0];
   const atmClient = { loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>(async () => undefined) };
   const snackMachineClient = {
     unloadMoney: vi.fn<SnackMachineProtoServiceClient['unloadMoney']>(async () => ({ money: [0, 0, 0, 0, 0, 0] })),
@@ -39,10 +58,19 @@ describe('Head-office cash moves against PostgreSQL', () => {
   let module: TestingModule;
   let orm: MikroORM;
   let repository: HeadOfficeRepository;
+  let cashMoveRepository: CashMoveRepository;
+  let cashMoves: CashMovesService;
   let loadCash: LoadCashToAtmHandler;
   let unloadCash: UnloadCashFromSnackMachineHandler;
   let balanceChanged: BalanceChangedHandler;
   let getHeadOffice: GetHeadOfficeHandler;
+  let retryCashMoves: RetryCashMovesProcessor;
+  let warn: MockInstance<typeof Logger.warn>;
+
+  const silenceLogs = (): void => {
+    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+  };
 
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
@@ -57,6 +85,45 @@ describe('Head-office cash moves against PostgreSQL', () => {
     return headOffice;
   };
 
+  const storedMoves = async (): Promise<StoredMove[]> =>
+    (await orm.em.fork().find(CashMoveEntity, {}, { orderBy: { lastAttemptAt: 'asc', id: 'asc' } })).map(
+      ({ id, kind, headOffice, machineId, money, attempts, lastAttemptAt }) => ({
+        id,
+        kind,
+        headOfficeId: headOffice.id,
+        machineId,
+        money: [
+          money.oneCentCount,
+          money.tenCentCount,
+          money.quarterCount,
+          money.oneDollarCount,
+          money.fiveDollarCount,
+          money.twentyDollarCount,
+        ],
+        attempts,
+        lastAttemptAt,
+      }),
+    );
+
+  const theOnlyStoredMove = async (): Promise<StoredMove> => {
+    const moves = await storedMoves();
+    expect(moves).toHaveLength(1);
+    const [move] = moves;
+    return move;
+  };
+
+  const retryStaleMovesAt = async (at: Date): Promise<void> => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(at);
+    try {
+      await retryCashMoves.process();
+    } finally {
+      vi.useRealTimers();
+    }
+  };
+
+  const secondsAfter = (date: Date, seconds: number): Date => new Date(date.getTime() + seconds * 1_000);
+
   const lockWaiters = async (): Promise<number> => {
     const [row]: unknown[] = await orm.em
       .getConnection()
@@ -70,8 +137,21 @@ describe('Head-office cash moves against PostgreSQL', () => {
     return row.waiters;
   };
 
-  const untilLockWaitersAre = (count: number): Promise<void> =>
-    vi.waitFor(async () => expect(await lockWaiters()).toBe(count), { timeout: 5_000 });
+  const waitUntilBlocked = async (work: Promise<unknown>): Promise<void> => {
+    await Promise.race([
+      vi.waitFor(async () => expect(await lockWaiters()).toBe(1), { timeout: 10_000, interval: 50 }),
+      work.then(() => {
+        throw new Error('the work finished without waiting for a lock');
+      }),
+    ]);
+  };
+
+  const headOfficeIsLocked = async (): Promise<boolean> => {
+    const rows: unknown[] = await orm.em
+      .getConnection()
+      .execute('select id from head_office where id = ? for update skip locked', [headOfficeId.value]);
+    return rows.length === 0;
+  };
 
   const holdNextLoadMoney = () => {
     const started = deferred();
@@ -96,15 +176,25 @@ describe('Head-office cash moves against PostgreSQL', () => {
     return { started: started.promise, release: released.resolve };
   };
 
+  const aBalanceChange = (delta: string) =>
+    new BalanceChangedEvent({ aggregateId: atmId, aggregateType: AggregateType.Atm, payload: { delta } });
+
+  const loadCashToAtm = (id = atmId) => loadCash.execute(new LoadCashToAtmCommand(headOfficeId, id));
+
+  const unloadCashFromSnackMachine = (id = snackMachineId) =>
+    unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, id));
+
   beforeAll(async () => {
-    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    silenceLogs();
     module = await Test.createTestingModule({
       imports: [DatabaseModule],
       providers: [
+        CashMovesService,
         LoadCashToAtmHandler,
         UnloadCashFromSnackMachineHandler,
         BalanceChangedHandler,
         GetHeadOfficeHandler,
+        RetryCashMovesProcessor,
         { provide: AtmProtoServiceClient, useValue: atmClient },
         { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
       ],
@@ -112,10 +202,13 @@ describe('Head-office cash moves against PostgreSQL', () => {
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get(HeadOfficeRepository);
+    cashMoveRepository = module.get(CashMoveRepository);
+    cashMoves = module.get(CashMovesService);
     loadCash = module.get(LoadCashToAtmHandler);
     unloadCash = module.get(UnloadCashFromSnackMachineHandler);
     balanceChanged = module.get(BalanceChangedHandler);
     getHeadOffice = module.get(GetHeadOfficeHandler);
+    retryCashMoves = module.get(RetryCashMovesProcessor);
   });
 
   beforeEach(async () => {
@@ -137,6 +230,8 @@ describe('Head-office cash moves against PostgreSQL', () => {
     await Promise.all(running.splice(0));
     atmClient.loadMoney.mockReset();
     snackMachineClient.unloadMoney.mockReset();
+    vi.restoreAllMocks();
+    silenceLogs();
   });
 
   afterAll(async () => {
@@ -144,146 +239,485 @@ describe('Head-office cash moves against PostgreSQL', () => {
     vi.restoreAllMocks();
   });
 
-  it('should make a second load of the cash wait for the first one, so that it loads nothing', async () => {
-    const first = holdNextLoadMoney();
-    const firstLoad = inBackground(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId)));
-    await Promise.race([first.started, firstLoad]);
+  describe('loading the cash of the head office to an atm', () => {
+    it('should commit the move before the call, send its id as the operation id, then delete the move', async () => {
+      const movesDuringTheCall: StoredMove[][] = [];
+      atmClient.loadMoney.mockImplementationOnce(async () => {
+        movesDuringTheCall.push(await storedMoves());
+      });
 
-    const secondLoad = inBackground(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, otherAtmId)));
-    await untilLockWaitersAre(1);
-    expect(atmClient.loadMoney).toHaveBeenCalledOnce();
-    first.release();
-    await Promise.all([firstLoad, secondLoad]);
+      await loadCashToAtm();
 
-    expect(atmClient.loadMoney.mock.calls).toStrictEqual([
-      [{ id: atmId.value, money: initialCoinsAndNotes }],
-      [{ id: otherAtmId.value, money: [0, 0, 0, 0, 0, 0] }],
-    ]);
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.None);
-  });
-
-  it('should add up the cash of two snack machines that are unloaded at the same time', async () => {
-    const first = holdNextUnloadMoney([0, 0, 0, 1, 0, 0]);
-    snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
-    const firstUnload = inBackground(
-      unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId)),
-    );
-    await Promise.race([first.started, firstUnload]);
-
-    const secondUnload = inBackground(
-      unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, otherSnackMachineId)),
-    );
-    await untilLockWaitersAre(1);
-    expect(snackMachineClient.unloadMoney).toHaveBeenCalledOnce();
-    first.release();
-    await Promise.all([firstUnload, secondUnload]);
-
-    expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
-      [snackMachineId.value],
-      [otherSnackMachineId.value],
-    ]);
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.add(initialCash, new Money(0, 0, 0, 1, 1, 0)));
-  });
-
-  it('should keep the cash in the head office until the ATM has loaded it', async () => {
-    const held = holdNextLoadMoney();
-    const load = inBackground(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId)));
-    await Promise.race([held.started, load]);
-
-    const { cash: cashDuringTheLoad } = await storedHeadOffice();
-    held.release();
-    await load;
-
-    expect(cashDuringTheLoad).toStrictEqual(initialCash);
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.None);
-  });
-
-  it('should leave the cash unchanged when the ATM fails to load it, and still let the next load proceed', async () => {
-    atmClient.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
-
-    await expect(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId))).rejects.toBeInstanceOf(
-      GatewayTimeoutException,
-    );
-    const { cash: cashAfterTheFailure } = await storedHeadOffice();
-    await loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId));
-
-    expect(cashAfterTheFailure).toStrictEqual(initialCash);
-    expect(atmClient.loadMoney.mock.calls).toStrictEqual([
-      [{ id: atmId.value, money: initialCoinsAndNotes }],
-      [{ id: atmId.value, money: initialCoinsAndNotes }],
-    ]);
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.None);
-  });
-
-  it('should leave the cash unchanged when a snack machine fails to unload, and still let the next unload proceed', async () => {
-    snackMachineClient.unloadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
-    snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 0, 1] }));
-
-    await expect(
-      unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId)),
-    ).rejects.toBeInstanceOf(GatewayTimeoutException);
-    const { cash: cashAfterTheFailure } = await storedHeadOffice();
-    await unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
-
-    expect(cashAfterTheFailure).toStrictEqual(initialCash);
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.add(initialCash, Money.TwentyDollar));
-  });
-
-  it('should make a balance change wait for a cash move of the same head office, then apply both', async () => {
-    const held = holdNextLoadMoney();
-    const load = inBackground(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId)));
-    await Promise.race([held.started, load]);
-
-    const balanceChange = inBackground(
-      balanceChanged.handle(
-        new BalanceChangedEvent({ aggregateId: atmId, aggregateType: AggregateType.Atm, payload: { delta: '1.50' } }),
-      ),
-    );
-    await untilLockWaitersAre(1);
-    held.release();
-    await Promise.all([load, balanceChange]);
-
-    const headOffice = await storedHeadOffice();
-    expect(headOffice.balance.value).toBe(1.5);
-    expect(headOffice.cash).toStrictEqual(Money.None);
-  });
-
-  it('should answer a query at once, with the cash from before the move, while the cash moves', async () => {
-    const held = holdNextLoadMoney();
-    const load = inBackground(loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId)));
-    await Promise.race([held.started, load]);
-
-    const start = performance.now();
-    const headOffice = await inRequest(async () => getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId)));
-    const elapsed = performance.now() - start;
-    held.release();
-    await load;
-
-    expect(elapsed).toBeLessThan(1_000);
-    expect(headOffice.cash).toStrictEqual(new MoneyDto(initialCash.amount));
-  });
-
-  it('should move the cash within a request and let the query of that request see the result', async () => {
-    snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
-
-    const headOffice = await inRequest(async () => {
-      await loadCash.execute(new LoadCashToAtmCommand(headOfficeId, atmId));
-      await unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
-      return getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId));
+      expect(atmClient.loadMoney.mock.calls).toStrictEqual([
+        [{ id: atmId.value, money: initialCoinsAndNotes, operationId: expect.any(String) }],
+      ]);
+      const [[{ operationId }]] = atmClient.loadMoney.mock.calls;
+      expect(isUuidV7(operationId)).toBe(true);
+      expect(movesDuringTheCall).toMatchObject([
+        [
+          {
+            id: operationId,
+            kind: 'load-to-atm',
+            headOfficeId: headOfficeId.value,
+            machineId: atmId.value,
+            money: initialCoinsAndNotes,
+            attempts: 0,
+          },
+        ],
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.None);
     });
 
-    expect(headOffice.cash).toStrictEqual(new MoneyDto(Money.FiveDollar.amount));
-    const { cash } = await storedHeadOffice();
-    expect(cash).toStrictEqual(Money.FiveDollar);
+    it('should keep a load whose call timed out, with the cash out of the head office, and finish it with the same operation id 30 s later', async () => {
+      atmClient.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
+
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+
+      const pending = await theOnlyStoredMove();
+      expect(pending).toMatchObject({ kind: 'load-to-atm', money: initialCoinsAndNotes, attempts: 1 });
+      const { cash: cashWhilePending } = await storedHeadOffice();
+      expect(cashWhilePending).toStrictEqual(Money.None);
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+
+      expect(atmClient.loadMoney.mock.calls).toStrictEqual([
+        [{ id: atmId.value, money: initialCoinsAndNotes, operationId: pending.id }],
+        [{ id: atmId.value, money: initialCoinsAndNotes, operationId: pending.id }],
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.None);
+    });
+
+    it('should retry a move only once its last attempt is more than 30 s old', async () => {
+      atmClient.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const pending = await theOnlyStoredMove();
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 29));
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 30));
+
+      expect(atmClient.loadMoney).toHaveBeenCalledOnce();
+      await expect(storedMoves()).resolves.toStrictEqual([pending]);
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+
+      expect(atmClient.loadMoney).toHaveBeenCalledTimes(2);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should count every failed retry, wait another 30 s after each, and keep the operation id until the atm answers', async () => {
+      atmClient.loadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockRejectedValueOnce(new ServiceUnavailableException());
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const pending = await theOnlyStoredMove();
+      const firstRetryAt = secondsAfter(pending.lastAttemptAt, 31);
+
+      await retryStaleMovesAt(firstRetryAt);
+
+      await expect(theOnlyStoredMove()).resolves.toStrictEqual({
+        ...pending,
+        attempts: 2,
+        lastAttemptAt: firstRetryAt,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        `Cash move ${pending.id} failed: ServiceUnavailableException: Service Unavailable`,
+        'RetryCashMovesProcessor',
+      );
+
+      await retryStaleMovesAt(secondsAfter(firstRetryAt, 29));
+      expect(atmClient.loadMoney).toHaveBeenCalledTimes(2);
+
+      await retryStaleMovesAt(secondsAfter(firstRetryAt, 31));
+
+      expect(atmClient.loadMoney.mock.calls.map(([{ operationId }]) => operationId)).toStrictEqual([
+        pending.id,
+        pending.id,
+        pending.id,
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.None);
+    });
+
+    it.each([
+      { name: 'NotFoundException', error: new NotFoundException(`Atm with id ${atmId.value} not found`) },
+      { name: 'InvalidOperationException', error: new InvalidOperationException('Money cannot be negative') },
+    ])(
+      'should refund the cash to the head office and delete the move when the atm refuses it with $name',
+      async ({ error }) => {
+        atmClient.loadMoney.mockRejectedValueOnce(error);
+
+        await expect(loadCashToAtm()).rejects.toBe(error);
+
+        const { cash } = await storedHeadOffice();
+        expect(cash).toStrictEqual(initialCash);
+        await expect(storedMoves()).resolves.toStrictEqual([]);
+      },
+    );
+
+    it('should refund the cash when a retry finds the atm gone', async () => {
+      atmClient.loadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockRejectedValueOnce(new NotFoundException(`Atm with id ${atmId.value} not found`));
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const pending = await theOnlyStoredMove();
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(initialCash);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
   });
 
-  it('should refuse to lock a head office outside a transaction', async () => {
+  describe('unloading the cash of a snack machine to the head office', () => {
+    it('should commit the move before the call, send its id as the operation id, credit the money it returns, then delete the move', async () => {
+      const movesDuringTheCall: StoredMove[][] = [];
+      snackMachineClient.unloadMoney.mockImplementationOnce(async () => {
+        movesDuringTheCall.push(await storedMoves());
+        return { money: [0, 0, 0, 0, 1, 0] };
+      });
+
+      await unloadCashFromSnackMachine();
+
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([[snackMachineId.value, expect.any(String)]]);
+      const [[, operationId]] = snackMachineClient.unloadMoney.mock.calls;
+      expect(isUuidV7(operationId)).toBe(true);
+      expect(movesDuringTheCall).toMatchObject([
+        [
+          {
+            id: operationId,
+            kind: 'unload-from-snack-machine',
+            headOfficeId: headOfficeId.value,
+            machineId: snackMachineId.value,
+            money: noCoinsAndNotes,
+            attempts: 0,
+          },
+        ],
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, Money.FiveDollar));
+    });
+
+    it('should credit an unload whose call timed out exactly once, with the money the snack machine returns when it is retried', async () => {
+      snackMachineClient.unloadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 0, 1] }));
+
+      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+
+      const pending = await theOnlyStoredMove();
+      expect(pending).toMatchObject({ kind: 'unload-from-snack-machine', money: noCoinsAndNotes, attempts: 1 });
+      const { cash: cashWhilePending } = await storedHeadOffice();
+      expect(cashWhilePending).toStrictEqual(initialCash);
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 120));
+
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
+        [snackMachineId.value, pending.id],
+        [snackMachineId.value, pending.id],
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, Money.TwentyDollar));
+    });
+
+    it.each([
+      {
+        name: 'NotFoundException',
+        error: new NotFoundException(`Snack machine with id ${snackMachineId.value} not found`),
+      },
+      {
+        name: 'InvalidOperationException',
+        error: new InvalidOperationException('Cannot unload money during transaction'),
+      },
+    ])('should credit nothing and delete the move when the snack machine refuses it with $name', async ({ error }) => {
+      snackMachineClient.unloadMoney.mockRejectedValueOnce(error);
+
+      await expect(unloadCashFromSnackMachine()).rejects.toBe(error);
+
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(initialCash);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+  });
+
+  describe('when moves meet', () => {
+    it('should credit a move once when two runs of it finish at the same time', async () => {
+      const move = await cashMoves.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
+      snackMachineClient.unloadMoney.mockImplementation(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+      const locked = deferred();
+      const released = deferred();
+      releases.push(released.resolve);
+      const findOne = repository.findOne.bind(repository);
+      vi.spyOn(repository, 'findOne').mockImplementationOnce(async (id, options) => {
+        const headOffice = await findOne(id, options);
+        locked.resolve();
+        await released.promise;
+        return headOffice;
+      });
+
+      const first = inBackground(cashMoves.run(move));
+      await Promise.race([locked.promise, first]);
+      const second = inBackground(cashMoves.run(move));
+      await waitUntilBlocked(second);
+      released.resolve();
+      await Promise.all([first, second]);
+
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
+        [snackMachineId.value, move.id.value],
+        [snackMachineId.value, move.id.value],
+      ]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, Money.FiveDollar));
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should move the cash once when two loads of one head office start at the same time', async () => {
+      const saved = deferred();
+      const released = deferred();
+      releases.push(released.resolve);
+      const save = cashMoveRepository.save.bind(cashMoveRepository);
+      vi.spyOn(cashMoveRepository, 'save').mockImplementationOnce(async (move) => {
+        await save(move);
+        saved.resolve();
+        await released.promise;
+      });
+
+      const first = inBackground(loadCashToAtm(atmId));
+      await Promise.race([saved.promise, first]);
+      const second = inBackground(loadCashToAtm(otherAtmId));
+      await waitUntilBlocked(second);
+      released.resolve();
+      await Promise.all([first, second]);
+
+      const requests = atmClient.loadMoney.mock.calls.map(([request]) => request);
+      expect(new Map(requests.map(({ id, money }) => [id, money]))).toStrictEqual(
+        new Map([
+          [atmId.value, initialCoinsAndNotes],
+          [otherAtmId.value, noCoinsAndNotes],
+        ]),
+      );
+      expect(new Set(requests.map(({ operationId }) => operationId)).size).toBe(2);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.None);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should add up the cash of two snack machines whose unloads are credited at the same time', async () => {
+      const firstMove = await cashMoves.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
+      const secondMove = await cashMoves.startUnloadFromSnackMachine(headOfficeId, otherSnackMachineId);
+      snackMachineClient.unloadMoney
+        .mockImplementationOnce(async () => ({ money: [0, 0, 0, 1, 0, 0] }))
+        .mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+      const locked = deferred();
+      const released = deferred();
+      releases.push(released.resolve);
+      const findOne = repository.findOne.bind(repository);
+      vi.spyOn(repository, 'findOne').mockImplementationOnce(async (id, options) => {
+        const headOffice = await findOne(id, options);
+        locked.resolve();
+        await released.promise;
+        return headOffice;
+      });
+
+      const first = inBackground(cashMoves.run(firstMove));
+      await Promise.race([locked.promise, first]);
+      const second = inBackground(cashMoves.run(secondMove));
+      await waitUntilBlocked(second);
+      released.resolve();
+      await Promise.all([first, second]);
+
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, new Money(0, 0, 0, 1, 1, 0)));
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should not lock the head office while the atm loads the cash, so that a balance change applies meanwhile', async () => {
+      const held = holdNextLoadMoney();
+      const load = inBackground(loadCashToAtm());
+      await Promise.race([held.started, load]);
+
+      await expect(headOfficeIsLocked()).resolves.toBe(false);
+      await balanceChanged.handle(aBalanceChange('1.50'));
+      expect(await lockWaiters()).toBe(0);
+      held.release();
+      await load;
+
+      const headOffice = await storedHeadOffice();
+      expect(headOffice.balance.value).toBe(1.5);
+      expect(headOffice.cash).toStrictEqual(Money.None);
+    });
+
+    it('should not lock the head office while the snack machine unloads, and keep a balance change made meanwhile', async () => {
+      const held = holdNextUnloadMoney([0, 0, 0, 0, 1, 0]);
+      const unload = inBackground(unloadCashFromSnackMachine());
+      await Promise.race([held.started, unload]);
+
+      await expect(headOfficeIsLocked()).resolves.toBe(false);
+      await balanceChanged.handle(aBalanceChange('1.50'));
+      expect(await lockWaiters()).toBe(0);
+      held.release();
+      await unload;
+
+      const headOffice = await storedHeadOffice();
+      expect(headOffice.balance.value).toBe(1.5);
+      expect(headOffice.cash).toStrictEqual(Money.add(initialCash, Money.FiveDollar));
+    });
+
+    it('should answer a query at once while the cash moves, with the cash already out of the head office', async () => {
+      const held = holdNextLoadMoney();
+      const load = inBackground(loadCashToAtm());
+      await Promise.race([held.started, load]);
+
+      const start = performance.now();
+      const headOffice = await inRequest(async () => getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId)));
+      const elapsed = performance.now() - start;
+      held.release();
+      await load;
+
+      expect(elapsed).toBeLessThan(1_000);
+      expect(headOffice.cash).toStrictEqual(new MoneyDto(Money.None.amount));
+    });
+
+    it('should move the cash within a request and let the query of that request see the result', async () => {
+      snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+
+      const headOffice = await inRequest(async () => {
+        await loadCashToAtm();
+        await unloadCashFromSnackMachine();
+        return getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId));
+      });
+
+      expect(headOffice.cash).toStrictEqual(new MoneyDto(Money.FiveDollar.amount));
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.FiveDollar);
+    });
+  });
+
+  describe('retrying', () => {
+    it('should credit an unload once when finishing it failed after the snack machine answered, and it is retried', async () => {
+      snackMachineClient.unloadMoney.mockImplementation(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+      vi.spyOn(cashMoveRepository, 'delete').mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
+
+      await expect(unloadCashFromSnackMachine()).rejects.toThrow('Connection terminated unexpectedly');
+
+      const pending = await theOnlyStoredMove();
+      expect(pending.attempts).toBe(0);
+      const { cash: cashAfterTheFailure } = await storedHeadOffice();
+      expect(cashAfterTheFailure).toStrictEqual(initialCash);
+
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
+        [snackMachineId.value, pending.id],
+        [snackMachineId.value, pending.id],
+      ]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, Money.FiveDollar));
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should finish moves that were saved but never run, as after a crash', async () => {
+      const load = await cashMoves.startLoadToAtm(headOfficeId, atmId);
+      const unload = await cashMoves.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
+      snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+      await expect(storedMoves()).resolves.toHaveLength(2);
+
+      await retryStaleMovesAt(secondsAfter(unload.lastAttemptAt, 31));
+
+      expect(atmClient.loadMoney.mock.calls).toStrictEqual([
+        [{ id: atmId.value, money: initialCoinsAndNotes, operationId: load.id.value }],
+      ]);
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([[snackMachineId.value, unload.id.value]]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.FiveDollar);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should log a move that fails again and still finish the next one', async () => {
+      atmClient.loadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockRejectedValueOnce(new ServiceUnavailableException());
+      snackMachineClient.unloadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const [failing, finishing] = await storedMoves();
+      expect([failing.kind, finishing.kind]).toStrictEqual(['load-to-atm', 'unload-from-snack-machine']);
+      const retryAt = secondsAfter(finishing.lastAttemptAt, 31);
+
+      await retryStaleMovesAt(retryAt);
+
+      expect(warn).toHaveBeenCalledWith(
+        `Cash move ${failing.id} failed: ServiceUnavailableException: Service Unavailable`,
+        'RetryCashMovesProcessor',
+      );
+      await expect(storedMoves()).resolves.toStrictEqual([{ ...failing, attempts: 2, lastAttemptAt: retryAt }]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.FiveDollar);
+    });
+
+    it('should delete the pending moves of a head office that is deleted, so that nothing retries them', async () => {
+      atmClient.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const pending = await theOnlyStoredMove();
+
+      await inRequest(async () => {
+        const headOffice = await repository.findOne(headOfficeId);
+        assert(headOffice, 'the head office should be stored');
+        headOffice.delete();
+        await repository.delete(headOffice);
+      });
+
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+      expect(atmClient.loadMoney).toHaveBeenCalledOnce();
+    });
+
+    it('should end a move whose head office is deleted during the call without an error', async () => {
+      const held = holdNextUnloadMoney([0, 0, 0, 0, 1, 0]);
+      const unload = inBackground(unloadCashFromSnackMachine());
+      await Promise.race([held.started, unload]);
+
+      await inRequest(async () => {
+        const headOffice = await repository.findOne(headOfficeId);
+        assert(headOffice, 'the head office should be stored');
+        headOffice.delete();
+        await repository.delete(headOffice);
+      });
+      held.release();
+
+      await expect(unload).resolves.toBeUndefined();
+      await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+  });
+
+  it('should index the moves by the time of their last attempt', async () => {
+    await expect(
+      orm.em
+        .getConnection()
+        .execute(
+          "select indexdef from pg_indexes where schemaname = 'public' and tablename = 'cash_move' and indexname = 'cash_move_last_attempt_at_index'",
+        ),
+    ).resolves.toStrictEqual([
+      { indexdef: 'CREATE INDEX cash_move_last_attempt_at_index ON public.cash_move USING btree (last_attempt_at)' },
+    ]);
+  });
+
+  it('should refuse to lock a head office or a move outside a transaction', async () => {
     await expect(inRequest(async () => repository.findOne(headOfficeId, { lock: true }))).rejects.toThrow(
+      'An open transaction is required for this operation',
+    );
+    await expect(inRequest(async () => cashMoveRepository.findOne(Id.generate(), { lock: true }))).rejects.toThrow(
       'An open transaction is required for this operation',
     );
   });

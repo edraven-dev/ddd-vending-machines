@@ -3,7 +3,7 @@ import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableE
 import { Test, TestingModule } from '@nestjs/testing';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import { InvalidOperationException, UnloadMoneyDto } from '@vending-machines/shared';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
 import { SnackMachineProtoServiceClient } from '../../../../app/management/proto-clients/snack-machine-proto-service.client';
 
@@ -43,31 +43,31 @@ describe('SnackMachineProtoServiceClient', () => {
   });
 
   describe('#unloadMoney', () => {
-    it('should call grpc client with correct data and a deadline 5 s from now', async () => {
+    it('should send the snack machine id and the operation id, with a deadline 5 s from now', async () => {
       const id = randomUUID();
+      const operationId = randomUUIDv7();
 
-      await protoClient.unloadMoney(id);
+      await protoClient.unloadMoney(id, operationId);
 
-      expect(service.unloadMoney.mock.calls).toStrictEqual([[{ id }, { deadline: now + deadlineMs }]]);
+      expect(service.unloadMoney.mock.calls).toStrictEqual([[{ id, operationId }, { deadline: now + deadlineMs }]]);
     });
 
     it('should give every call a deadline of its own', async () => {
       const id = randomUUID();
+      const operationId = randomUUIDv7();
 
-      await protoClient.unloadMoney(id);
+      await protoClient.unloadMoney(id, operationId);
       vi.advanceTimersByTime(60_000);
-      await protoClient.unloadMoney(id);
+      await protoClient.unloadMoney(id, operationId);
 
       expect(service.unloadMoney.mock.calls).toStrictEqual([
-        [{ id }, { deadline: now + deadlineMs }],
-        [{ id }, { deadline: now + 60_000 + deadlineMs }],
+        [{ id, operationId }, { deadline: now + deadlineMs }],
+        [{ id, operationId }, { deadline: now + 60_000 + deadlineMs }],
       ]);
     });
 
     it('should return dto', async () => {
-      const id = randomUUID();
-
-      const result = await protoClient.unloadMoney(id);
+      const result = await protoClient.unloadMoney(randomUUID(), randomUUIDv7());
 
       expect(result).toEqual(dto);
     });
@@ -76,14 +76,16 @@ describe('SnackMachineProtoServiceClient', () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.unloadMoney.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(protoClient.unloadMoney(randomUUID())).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(protoClient.unloadMoney(randomUUID(), randomUUIDv7())).rejects.toBeInstanceOf(
+        GatewayTimeoutException,
+      );
     });
 
     it('should rethrow FAILED_PRECONDITION as InvalidOperationException', async () => {
       const details = 'Cannot unload money during transaction';
       service.unloadMoney.mockReturnValueOnce(throwError(() => ({ code: status.FAILED_PRECONDITION, details })));
 
-      const result = protoClient.unloadMoney(randomUUID());
+      const result = protoClient.unloadMoney(randomUUID(), randomUUIDv7());
 
       await expect(result).rejects.toBeInstanceOf(InvalidOperationException);
       await expect(result).rejects.toThrow(details);
@@ -94,7 +96,7 @@ describe('SnackMachineProtoServiceClient', () => {
       const details = `Snack machine with id ${id} not found`;
       service.unloadMoney.mockReturnValueOnce(throwError(() => ({ code: status.NOT_FOUND, details })));
 
-      const result = protoClient.unloadMoney(id);
+      const result = protoClient.unloadMoney(id, randomUUIDv7());
 
       await expect(result).rejects.toBeInstanceOf(NotFoundException);
       await expect(result).rejects.toThrow(details);
@@ -104,7 +106,7 @@ describe('SnackMachineProtoServiceClient', () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.unloadMoney.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.unloadMoney(randomUUID())).rejects.toBe(error);
+      await expect(protoClient.unloadMoney(randomUUID(), randomUUIDv7())).rejects.toBe(error);
     });
   });
 

@@ -10,6 +10,7 @@ service SnackMachineProtoService {
 
 message UnloadMoneyRequest {
   string id = 1;
+  string operation_id = 2;
 }
 
 message UnloadMoneyResponse {

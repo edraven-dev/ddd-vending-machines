@@ -4,6 +4,7 @@ import type { Observable } from 'rxjs';
 
 export interface UnloadMoneyRequest {
   id: string;
+  operationId: string;
 }
 
 export interface CreateSnackMachineRequest {

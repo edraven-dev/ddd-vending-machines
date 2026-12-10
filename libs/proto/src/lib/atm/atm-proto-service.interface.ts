@@ -5,6 +5,7 @@ import type { Observable } from 'rxjs';
 export interface LoadMoneyRequest {
   id: string;
   money: CoinsAndNotes;
+  operationId: string;
 }
 
 export interface CreateAtmRequest {

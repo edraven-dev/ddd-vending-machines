@@ -1,0 +1,536 @@
+import { MikroORM, RequestContext } from '@mikro-orm/core';
+import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { z } from 'zod';
+import { CashMove, CashMoveKind } from '../../../app/management/cash-move';
+import { CashMoveRepository } from '../../../app/management/cash-move.repository.interface';
+import { CashMovesService } from '../../../app/management/cash-moves.service';
+import { HeadOffice } from '../../../app/management/head-office';
+import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
+import { AtmProtoServiceClient } from '../../../app/management/proto-clients/atm-proto-service.client';
+import { SnackMachineProtoServiceClient } from '../../../app/management/proto-clients/snack-machine-proto-service.client';
+
+describe('CashMovesService', () => {
+  const now = new Date('2026-12-10T12:00:00.000Z');
+  const later = new Date('2026-12-10T12:00:42.000Z');
+  const headOfficeId = Id.generate();
+  const atmId = Id.generate();
+  const snackMachineId = Id.generate();
+  const headOfficeCash = new Money(1, 2, 3, 4, 5, 6);
+  const calls: string[] = [];
+  const savedHeadOfficeCash: Money[] = [];
+  const savedMoveAttempts: { attempts: number; lastAttemptAt: Date }[] = [];
+  let transactionCount = 0;
+  let currentTransaction = 0;
+  let storedHeadOffice: HeadOffice | null = null;
+  let storedMove: CashMove | null = null;
+  let service: CashMovesService;
+
+  const where = (): string => (currentTransaction ? `in transaction ${currentTransaction}` : 'outside a transaction');
+
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    transactionCount += 1;
+    const outer = currentTransaction;
+    currentTransaction = transactionCount;
+    try {
+      return await callback();
+    } finally {
+      currentTransaction = outer;
+    }
+  });
+  const fork = vi.fn<() => object>(() => ({}));
+  const headOfficeRepository = {
+    findOne: vi.fn<HeadOfficeRepository['findOne']>(async (_id, options) => {
+      calls.push(`find the head office${options?.lock ? ' with a lock' : ''} ${where()}`);
+      return storedHeadOffice;
+    }),
+    save: vi.fn<HeadOfficeRepository['save']>(async (headOffice) => {
+      calls.push(`save the head office ${where()}`);
+      savedHeadOfficeCash.push(headOffice.cash);
+    }),
+  };
+  const cashMoveRepository = {
+    findOne: vi.fn<CashMoveRepository['findOne']>(async (_id, options) => {
+      calls.push(`find the move${options?.lock ? ' with a lock' : ''} ${where()}`);
+      return storedMove;
+    }),
+    findStale: vi.fn<CashMoveRepository['findStale']>(async () => {
+      calls.push(`find the stale moves ${where()}`);
+      return [];
+    }),
+    save: vi.fn<CashMoveRepository['save']>(async (move) => {
+      calls.push(`save the move ${where()}`);
+      savedMoveAttempts.push({ attempts: move.attempts, lastAttemptAt: move.lastAttemptAt });
+    }),
+    delete: vi.fn<CashMoveRepository['delete']>(async () => {
+      calls.push(`delete the move ${where()}`);
+    }),
+  };
+  const atmClient = {
+    loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>(async () => {
+      calls.push(`load the atm ${where()}`);
+    }),
+  };
+  const snackMachineClient = {
+    unloadMoney: vi.fn<SnackMachineProtoServiceClient['unloadMoney']>(async () => {
+      calls.push(`unload the snack machine ${where()}`);
+      return { money: [0, 0, 0, 1, 1, 0] };
+    }),
+  };
+
+  const theAtmFails = (error: unknown): void => {
+    atmClient.loadMoney.mockImplementationOnce(async () => {
+      calls.push(`load the atm ${where()}`);
+      throw error;
+    });
+  };
+
+  const theSnackMachineFails = (error: unknown): void => {
+    snackMachineClient.unloadMoney.mockImplementationOnce(async () => {
+      calls.push(`unload the snack machine ${where()}`);
+      throw error;
+    });
+  };
+
+  const aHeadOffice = (cash: Money): HeadOffice => {
+    const headOffice = new HeadOffice(headOfficeId, [atmId], [snackMachineId], new Date('2026-12-11T12:00:00.000Z'));
+    headOffice.cash = cash;
+    return headOffice;
+  };
+
+  const aLoadMove = (): CashMove =>
+    new CashMove(Id.generate(), CashMoveKind.LoadToAtm, headOfficeId, atmId, new Money(1, 2, 3, 4, 5, 6), 0, now);
+
+  const anUnloadMove = (): CashMove =>
+    new CashMove(Id.generate(), CashMoveKind.UnloadFromSnackMachine, headOfficeId, snackMachineId, Money.None, 0, now);
+
+  const storedCopyOf = (move: CashMove, attempts = move.attempts): CashMove =>
+    new CashMove(move.id, move.kind, move.headOfficeId, move.machineId, move.money, attempts, move.lastAttemptAt);
+
+  beforeAll(async () => {
+    const orm = Object.setPrototypeOf({ em: { name: 'default', fork, transactional } }, MikroORM.prototype);
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        CashMovesService,
+        { provide: MikroORM, useValue: orm },
+        { provide: HeadOfficeRepository, useValue: headOfficeRepository },
+        { provide: CashMoveRepository, useValue: cashMoveRepository },
+        { provide: AtmProtoServiceClient, useValue: atmClient },
+        { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
+      ],
+    }).compile();
+
+    service = module.get(CashMovesService);
+  });
+
+  beforeEach(() => {
+    calls.length = 0;
+    savedHeadOfficeCash.length = 0;
+    savedMoveAttempts.length = 0;
+    transactionCount = 0;
+    storedHeadOffice = aHeadOffice(headOfficeCash);
+    storedMove = null;
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.resetAllMocks();
+  });
+
+  describe('#startLoadToAtm', () => {
+    it('should lock the head office, move its cash into a new load move and save both, in one transaction', async () => {
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+
+      const move = await service.startLoadToAtm(headOfficeId, atmId);
+
+      expect(calls).toStrictEqual([
+        'find the head office with a lock in transaction 1',
+        'save the head office in transaction 1',
+        'save the move in transaction 1',
+      ]);
+      expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
+      expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
+      expect(savedHeadOfficeCash).toStrictEqual([Money.None]);
+      expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
+      expect(move.kind).toBe(CashMoveKind.LoadToAtm);
+      expect(move.headOfficeId).toStrictEqual(headOfficeId);
+      expect(move.machineId).toStrictEqual(atmId);
+      expect(move.money).toStrictEqual(headOfficeCash);
+      expect(move.attempts).toBe(0);
+      expect(move.lastAttemptAt).toStrictEqual(now);
+      expect(fork).toHaveBeenCalledOnce();
+    });
+
+    it('should give every move a new UUID v7 as its operation id', async () => {
+      const first = await service.startLoadToAtm(headOfficeId, atmId);
+      const second = await service.startLoadToAtm(headOfficeId, atmId);
+
+      expect(z.uuidv7().safeParse(first.id.value).success).toBe(true);
+      expect(z.uuidv7().safeParse(second.id.value).success).toBe(true);
+      expect(first.id.equals(second.id)).toBe(false);
+    });
+
+    it('should move nothing when the head office has no cash', async () => {
+      storedHeadOffice = aHeadOffice(Money.None);
+
+      const move = await service.startLoadToAtm(headOfficeId, atmId);
+
+      expect(move.money).toStrictEqual(Money.None);
+      expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
+    });
+
+    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+      storedHeadOffice = null;
+
+      await expect(service.startLoadToAtm(headOfficeId, atmId)).rejects.toThrow(
+        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+      );
+
+      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(cashMoveRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should throw NotFoundException, save nothing and keep the cash when the atm is not in the head office', async () => {
+      const otherAtmId = Id.generate();
+
+      await expect(service.startLoadToAtm(headOfficeId, otherAtmId)).rejects.toThrow(
+        new NotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${headOfficeId.value}`),
+      );
+
+      expect(storedHeadOffice?.cash).toStrictEqual(headOfficeCash);
+      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(cashMoveRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('#startUnloadFromSnackMachine', () => {
+    it('should read the head office without a lock and save a new unload move with no money, in one transaction', async () => {
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+
+      const move = await service.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
+
+      expect(calls).toStrictEqual(['find the head office in transaction 1', 'save the move in transaction 1']);
+      expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId]]);
+      expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
+      expect(z.uuidv7().safeParse(move.id.value).success).toBe(true);
+      expect(move.kind).toBe(CashMoveKind.UnloadFromSnackMachine);
+      expect(move.headOfficeId).toStrictEqual(headOfficeId);
+      expect(move.machineId).toStrictEqual(snackMachineId);
+      expect(move.money).toStrictEqual(Money.None);
+      expect(move.attempts).toBe(0);
+      expect(move.lastAttemptAt).toStrictEqual(now);
+      expect(fork).toHaveBeenCalledOnce();
+    });
+
+    it('should leave the cash of the head office alone until the snack machine is unloaded', async () => {
+      await service.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
+
+      expect(storedHeadOffice?.cash).toStrictEqual(headOfficeCash);
+      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+      storedHeadOffice = null;
+
+      await expect(service.startUnloadFromSnackMachine(headOfficeId, snackMachineId)).rejects.toThrow(
+        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+      );
+
+      expect(cashMoveRepository.save).not.toHaveBeenCalled();
+    });
+
+    it('should throw NotFoundException and save nothing when the snack machine is not in the head office', async () => {
+      const otherSnackMachineId = Id.generate();
+
+      await expect(service.startUnloadFromSnackMachine(headOfficeId, otherSnackMachineId)).rejects.toThrow(
+        new NotFoundException(
+          `Snack machine with id ${otherSnackMachineId.value} not found in head office ${headOfficeId.value}`,
+        ),
+      );
+
+      expect(cashMoveRepository.save).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('#run', () => {
+    describe('a load to an atm', () => {
+      it('should load the money of the move into its atm under the operation id of the move, outside a transaction', async () => {
+        const move = aLoadMove();
+        storedMove = storedCopyOf(move);
+
+        await service.run(move);
+
+        expect(atmClient.loadMoney.mock.calls).toStrictEqual([
+          [{ id: atmId.value, money: [1, 2, 3, 4, 5, 6], operationId: move.id.value }],
+        ]);
+        expect(calls[0]).toBe('load the atm outside a transaction');
+        expect(snackMachineClient.unloadMoney).not.toHaveBeenCalled();
+      });
+
+      it('should lock the move and delete it once the atm has loaded the money, without touching the head office', async () => {
+        const move = aLoadMove();
+        storedMove = storedCopyOf(move);
+
+        await service.run(move);
+
+        expect(calls).toStrictEqual([
+          'load the atm outside a transaction',
+          'find the move with a lock in transaction 1',
+          'delete the move in transaction 1',
+        ]);
+        expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
+        expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+        expect(fork).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        { name: 'NotFoundException', error: new NotFoundException('Atm with id 1 not found') },
+        { name: 'InvalidOperationException', error: new InvalidOperationException('Money cannot be negative') },
+      ])(
+        'should refund the money of the move to its head office and delete the move on $name, then rethrow it',
+        async ({ error }) => {
+          storedHeadOffice = aHeadOffice(Money.Dollar);
+          const move = aLoadMove();
+          storedMove = storedCopyOf(move);
+          theAtmFails(error);
+
+          await expect(service.run(move)).rejects.toBe(error);
+
+          expect(calls).toStrictEqual([
+            'load the atm outside a transaction',
+            'find the move with a lock in transaction 1',
+            'find the head office with a lock in transaction 1',
+            'save the head office in transaction 1',
+            'delete the move in transaction 1',
+          ]);
+          expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
+          expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
+          expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
+          expect(savedHeadOfficeCash).toStrictEqual([Money.add(Money.Dollar, new Money(1, 2, 3, 4, 5, 6))]);
+          expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+          expect(cashMoveRepository.save).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each([
+        { name: 'GatewayTimeoutException', error: new GatewayTimeoutException() },
+        { name: 'ServiceUnavailableException', error: new ServiceUnavailableException() },
+        { name: 'any other error', error: new Error('13 INTERNAL: Internal server error') },
+      ])('should count a failed attempt and keep the move for a retry on $name, then rethrow it', async ({ error }) => {
+        vi.useFakeTimers({ now: later, toFake: ['Date'] });
+        const move = aLoadMove();
+        storedMove = storedCopyOf(move, 2);
+        theAtmFails(error);
+
+        await expect(service.run(move)).rejects.toBe(error);
+
+        expect(calls).toStrictEqual([
+          'load the atm outside a transaction',
+          'find the move with a lock in transaction 1',
+          'save the move in transaction 1',
+        ]);
+        expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
+        expect(cashMoveRepository.save.mock.calls).toStrictEqual([[storedMove]]);
+        expect(savedMoveAttempts).toStrictEqual([{ attempts: 3, lastAttemptAt: later }]);
+        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      });
+
+      it('should delete the move without a refund when its head office is gone', async () => {
+        storedHeadOffice = null;
+        const move = aLoadMove();
+        storedMove = storedCopyOf(move);
+        const error = new NotFoundException('Atm with id 1 not found');
+        theAtmFails(error);
+
+        await expect(service.run(move)).rejects.toBe(error);
+
+        expect(calls).toStrictEqual([
+          'load the atm outside a transaction',
+          'find the move with a lock in transaction 1',
+          'find the head office with a lock in transaction 1',
+          'delete the move in transaction 1',
+        ]);
+        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('an unload from a snack machine', () => {
+      it('should unload the snack machine of the move under the operation id of the move, outside a transaction', async () => {
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+
+        await service.run(move);
+
+        expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([[snackMachineId.value, move.id.value]]);
+        expect(calls[0]).toBe('unload the snack machine outside a transaction');
+        expect(atmClient.loadMoney).not.toHaveBeenCalled();
+      });
+
+      it('should lock the move, credit the unloaded money to the head office and delete the move, in one transaction', async () => {
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+
+        await service.run(move);
+
+        expect(calls).toStrictEqual([
+          'unload the snack machine outside a transaction',
+          'find the move with a lock in transaction 1',
+          'find the head office with a lock in transaction 1',
+          'save the head office in transaction 1',
+          'delete the move in transaction 1',
+        ]);
+        expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
+        expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
+        expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
+        expect(savedHeadOfficeCash).toStrictEqual([Money.add(headOfficeCash, new Money(0, 0, 0, 1, 1, 0))]);
+        expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+        expect(fork).toHaveBeenCalledOnce();
+      });
+
+      it.each([
+        { name: 'NotFoundException', error: new NotFoundException('Snack machine with id 1 not found') },
+        {
+          name: 'InvalidOperationException',
+          error: new InvalidOperationException('Cannot unload money during transaction'),
+        },
+      ])('should delete the move without crediting anything on $name, then rethrow it', async ({ error }) => {
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+        theSnackMachineFails(error);
+
+        await expect(service.run(move)).rejects.toBe(error);
+
+        expect(calls).toStrictEqual([
+          'unload the snack machine outside a transaction',
+          'find the move with a lock in transaction 1',
+          'delete the move in transaction 1',
+        ]);
+        expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        { name: 'GatewayTimeoutException', error: new GatewayTimeoutException() },
+        { name: 'ServiceUnavailableException', error: new ServiceUnavailableException() },
+        { name: 'any other error', error: new Error('13 INTERNAL: Internal server error') },
+      ])('should count a failed attempt and keep the move for a retry on $name, then rethrow it', async ({ error }) => {
+        vi.useFakeTimers({ now: later, toFake: ['Date'] });
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+        theSnackMachineFails(error);
+
+        await expect(service.run(move)).rejects.toBe(error);
+
+        expect(calls).toStrictEqual([
+          'unload the snack machine outside a transaction',
+          'find the move with a lock in transaction 1',
+          'save the move in transaction 1',
+        ]);
+        expect(savedMoveAttempts).toStrictEqual([{ attempts: 1, lastAttemptAt: later }]);
+        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+      });
+
+      it('should delete the move without a credit when its head office is gone', async () => {
+        storedHeadOffice = null;
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+
+        await service.run(move);
+
+        expect(calls).toStrictEqual([
+          'unload the snack machine outside a transaction',
+          'find the move with a lock in transaction 1',
+          'find the head office with a lock in transaction 1',
+          'delete the move in transaction 1',
+        ]);
+        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      });
+
+      it('should keep the move, without counting an attempt, when the snack machine answers with money that is not valid', async () => {
+        const move = anUnloadMove();
+        storedMove = storedCopyOf(move);
+        snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [-1, 0, 0, 0, 0, 0] }));
+
+        await expect(service.run(move)).rejects.toThrow(
+          new InvalidOperationException('Money components cannot be negative'),
+        );
+
+        expect(cashMoveRepository.findOne).not.toHaveBeenCalled();
+        expect(cashMoveRepository.save).not.toHaveBeenCalled();
+        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+      });
+    });
+
+    describe.each([
+      { kind: 'a load to an atm', aMove: aLoadMove, theMachineFails: theAtmFails },
+      { kind: 'an unload from a snack machine', aMove: anUnloadMove, theMachineFails: theSnackMachineFails },
+    ])('$kind whose move is gone by the time the call returns', ({ aMove, theMachineFails }) => {
+      it('should do nothing when the call succeeds', async () => {
+        await service.run(aMove());
+
+        expect(calls.slice(1)).toStrictEqual(['find the move with a lock in transaction 1']);
+        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+      });
+
+      it('should do nothing but rethrow when the machine refuses the move', async () => {
+        const error = new NotFoundException('not found');
+        theMachineFails(error);
+
+        await expect(service.run(aMove())).rejects.toBe(error);
+
+        expect(calls.slice(1)).toStrictEqual(['find the move with a lock in transaction 1']);
+        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+      });
+
+      it('should do nothing but rethrow when the call times out', async () => {
+        const error = new GatewayTimeoutException();
+        theMachineFails(error);
+
+        await expect(service.run(aMove())).rejects.toBe(error);
+
+        expect(calls.slice(1)).toStrictEqual(['find the move with a lock in transaction 1']);
+        expect(cashMoveRepository.save).not.toHaveBeenCalled();
+      });
+    });
+
+    it('should reject with the error of the last step, and neither refund nor count an attempt, when deleting the move fails', async () => {
+      const move = aLoadMove();
+      storedMove = storedCopyOf(move);
+      const error = new Error('Connection terminated unexpectedly');
+      cashMoveRepository.delete.mockRejectedValueOnce(error);
+
+      await expect(service.run(move)).rejects.toBe(error);
+
+      expect(cashMoveRepository.save).not.toHaveBeenCalled();
+      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(transactional).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('#findStale', () => {
+    it('should find the moves last attempted before the given time, in a request context of its own', async () => {
+      const before = new Date('2026-12-10T11:59:30.000Z');
+      const moves = [aLoadMove(), anUnloadMove()];
+      let inRequestContext = false;
+      cashMoveRepository.findStale.mockImplementationOnce(async () => {
+        inRequestContext = RequestContext.currentRequestContext() !== undefined;
+        return moves;
+      });
+
+      await expect(service.findStale(before)).resolves.toBe(moves);
+
+      expect(cashMoveRepository.findStale.mock.calls).toStrictEqual([[before]]);
+      expect(inRequestContext).toBe(true);
+      expect(transactional).not.toHaveBeenCalled();
+    });
+  });
+});

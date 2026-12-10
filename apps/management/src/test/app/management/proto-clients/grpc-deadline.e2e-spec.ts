@@ -19,6 +19,7 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   const protoPath = join(protoDir, 'src/lib/atm/atm.proto');
   const server = new Server();
   const deadlinesSeenByServer: number[] = [];
+  const loadsSeenByServer: unknown[] = [];
   let grpcClient: ClientGrpcProxy;
   let service: AtmProtoService;
   let client: AtmProtoServiceClient;
@@ -28,14 +29,21 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
     deadlinesSeenByServer.push(deadline instanceof Date ? deadline.getTime() : deadline);
   };
 
-  const aLoadMoneyRequest = (): LoadMoneyRequest => ({ id: Id.generate().value, money: [1, 1, 1, 1, 1, 1] });
+  const aLoadMoneyRequest = (): LoadMoneyRequest => ({
+    id: Id.generate().value,
+    money: [1, 1, 1, 1, 1, 1],
+    operationId: Id.generate().value,
+  });
 
   beforeAll(async () => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     const definition = loadSync(protoPath)['atm.AtmProtoService'];
     assert(isServiceDefinition(definition), 'atm.proto should define the AtmProtoService service');
     server.addService(definition, {
-      loadMoney: (call: ServerUnaryCall<unknown, unknown>) => recordDeadline(call),
+      loadMoney: (call: ServerUnaryCall<unknown, unknown>) => {
+        recordDeadline(call);
+        loadsSeenByServer.push(call.request);
+      },
       createAtm: (call: ServerUnaryCall<unknown, unknown>, callback: sendUnaryData<object>) => {
         recordDeadline(call);
         callback(null, {});
@@ -56,6 +64,7 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
 
   beforeEach(() => {
     deadlinesSeenByServer.length = 0;
+    loadsSeenByServer.length = 0;
     client = new AtmProtoServiceClient(service, deadlineMs);
   });
 
@@ -74,6 +83,15 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
     const [deadline] = deadlinesSeenByServer;
     expect(deadline).toBeGreaterThanOrEqual(startedAt + deadlineMs);
     expect(deadline).toBeLessThan(startedAt + deadlineMs + 1_000);
+  });
+
+  it('should send the server the atm id, the money and the operation id', async () => {
+    const request = aLoadMoneyRequest();
+
+    await expect(client.loadMoney(request)).rejects.toBeInstanceOf(GatewayTimeoutException);
+
+    await vi.waitFor(() => expect(loadsSeenByServer).toHaveLength(1));
+    expect(loadsSeenByServer).toStrictEqual([request]);
   });
 
   it('should fail with GatewayTimeoutException once the server has not answered by the deadline', async () => {
