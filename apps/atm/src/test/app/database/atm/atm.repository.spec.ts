@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
@@ -83,7 +83,7 @@ describe('MikroOrmAtmRepository', () => {
   });
 
   describe('#findOne', () => {
-    it('should call ormRepository.findOne with any id', async () => {
+    it('should read the atm by id without a lock', async () => {
       const atmEntity = new AtmEntity();
       atmEntity.id = id.value;
       atmEntity.money = Money.Dollar;
@@ -91,7 +91,23 @@ describe('MikroOrmAtmRepository', () => {
 
       await repository.findOne(id);
 
-      expect(findOne).toHaveBeenCalledWith({ id: id.value });
+      expect(findOne.mock.lastCall).toStrictEqual([{ id: id.value }, {}]);
+    });
+
+    it.each([{}, { lock: false }])('should read the atm without a lock when given %o', async (options) => {
+      const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, options);
+
+      expect(findOne.mock.lastCall).toStrictEqual([{ id: id.value }, {}]);
+    });
+
+    it('should lock the row of the atm for update when asked to', async () => {
+      const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, { lock: true });
+
+      expect(findOne.mock.lastCall).toStrictEqual([{ id: id.value }, { lockMode: LockMode.PESSIMISTIC_WRITE }]);
     });
 
     it('should return null if ormRepository.findOne returns null', async () => {
