@@ -75,6 +75,23 @@ describe('EventStoreService', () => {
     expect(eventStoreRepository.save).toHaveBeenCalledWith(event);
   });
 
+  it('should store the schema version of the event', async () => {
+    const event = { ...anEvent(), schemaVersion: 2 };
+
+    await deliver(EJSON.stringify(event));
+
+    expect(eventStoreRepository.save).toHaveBeenCalledWith(event);
+  });
+
+  it('should store an event written without a schema version as version 1', async () => {
+    const event = anEvent();
+    const legacyBody = Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'schemaVersion'));
+
+    await deliver(EJSON.stringify(legacyBody));
+
+    expect(eventStoreRepository.save).toHaveBeenCalledWith({ ...legacyBody, schemaVersion: 1 });
+  });
+
   it('should refuse a message that is not an event and store nothing', async () => {
     await expect(deliver(JSON.stringify({ eventId: 'not-an-id' }))).rejects.toBeInstanceOf(InvalidEventError);
 

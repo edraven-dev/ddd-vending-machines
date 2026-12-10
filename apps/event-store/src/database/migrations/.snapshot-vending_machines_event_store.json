@@ -93,6 +93,23 @@
           "enumItems": [],
           "mappedType": "json"
         },
+        "schema_version": {
+          "name": "schema_version",
+          "type": "int",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": false,
+          "unique": false,
+          "length": null,
+          "precision": null,
+          "scale": null,
+          "default": "1",
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "integer"
+        },
         "timestamp": {
           "name": "timestamp",
           "type": "timestamptz(6)",
