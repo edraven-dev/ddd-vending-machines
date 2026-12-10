@@ -1,5 +1,5 @@
 import { MikroORM } from '@mikro-orm/core';
-import { CreateRequestContext } from '@mikro-orm/decorators/legacy';
+import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Id, UnloadMoneyDto } from '@vending-machines/shared';
 import { SnackMachineRepository } from './snack-machine.repository.interface';
@@ -12,8 +12,9 @@ export class SnackMachineService {
   ) {}
 
   @CreateRequestContext()
+  @Transactional()
   async unloadMoney(id: Id): Promise<UnloadMoneyDto> {
-    const snackMachine = await this.snackMachineRepository.findOne(id);
+    const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
     if (!snackMachine) {
       throw new NotFoundException(`Snack machine with id ${id.value} not found`);
     }

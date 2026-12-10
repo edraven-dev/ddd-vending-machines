@@ -15,10 +15,19 @@ describe('SnackMachineService', () => {
     findOne: vi.fn<() => Promise<typeof snackMachine | null>>(async () => snackMachine),
     save: vi.fn<SnackMachineRepository['save']>(),
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let service: SnackMachineService;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
+    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SnackMachineService,
@@ -36,10 +45,10 @@ describe('SnackMachineService', () => {
   });
 
   describe('#unloadMoney', () => {
-    it('should call repository.findOne with correct id', async () => {
+    it('should call repository.findOne with correct id and lock the snack machine', async () => {
       await service.unloadMoney(snackMachine.id);
 
-      expect(repositoryMock.findOne).toHaveBeenCalledWith(snackMachine.id);
+      expect(repositoryMock.findOne).toHaveBeenCalledWith(snackMachine.id, { lock: true });
     });
 
     it('should throw error if snackMachine not found', async () => {
@@ -66,6 +75,22 @@ describe('SnackMachineService', () => {
       expect(snackMachine.unloadMoney.mock.invocationCallOrder[0]).toBeLessThan(
         repositoryMock.save.mock.invocationCallOrder[0],
       );
+    });
+
+    it('should lock and save the snack machine in one transaction', async () => {
+      const inTransactionAt: boolean[] = [];
+      repositoryMock.findOne.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+        return snackMachine;
+      });
+      repositoryMock.save.mockImplementationOnce(async () => {
+        inTransactionAt.push(inTransaction);
+      });
+
+      await expect(service.unloadMoney(snackMachine.id)).resolves.toEqual({ money: [0, 0, 0, 0, 0, 1] });
+
+      expect(transactional).toHaveBeenCalledOnce();
+      expect(inTransactionAt).toEqual([true, true]);
     });
   });
 });
