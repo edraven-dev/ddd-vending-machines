@@ -13,9 +13,12 @@ export interface FakeBatchEntityManager {
     options: FindOptions<OutboxEntity>,
   ): Promise<OutboxEntity[]>;
   nativeDelete(entityName: typeof OutboxEntity, where: PositionFilter): Promise<number>;
+  nativeUpdate(entityName: typeof OutboxEntity, where: PositionFilter, data: { retryAt: Date }): Promise<number>;
 }
 
 export type BatchWork = (em: FakeBatchEntityManager) => Promise<unknown>;
+
+const dueSince = ({ retryAt }: OutboxEntity): number => retryAt?.getTime() ?? Number.MIN_SAFE_INTEGER;
 
 export const anOutboxRow = (position: number, record: Partial<OutboxRecord> = {}): OutboxEntity => {
   const eventId = `019b0000-0000-7000-8000-${String(position).padStart(12, '0')}`;
@@ -25,6 +28,7 @@ export const anOutboxRow = (position: number, record: Partial<OutboxRecord> = {}
     eventType: 'atm.created',
     occurredAt: new Date(Date.UTC(2026, 11, 9, 10)),
     content: JSON.stringify({ eventId }),
+    retryAt: null,
     ...record,
   });
 };
@@ -37,7 +41,10 @@ export class FakeOutboxTable {
 
   readonly find = vi.fn<FakeBatchEntityManager['find']>(async (_entityName, _where, { limit }) => {
     this.statements.push('select');
-    return this.rows.slice(0, limit);
+    return this.rows
+      .filter((row) => dueSince(row) <= Date.now())
+      .toSorted((first, second) => dueSince(first) - dueSince(second) || Number(first.position - second.position))
+      .slice(0, limit);
   });
 
   readonly nativeDelete = vi.fn<FakeBatchEntityManager['nativeDelete']>(
@@ -50,10 +57,21 @@ export class FakeOutboxTable {
     },
   );
 
+  readonly nativeUpdate = vi.fn<FakeBatchEntityManager['nativeUpdate']>(
+    async (_entityName, { position: { $in: positions } }, { retryAt }) => {
+      this.statements.push(`retry ${positions.join(', ')} at ${retryAt.getTime()}`);
+      const updated = this.rows.filter(({ position }) => positions.includes(position));
+      for (const row of updated) {
+        row.retryAt = retryAt;
+      }
+      return updated.length;
+    },
+  );
+
   readonly transactional = vi.fn<(work: BatchWork, options: TransactionOptions) => Promise<unknown>>(async (work) => {
     this.statements.push('begin');
     try {
-      const result = await work({ find: this.find, nativeDelete: this.nativeDelete });
+      const result = await work({ find: this.find, nativeDelete: this.nativeDelete, nativeUpdate: this.nativeUpdate });
       this.statements.push('commit');
       return result;
     } catch (error) {

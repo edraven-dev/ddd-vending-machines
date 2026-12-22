@@ -25,11 +25,11 @@ An app that publishes also uses the outbox (`@vending-machines/events/outbox`, b
 - its `AppModule` imports `OutboxRelayModule.forRoot()`;
 - its MikroORM CLI config lists `OutboxEntity` in `entities` and `entitiesTs`, and `pnpm --filter <app> migration:generate AddOutbox` creates the `outbox` table.
 
-| Option            | Default | Meaning                                                                             |
-| ----------------- | ------- | ----------------------------------------------------------------------------------- |
-| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                         |
-| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once |
-| `maxRetryDelayMs` | 30000   | Longest wait after a failed batch; the wait doubles from `pollIntervalMs`           |
+| Option            | Default | Meaning                                                                                                         |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                                                     |
+| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once                             |
+| `maxRetryDelayMs` | 30000   | How long a refused event waits; also the longest wait after a failed batch, which doubles from `pollIntervalMs` |
 
 ## Publishing
 
@@ -43,7 +43,9 @@ atm.uncommit();
 
 `delete` takes the aggregate for the same reason. `Outbox.persist` goes through the unit of work, so like any repository call it needs a request context or a transaction, and it refuses anything that is not a `DomainEvent`.
 
-The relay publishes the rows after their transaction commits: at once, woken by the commit, and every `pollIntervalMs` otherwise. A batch locks up to `batchSize` rows with `for update skip locked`, so replicas never take the same row, publishes them concurrently, each confirmed by the broker or failed within `publishTimeoutMs`, and deletes the confirmed rows in the same transaction. The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON: `eventId`, `eventType`, `schemaVersion`, `timestamp`, `aggregateId`, `aggregateType` and `payload`.
+The relay publishes the rows after their transaction commits: at once, woken by the commit, and every `pollIntervalMs` otherwise. A batch locks up to `batchSize` rows with `for update skip locked`, so replicas never take the same row, publishes them concurrently, each confirmed by the broker or failed within `publishTimeoutMs`, and deletes the confirmed rows in the same transaction. When the broker refuses an event, its row gets a `retry_at` that is `maxRetryDelayMs` ahead; until then batches skip it, and rows that were never refused go first. Any other failure makes the whole relay back off.
+
+The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON: `eventId`, `eventType`, `schemaVersion`, `timestamp`, `aggregateId`, `aggregateType` and `payload`.
 
 Each event class declares a static `eventType`, `schemaVersion` and zod `payloadSchema`; the constructor refuses a payload the schema rejects.
 
@@ -72,7 +74,7 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 
 - **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the inbox (`@vending-machines/events/inbox`) in the handler's transaction.
 - **RabbitMQ down.** Commands still succeed. Their events wait in the outbox and go out once the broker is back; the relay retries at least every `maxRetryDelayMs`.
-- **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: the events wait in the outbox and go out once the consumer catches up, and queues that already received them get them again on each retry, so handlers must dedupe.
+- **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: those events wait in the outbox, retried every `maxRetryDelayMs` until the consumer catches up, and the others go out as usual. Queues that already received a refused event get it again on each retry, so handlers must dedupe.
 - **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
 - **Retries.** When a handler throws, the broker redelivers the message after `minDelayMs` × attempt, at most `maxDelayMs` (2, 4, 6 … 30 s with the defaults), and moves it to `<queue>.dlx` after `deliveryLimit` retries (16 deliveries, about 4 minutes). A lost connection counts as a failed attempt for the messages in flight.
 - **Invalid events.** A message that is not an event, has another event type or schema version, or a payload its schema rejects goes to `<queue>.dlx` at once.
@@ -89,8 +91,8 @@ The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue o
 ## Operating
 
 - Watch the `*.dlx` queues and `q.unrouted`. A full `*.dlx` queue loses its oldest message with every new one, and RabbitMQ logs nothing. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
-- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
-- An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox. Each batch that holds it fails, so the relay backs off to one batch every `maxRetryDelayMs` and the other events wait up to that long. Fix the cause and it goes out on its own; deleting its row drops the event.
+- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, count(retry_at) as refused, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs the reason. For refused events that is `The broker refused n of m events, retrying them in … ms: <reason>`, at most once every 5 minutes. For anything else it is `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
+- An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox and is published again every `maxRetryDelayMs`. It holds back no other event. Fix the cause and it goes out on its own; deleting its row drops the event.
 - Watch each queue's depth against its limit. A full queue means its consumer is down or too slow; a growing `q.unrouted` means `q.event-store` is missing.
 - management prunes inbox records older than 30 days once a day (`PRUNE_INBOX_CRON`, default `0 3 * * *`) through `Inbox.prune(olderThan)`. Move dead letters back within those 30 days: a redriven duplicate whose record was already pruned would be applied a second time.
 - `GET /api/health/ready` of event-store reports `rabbitmq` down with the reasons: the publisher's state, and each subscription's state or the broker's last refusal. atm, snack-machine and management don't check RabbitMQ.

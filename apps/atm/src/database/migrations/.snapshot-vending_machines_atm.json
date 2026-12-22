@@ -346,6 +346,23 @@
           "collation": null,
           "enumItems": [],
           "mappedType": "bigint"
+        },
+        "retry_at": {
+          "name": "retry_at",
+          "type": "timestamptz(6)",
+          "unsigned": false,
+          "autoincrement": false,
+          "primary": false,
+          "nullable": true,
+          "unique": false,
+          "length": 6,
+          "precision": null,
+          "scale": null,
+          "default": null,
+          "comment": null,
+          "collation": null,
+          "enumItems": [],
+          "mappedType": "datetime"
         }
       },
       "indexes": [
@@ -368,6 +385,26 @@
           "keyName": "outbox_pkey",
           "primary": true,
           "unique": true
+        },
+        {
+          "columnNames": [
+            "retry_at",
+            "position"
+          ],
+          "composite": true,
+          "constraint": false,
+          "keyName": "outbox_retry_at_position_index",
+          "primary": false,
+          "unique": false,
+          "columns": [
+            {
+              "name": "retry_at",
+              "nulls": "FIRST"
+            },
+            {
+              "name": "position"
+            }
+          ]
         }
       ],
       "checks": [],

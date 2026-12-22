@@ -3,6 +3,7 @@ import type { MockInstance } from 'vitest';
 import { AmqpPublisher } from '../lib/amqp/amqp-publisher';
 import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
+import { PublishRefusedError } from '../lib/amqp/publish-refused.error';
 import {
   brokerRefusal,
   connections,
@@ -215,6 +216,20 @@ describe('AmqpPublisher', () => {
         await expect(publishing).rejects.toMatchObject({ cause: failure });
       },
     );
+
+    it.each([
+      { reason: 'message nacked', refused: true },
+      { reason: 'timeout', refused: false },
+      { reason: 'channel closed', refused: false },
+    ])('should tell a refusal by the broker from other failures: "$reason"', async ({ reason, refused }) => {
+      await openAndConnect();
+      lastConnection().wrapper.publish.mockRejectedValueOnce(new Error(reason));
+
+      const failure = await publisher.publish('event.atm.created', Buffer.from('{}')).catch((error: unknown) => error);
+
+      expect(failure).toBeInstanceOf(Error);
+      expect(failure instanceof PublishRefusedError).toBe(refused);
+    });
 
     it('should reject once the publisher is closed', async () => {
       await openAndConnect();
