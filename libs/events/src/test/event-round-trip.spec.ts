@@ -4,11 +4,12 @@ import { Test } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
-import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { EventSubscriber } from '../lib/event-subscriber';
+import { EventType } from '../lib/event-type';
 import { InvalidEventError } from '../lib/invalid-event.error';
 import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
 import { type OutboxMessage, toOutboxMessage, toOutboxRecord } from '../lib/outbox/outbox-message';
@@ -22,10 +23,31 @@ class BalanceChangedTestHandler implements DomainEventHandler<BalanceChangedEven
   }
 }
 
+@OnDomainEvent(SnackBoughtEvent, 'projection')
+class SnackBoughtTestHandler implements DomainEventHandler<SnackBoughtEvent> {
+  readonly received: SnackBoughtEvent[] = [];
+
+  handle(event: SnackBoughtEvent): void {
+    this.received.push(event);
+  }
+}
+
 describe('Event round trip', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
   let handler: BalanceChangedTestHandler;
-  let deliver: (content: Buffer | string) => Promise<void>;
+  let snackBoughtHandler: SnackBoughtTestHandler;
+
+  const subscriptionTo = (eventType: EventType) => {
+    const subscription = amqpService.subscribe.mock.calls
+      .map(([call]) => call)
+      .find(({ routingKey }) => routingKey === `event.${eventType}`);
+    assert(subscription, `a handler should be subscribed to ${eventType}`);
+    return subscription;
+  };
+
+  const deliver = async (content: Buffer | string, eventType = EventType.BalanceChanged): Promise<void> => {
+    await subscriptionTo(eventType).handler(Buffer.isBuffer(content) ? content : Buffer.from(content));
+  };
 
   const messageOf = (event: BalanceChangedEvent): OutboxMessage => toOutboxMessage(toOutboxRecord(event));
 
@@ -52,20 +74,15 @@ describe('Event round trip', () => {
       providers: [
         EventSubscriber,
         BalanceChangedTestHandler,
+        SnackBoughtTestHandler,
         { provide: AmqpService, useValue: amqpService },
         { provide: AMQP_OPTIONS, useValue: resolveAmqpOptions({ appName: 'test', url: 'amqp://unused' }) },
       ],
     }).compile();
 
     handler = module.get(BalanceChangedTestHandler);
+    snackBoughtHandler = module.get(SnackBoughtTestHandler);
     await module.get(EventSubscriber).onApplicationBootstrap();
-    const subscription = amqpService.subscribe.mock.lastCall?.[0];
-    if (!subscription) {
-      throw new Error('EventSubscriber did not subscribe');
-    }
-    deliver = async (content) => {
-      await subscription.handler(Buffer.isBuffer(content) ? content : Buffer.from(content));
-    };
   });
 
   afterEach(() => {
@@ -74,14 +91,14 @@ describe('Event round trip', () => {
   });
 
   it('should subscribe the handler to its event type on its own queue', () => {
-    expect(amqpService.subscribe.mock.lastCall?.[0]).toMatchObject({
+    expect(subscriptionTo(EventType.BalanceChanged)).toMatchObject({
       queue: 'q.test.atm.balance-changed.projection',
       routingKey: 'event.atm.balance-changed',
     });
   });
 
   it('should route a staged event to the queue its handler is bound to', () => {
-    expect(messageOf(aBalanceChangedEvent()).routingKey).toBe(amqpService.subscribe.mock.lastCall?.[0].routingKey);
+    expect(messageOf(aBalanceChangedEvent()).routingKey).toBe(subscriptionTo(EventType.BalanceChanged).routingKey);
   });
 
   it('should hand a staged event to its handler as an instance of the event class', async () => {
@@ -162,6 +179,24 @@ describe('Event round trip', () => {
     await deliver(EJSON.stringify(event));
 
     expect(handler.received[0]?.payload).toStrictEqual({ delta: '0.01' });
+  });
+
+  it.each([
+    { name: 'null when it has none', price: {}, snackPrice: null },
+    { name: 'the one it has', price: { snackPrice: '2.50' }, snackPrice: '2.50' },
+  ])('should hand over a version 1 snack-bought event as version 2, its price being $name', async (testCase) => {
+    const snack = { slotPosition: 1, snackPileQuantity: 9, snackId: randomUUIDv7() };
+    const event = new SnackBoughtEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.SnackMachine,
+      payload: { ...snack, snackPrice: testCase.snackPrice },
+    });
+    const versionOne = { ...plainCopyOf(event), schemaVersion: 1, payload: { ...snack, ...testCase.price } };
+
+    await deliver(EJSON.stringify(versionOne), EventType.SnackBought);
+
+    expect(snackBoughtHandler.received).toStrictEqual([event]);
+    expect(snackBoughtHandler.received[0]?.schemaVersion).toBe(2);
   });
 
   it('should pass on a failure of the handler', async () => {

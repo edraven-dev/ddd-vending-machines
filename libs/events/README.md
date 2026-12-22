@@ -51,11 +51,28 @@ Each event class declares a static `eventType`, `schemaVersion` and zod `payload
 
 ### Schema versions
 
-`schemaVersion` is the version of the event type's payload schema. A consumer hands over only messages of its class's version and sends any other version to `<queue>.dlx` at once, so a payload whose meaning changed is never read with the old schema. A message without `schemaVersion` (written before versions existed) counts as version 1.
+`schemaVersion` is the version of the event type's payload schema. A message without it (written before versions existed) counts as version 1.
 
-- Adding an optional field keeps the version. Any other payload change bumps it.
-- A consumer accepts exactly one version, so a bump is a stop-and-drain deploy: stop command traffic, wait until the outboxes and queues are empty, deploy every app, then move dead-lettered events back. Accepting older versions (upcasting) would allow rolling bumps but does not exist yet.
-- `event-schema-versions.spec.ts` snapshots each payload schema under `<eventType>@<schemaVersion>`, so a schema change without a bump fails that test.
+An event class declares an upcaster for each older version: a function that turns that version's payload into the next one's. A consumer runs an older message through them in order, checks the result with `payloadSchema`, and hands its handler an event of the current version:
+
+```ts
+export class SnackBoughtEvent extends DomainEvent<SnackBoughtEventPayload> {
+  static override readonly eventType = EventType.SnackBought;
+  static override readonly schemaVersion = 2;
+  static override readonly payloadSchema = payloadSchema;
+  static override readonly upcasters: Upcasters = {
+    1: (payload) => ({ snackPrice: null, ...payload }),
+  };
+}
+```
+
+This one is an example. It treats version 1 as having no price, so `snackPrice` is `null` (unknown) when the message has none, and a version 1 message that does have a price keeps it.
+
+A message goes to `<queue>.dlx` at once when its version is newer than the class, when an upcaster is missing or throws, or when the schema rejects the result. event-store saves every event in the version it was sent in.
+
+- Adding an optional field keeps the version. Any other payload change bumps it and needs an upcaster.
+- Deploy the apps that handle the event before the ones that publish it. A consumer that gets a version newer than its class dead-letters it; move those messages back once it is deployed.
+- `event-schema-versions.spec.ts` snapshots each payload schema under `<eventType>@<schemaVersion>`, so a schema change without a bump fails that test. A bump without an upcaster fails it too.
 
 ## Handling
 
@@ -77,7 +94,7 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 - **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: those events wait in the outbox, retried every `maxRetryDelayMs` until the consumer catches up, and the others go out as usual. Queues that already received a refused event get it again on each retry, so handlers must dedupe.
 - **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
 - **Retries.** When a handler throws, the broker redelivers the message after `minDelayMs` × attempt, at most `maxDelayMs` (2, 4, 6 … 30 s with the defaults), and moves it to `<queue>.dlx` after `deliveryLimit` retries (16 deliveries, about 4 minutes). A lost connection counts as a failed attempt for the messages in flight.
-- **Invalid events.** A message that is not an event, has another event type or schema version, or a payload its schema rejects goes to `<queue>.dlx` at once.
+- **Invalid events.** A message that is not an event, has another event type, a schema version that cannot be upcast, or a payload its schema rejects goes to `<queue>.dlx` at once.
 - **Shutdown.** The app stops consuming, waits up to `shutdownTimeoutMs` for running handlers, and then closes; anything not acked is redelivered.
 - **Startup.** An app whose queue or exchange arguments the broker refuses does not start, and logs the broker's reason. An app that cannot reach the broker starts anyway and subscribes once the broker is back; event-store reports not ready meanwhile.
 

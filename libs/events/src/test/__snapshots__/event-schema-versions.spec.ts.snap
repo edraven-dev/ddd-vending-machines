@@ -275,7 +275,7 @@ exports[`Event schema versions > snack-machine.money-returned@1 should keep the 
 }
 `;
 
-exports[`Event schema versions > snack-machine.snack-bought@1 should keep the payload schema it was recorded with 1`] = `
+exports[`Event schema versions > snack-machine.snack-bought@2 should keep the payload schema it was recorded with 1`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -303,8 +303,15 @@ exports[`Event schema versions > snack-machine.snack-bought@1 should keep the pa
       "type": "integer",
     },
     "snackPrice": {
-      "pattern": "^\\d{1,3}(?:,\\d{3})*\\.\\d{2}$",
-      "type": "string",
+      "anyOf": [
+        {
+          "pattern": "^\\d{1,3}(?:,\\d{3})*\\.\\d{2}$",
+          "type": "string",
+        },
+        {
+          "type": "null",
+        },
+      ],
     },
   },
   "required": [

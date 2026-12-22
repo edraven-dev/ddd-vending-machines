@@ -30,6 +30,7 @@ const snackPayload: Samples = {
     { ...snack, snackPrice: '5' },
     { ...snack, snackPrice: '1000,00' },
     { slotPosition: 1, snackPileQuantity: 9, snackPrice: '5.00' },
+    { slotPosition: 1, snackPileQuantity: 9, snackId: snack.snackId },
   ],
 };
 
@@ -46,10 +47,10 @@ const samples: Record<EventType, Samples> = {
   [EventType.MoneyUnloaded]: moneyPayload('unloadedMoney'),
   [EventType.MoneyInserted]: moneyPayload('insertedMoney'),
   [EventType.MoneyReturned]: moneyPayload('returnedMoney'),
-  [EventType.SnackBought]: snackPayload,
+  [EventType.SnackBought]: { ...snackPayload, valid: [...snackPayload.valid, { ...snack, snackPrice: null }] },
   [EventType.SnackMachineCreated]: emptyPayload,
   [EventType.SnackMachineDeleted]: emptyPayload,
-  [EventType.SnacksLoaded]: snackPayload,
+  [EventType.SnacksLoaded]: { ...snackPayload, invalid: [...snackPayload.invalid, { ...snack, snackPrice: null }] },
 };
 
 const eventClasses = Object.values(eventDeclarations);

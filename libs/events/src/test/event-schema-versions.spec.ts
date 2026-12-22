@@ -13,4 +13,13 @@ describe('Event schema versions', () => {
       expect(z.toJSONSchema(payloadSchema)).toMatchSnapshot();
     },
   );
+
+  it.each(Object.values(eventDeclarations).map((eventClass) => [eventClass.name, eventClass] as const))(
+    '%s should have an upcaster for each version before its own',
+    (_name, { schemaVersion, upcasters = {} }) => {
+      const olderVersions = Array.from({ length: schemaVersion - 1 }, (_, index) => `${index + 1}`);
+
+      expect(Object.keys(upcasters)).toStrictEqual(olderVersions);
+    },
+  );
 });
