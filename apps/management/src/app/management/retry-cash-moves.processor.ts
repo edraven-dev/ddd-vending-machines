@@ -6,6 +6,7 @@ import type { CashMove } from './cash-move';
 import { CashMovesService } from './cash-moves.service';
 
 const RETRY_AFTER_MS = 30_000;
+const ATTEMPTS_PER_ERROR = 10;
 
 @Processor(RETRY_CASH_MOVES_QUEUE_NAME)
 export class RetryCashMovesProcessor extends WorkerHost {
@@ -35,10 +36,19 @@ export class RetryCashMovesProcessor extends WorkerHost {
   }
 
   private async retry(move: CashMove): Promise<void> {
+    const { id, kind, headOfficeId, machineId, attempts } = move;
+    const name = `Cash move ${id.value} (${kind}, head office ${headOfficeId.value}, machine ${machineId.value})`;
+
     try {
       await this.cashMovesService.run(move);
+      Logger.log(`${name} finished on attempt ${attempts}`, this.constructor.name);
     } catch (error) {
-      Logger.warn(`Cash move ${move.id.value} failed: ${String(error)}`, this.constructor.name);
+      const message = `${name} failed on attempt ${attempts}: ${String(error)}`;
+      if (attempts % ATTEMPTS_PER_ERROR === 0) {
+        Logger.error(message, this.constructor.name);
+      } else {
+        Logger.warn(message, this.constructor.name);
+      }
     }
   }
 }

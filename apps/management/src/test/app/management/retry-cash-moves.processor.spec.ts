@@ -1,6 +1,7 @@
 import { GatewayTimeoutException, Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import type { MockInstance } from 'vitest';
 import { CashMove, CashMoveKind } from '../../../app/management/cash-move';
 import { CashMovesService } from '../../../app/management/cash-moves.service';
 import { RetryCashMovesProcessor } from '../../../app/management/retry-cash-moves.processor';
@@ -31,6 +32,10 @@ describe('RetryCashMovesProcessor', () => {
     run: vi.fn<CashMovesService['run']>(async () => undefined),
   };
   let processor: RetryCashMovesProcessor;
+  let log: MockInstance<typeof Logger.log>;
+
+  const nameOf = ({ id, kind, headOfficeId, machineId }: CashMove): string =>
+    `Cash move ${id.value} (${kind}, head office ${headOfficeId.value}, machine ${machineId.value})`;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -38,6 +43,10 @@ describe('RetryCashMovesProcessor', () => {
     }).compile();
 
     processor = module.get(RetryCashMovesProcessor);
+  });
+
+  beforeEach(() => {
+    log = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
@@ -100,12 +109,42 @@ describe('RetryCashMovesProcessor', () => {
 
       expect(cashMovesService.run.mock.calls).toStrictEqual([[timedOut], [refused], [completed]]);
       expect(warn.mock.calls).toStrictEqual([
-        [`Cash move ${timedOut.id.value} failed: GatewayTimeoutException: Gateway Timeout`, 'RetryCashMovesProcessor'],
         [
-          `Cash move ${refused.id.value} failed: NotFoundException: Snack machine with id ${refused.machineId.value} not found`,
+          `Cash move ${timedOut.id.value} (load-to-atm, head office ${timedOut.headOfficeId.value}, machine ${timedOut.machineId.value}) failed on attempt 2: GatewayTimeoutException: Gateway Timeout`,
+          'RetryCashMovesProcessor',
+        ],
+        [
+          `Cash move ${refused.id.value} (unload-from-snack-machine, head office ${refused.headOfficeId.value}, machine ${refused.machineId.value}) failed on attempt 2: NotFoundException: Snack machine with id ${refused.machineId.value} not found`,
           'RetryCashMovesProcessor',
         ],
       ]);
+      expect(log.mock.calls).toStrictEqual([[`${nameOf(completed)} finished on attempt 5`, 'RetryCashMovesProcessor']]);
+    });
+
+    it.each<{ attempts: number; level: 'warn' | 'error'; otherLevel: 'warn' | 'error' }>([
+      { attempts: 9, level: 'warn', otherLevel: 'error' },
+      { attempts: 10, level: 'error', otherLevel: 'warn' },
+      { attempts: 11, level: 'warn', otherLevel: 'error' },
+      { attempts: 20, level: 'error', otherLevel: 'warn' },
+    ])('should log a failure on attempt $attempts with the level $level', async ({ attempts, level, otherLevel }) => {
+      const logged = vi.spyOn(Logger, level).mockImplementation(() => undefined);
+      const notLogged = vi.spyOn(Logger, otherLevel).mockImplementation(() => undefined);
+      const [{ id, kind, headOfficeId, machineId, money }] = moves;
+      const move = new CashMove(id, kind, headOfficeId, machineId, money, attempts, now);
+      cashMovesService.findStale.mockResolvedValueOnce([move]);
+      cashMovesService.claim.mockResolvedValueOnce(move);
+      cashMovesService.run.mockRejectedValueOnce(new GatewayTimeoutException());
+
+      await processor.process();
+
+      expect(logged.mock.calls).toStrictEqual([
+        [
+          `${nameOf(move)} failed on attempt ${attempts}: GatewayTimeoutException: Gateway Timeout`,
+          'RetryCashMovesProcessor',
+        ],
+      ]);
+      expect(notLogged).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
     });
 
     it('should run nothing and warn about nothing when no move is stale', async () => {
@@ -117,6 +156,7 @@ describe('RetryCashMovesProcessor', () => {
       expect(cashMovesService.claim).not.toHaveBeenCalled();
       expect(cashMovesService.run).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
     });
 
     it('should reject when the stale moves cannot be found, so that the job fails', async () => {

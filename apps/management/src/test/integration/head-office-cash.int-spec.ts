@@ -65,11 +65,14 @@ describe('Head-office cash moves against PostgreSQL', () => {
   let balanceChanged: BalanceChangedHandler;
   let getHeadOffice: GetHeadOfficeHandler;
   let retryCashMoves: RetryCashMovesProcessor;
+  let log: MockInstance<typeof Logger.log>;
   let warn: MockInstance<typeof Logger.warn>;
+  let logError: MockInstance<typeof Logger.error>;
 
   const silenceLogs = (): void => {
-    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    log = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+    logError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
   };
 
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
@@ -328,7 +331,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         lastAttemptAt: firstRetryAt,
       });
       expect(warn).toHaveBeenCalledWith(
-        `Cash move ${pending.id} failed: ServiceUnavailableException: Service Unavailable`,
+        `Cash move ${pending.id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value}) failed on attempt 2: ServiceUnavailableException: Service Unavailable`,
         'RetryCashMovesProcessor',
       );
 
@@ -731,12 +734,35 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await retryStaleMovesAt(retryAt);
 
       expect(warn).toHaveBeenCalledWith(
-        `Cash move ${failing.id} failed: ServiceUnavailableException: Service Unavailable`,
+        `Cash move ${failing.id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value}) failed on attempt 2: ServiceUnavailableException: Service Unavailable`,
         'RetryCashMovesProcessor',
       );
       await expect(storedMoves()).resolves.toStrictEqual([{ ...failing, attempts: 2, lastAttemptAt: retryAt }]);
       const { cash } = await storedHeadOffice();
       expect(cash).toStrictEqual(Money.FiveDollar);
+    });
+
+    it('should log an error when a move fails for the tenth time, and say when it finished', async () => {
+      atmClient.loadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockRejectedValueOnce(new ServiceUnavailableException());
+      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const { id, lastAttemptAt } = await theOnlyStoredMove();
+      await updateStoredMove(id, { attempts: 9 });
+      const tenthAttemptAt = secondsAfter(lastAttemptAt, 31);
+
+      await retryStaleMovesAt(tenthAttemptAt);
+
+      const name = `Cash move ${id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value})`;
+      expect(logError.mock.calls).toStrictEqual([
+        [`${name} failed on attempt 10: ServiceUnavailableException: Service Unavailable`, 'RetryCashMovesProcessor'],
+      ]);
+      expect(warn).not.toHaveBeenCalled();
+
+      await retryStaleMovesAt(secondsAfter(tenthAttemptAt, 31));
+
+      expect(log.mock.calls).toStrictEqual([[`${name} finished on attempt 11`, 'RetryCashMovesProcessor']]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
     });
 
     it('should delete the pending moves of a head office that is deleted, so that nothing retries them', async () => {
