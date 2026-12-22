@@ -8,9 +8,6 @@ import { HeadOfficeRepository } from './head-office.repository.interface';
 import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
 import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
 
-const isDefiniteFailure = (error: unknown): boolean =>
-  error instanceof NotFoundException || error instanceof InvalidOperationException;
-
 @Injectable()
 export class CashMovesService {
   constructor(
@@ -39,7 +36,7 @@ export class CashMovesService {
       headOffice.id,
       atmId,
       headOffice.unloadCash(),
-      0,
+      1,
       new Date(),
     );
     await this.headOfficeRepository.save(headOffice);
@@ -67,7 +64,7 @@ export class CashMovesService {
       headOffice.id,
       snackMachineId,
       Money.None,
-      0,
+      1,
       new Date(),
     );
     await this.cashMoveRepository.save(move);
@@ -76,10 +73,8 @@ export class CashMovesService {
 
   async run(move: CashMove): Promise<void> {
     const unloaded = await this.call(move).catch(async (error: unknown) => {
-      if (isDefiniteFailure(error)) {
-        await this.abandon(move.id);
-      } else {
-        await this.markAttempted(move.id);
+      if (error instanceof NotFoundException || error instanceof InvalidOperationException) {
+        await this.abandon(move.id, error);
       }
       throw error;
     });
@@ -89,6 +84,19 @@ export class CashMovesService {
   @CreateRequestContext()
   async findStale(before: Date): Promise<CashMove[]> {
     return this.cashMoveRepository.findStale(before);
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  async claim(id: Id, before: Date): Promise<CashMove | null> {
+    const move = await this.cashMoveRepository.findOne(id, { lock: true });
+    if (!move || move.lastAttemptAt >= before) {
+      return null;
+    }
+
+    move.attempted(new Date());
+    await this.cashMoveRepository.save(move);
+    return move;
   }
 
   private async call(move: CashMove): Promise<CoinsAndNotes> {
@@ -121,9 +129,14 @@ export class CashMovesService {
 
   @CreateRequestContext()
   @Transactional()
-  private async abandon(id: Id): Promise<void> {
+  private async abandon(id: Id, refusal: NotFoundException | InvalidOperationException): Promise<void> {
     const move = await this.cashMoveRepository.findOne(id, { lock: true });
     if (!move) {
+      return;
+    }
+
+    const earlierCallMayStillRun = move.attempts > 1;
+    if (earlierCallMayStillRun && refusal instanceof InvalidOperationException) {
       return;
     }
 
@@ -131,18 +144,6 @@ export class CashMovesService {
       await this.creditHeadOffice(move.headOfficeId, move.money);
     }
     await this.cashMoveRepository.delete(move);
-  }
-
-  @CreateRequestContext()
-  @Transactional()
-  private async markAttempted(id: Id): Promise<void> {
-    const move = await this.cashMoveRepository.findOne(id, { lock: true });
-    if (!move) {
-      return;
-    }
-
-    move.attempted(new Date());
-    await this.cashMoveRepository.save(move);
   }
 
   private async creditHeadOffice(headOfficeId: Id, cash: Money): Promise<void> {

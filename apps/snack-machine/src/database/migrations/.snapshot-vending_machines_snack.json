@@ -172,11 +172,34 @@
           "keyName": "money_unload_pkey",
           "primary": true,
           "unique": true
+        },
+        {
+          "columnNames": [
+            "snack_machine_id"
+          ],
+          "composite": false,
+          "constraint": false,
+          "keyName": "money_unload_snack_machine_id_index",
+          "primary": false,
+          "unique": false
         }
       ],
       "checks": [],
       "triggers": [],
-      "foreignKeys": {},
+      "foreignKeys": {
+        "money_unload_snack_machine_id_foreign": {
+          "columnNames": [
+            "snack_machine_id"
+          ],
+          "constraintName": "money_unload_snack_machine_id_foreign",
+          "localTableName": "public.money_unload",
+          "referencedColumnNames": [
+            "id"
+          ],
+          "referencedTableName": "public.snack_machine",
+          "deleteRule": "cascade"
+        }
+      },
       "comment": null
     },
     {

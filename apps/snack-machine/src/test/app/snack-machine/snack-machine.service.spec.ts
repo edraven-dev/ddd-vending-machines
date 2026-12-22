@@ -101,16 +101,6 @@ describe('SnackMachineService', () => {
       expect(repositoryMock.save).not.toHaveBeenCalled();
     });
 
-    it('should return the money recorded while it waited for the lock even when the snack machine was deleted meanwhile', async () => {
-      repositoryMock.findOne.mockResolvedValueOnce(null);
-      moneyUnloadsMock.find.mockResolvedValueOnce(null).mockResolvedValueOnce(recordedMoney);
-
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [1, 2, 3, 4, 5, 6] });
-
-      expect(moneyUnloadsMock.record).not.toHaveBeenCalled();
-      expect(repositoryMock.save).not.toHaveBeenCalled();
-    });
-
     it('should throw NotFoundException and record nothing when the snack machine does not exist', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
 
@@ -118,7 +108,7 @@ describe('SnackMachineService', () => {
         new NotFoundException(`Snack machine with id ${snackMachine.id.value} not found`),
       );
 
-      expect(moneyUnloadsMock.find).toHaveBeenCalledTimes(2);
+      expect(moneyUnloadsMock.find).toHaveBeenCalledOnce();
       expect(moneyUnloadsMock.record).not.toHaveBeenCalled();
       expect(repositoryMock.save).not.toHaveBeenCalled();
     });

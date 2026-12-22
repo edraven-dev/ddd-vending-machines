@@ -507,34 +507,51 @@ describe('Snack machine commands against PostgreSQL', () => {
       await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
     });
 
-    it('should return the recorded money to an operation whose snack machine was deleted since', async () => {
+    it('should delete the receipts of a deleted snack machine and keep those of another one', async () => {
+      const id = await aSnackMachine();
+      const otherId = await aSnackMachine();
+      const otherOperationId = Id.generate();
+      await snackMachineService.unloadMoney(id, Id.generate());
+      await snackMachineService.unloadMoney(id, Id.generate());
+      await snackMachineService.unloadMoney(otherId, otherOperationId);
+
+      await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
+
+      await expect(snackMachinesWith(id)).resolves.toBe(0);
+      await expect(receipts()).resolves.toEqual({
+        [otherOperationId.value]: { snackMachineId: otherId.value, money: allMoney },
+      });
+    });
+
+    it('should refuse a repeat of an operation whose snack machine was deleted since, and record nothing', async () => {
       const id = await aSnackMachine();
       const operationId = Id.generate();
       await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
       await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
 
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).rejects.toThrow(
+        new NotFoundException(`Snack machine with id ${id.value} not found`),
+      );
 
       await expect(snackMachinesWith(id)).resolves.toBe(0);
+      await expect(receipts()).resolves.toEqual({});
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.SnackMachineDeleted]);
-      await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
     });
 
-    it('should return the recorded money when the snack machine was deleted while the repeat waited for its lock', async () => {
+    it('should refuse an operation whose snack machine was deleted while it waited for its lock', async () => {
       const id = await aSnackMachine();
-      const operationId = Id.generate();
       const held = holdNext('delete');
       const deleting = track(deleteSnackMachine.execute(new DeleteSnackMachineCommand(id)));
       await reachesTheHold(deleting, held);
 
-      const repeat = track(snackMachineService.unloadMoney(id, operationId));
-      await waitsForTheLock(repeat);
-      await inRequest(async () => moneyUnloads.record(operationId, id, new Money(10, 10, 10, 10, 10, 10)));
+      const unloading = track(snackMachineService.unloadMoney(id, Id.generate()));
+      await waitsForTheLock(unloading);
       held.release();
 
       await expect(deleting).resolves.toBeUndefined();
-      await expect(repeat).resolves.toEqual({ money: allMoney });
+      await expect(unloading).rejects.toThrow(new NotFoundException(`Snack machine with id ${id.value} not found`));
       await expect(snackMachinesWith(id)).resolves.toBe(0);
+      await expect(receipts()).resolves.toEqual({});
       await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
     });
 

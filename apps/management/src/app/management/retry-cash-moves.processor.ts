@@ -1,10 +1,12 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger } from '@nestjs/common';
+import { Logger, NotFoundException } from '@nestjs/common';
 import type { Job } from 'bullmq';
 import { RETRY_CASH_MOVES_QUEUE_NAME } from '../config/bull.config';
+import type { CashMove } from './cash-move';
 import { CashMovesService } from './cash-moves.service';
 
 const RETRY_AFTER_MS = 30_000;
+const ATTEMPTS_PER_ERROR = 10;
 
 @Processor(RETRY_CASH_MOVES_QUEUE_NAME)
 export class RetryCashMovesProcessor extends WorkerHost {
@@ -13,13 +15,12 @@ export class RetryCashMovesProcessor extends WorkerHost {
   }
 
   async process(): Promise<void> {
-    const moves = await this.cashMovesService.findStale(new Date(Date.now() - RETRY_AFTER_MS));
+    const before = new Date(Date.now() - RETRY_AFTER_MS);
 
-    for (const move of moves) {
-      try {
-        await this.cashMovesService.run(move);
-      } catch (error) {
-        Logger.warn(`Cash move ${move.id.value} failed: ${String(error)}`, this.constructor.name);
+    for (const { id } of await this.cashMovesService.findStale(before)) {
+      const move = await this.cashMovesService.claim(id, before);
+      if (move) {
+        await this.retry(move);
       }
     }
   }
@@ -32,5 +33,23 @@ export class RetryCashMovesProcessor extends WorkerHost {
       )} failed with error: ${error.message}\n${error.stack}`,
       this.constructor.name,
     );
+  }
+
+  private async retry(move: CashMove): Promise<void> {
+    const { id, kind, headOfficeId, machineId, attempts } = move;
+    const name = `Cash move ${id.value} (${kind}, head office ${headOfficeId.value}, machine ${machineId.value})`;
+
+    try {
+      await this.cashMovesService.run(move);
+      Logger.log(`${name} finished on attempt ${attempts}`, this.constructor.name);
+    } catch (error) {
+      const outcome = error instanceof NotFoundException ? 'abandoned' : 'failed';
+      const message = `${name} ${outcome} on attempt ${attempts}: ${String(error)}`;
+      if (attempts % ATTEMPTS_PER_ERROR === 0) {
+        Logger.error(message, this.constructor.name);
+      } else {
+        Logger.warn(message, this.constructor.name);
+      }
+    }
   }
 }

@@ -22,12 +22,13 @@ export class SnackMachineService {
     }
 
     const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
+    if (!snackMachine) {
+      throw new NotFoundException(`Snack machine with id ${id.value} not found`);
+    }
+
     const unloadedWhileWaiting = await this.moneyUnloads.find(operationId);
     if (unloadedWhileWaiting) {
       return { money: unloadedWhileWaiting.toCoinsAndNotes() };
-    }
-    if (!snackMachine) {
-      throw new NotFoundException(`Snack machine with id ${id.value} not found`);
     }
 
     const money = snackMachine.unloadMoney();

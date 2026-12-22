@@ -81,11 +81,12 @@ Loading a head office's cash into an ATM, or unloading a snack machine's money i
 1. management first commits the move to its `cash_move` table (a load also takes the cash out of the head office in that transaction).
 2. It then calls atm or snack-machine with the move's id, and deletes the row once the call succeeds.
 
-atm and snack-machine apply each id only once. A repeated unload returns the money recorded the first time.
+atm and snack-machine apply each id only once. A repeated unload returns the money recorded the first time. They keep the record of an id until its machine is deleted; a repeat then gets a 404.
 
-- **Retries:** a call that fails with anything but 404 or 400 (a timeout, an outage) leaves the row. A job (`RETRY_CASH_MOVES_CRON`, every minute by default) calls again with the same id until it gets an answer. A 504 or 503 from load-cash or unload-cash therefore means the move finishes in the background.
-- **Refunds:** a load answered with 404 or 400 gives the cash back to the head office.
-- **Monitoring:** `select * from cash_move` in management's database lists the moves still in flight, with their attempts.
+- **Retries:** a call that fails with anything but 404 or 400 (a timeout, an outage) leaves the row. A job (`RETRY_CASH_MOVES_CRON`, every minute by default) calls again with the same id until it succeeds or gets a 404. A 504 or 503 from load-cash or unload-cash therefore means the move finishes in the background. The number of attempts has no limit; a move that never succeeds is deleted with its head office.
+- **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
+- **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
+- **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs.
 
 ## CI and Docker
 
