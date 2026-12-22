@@ -98,23 +98,23 @@ describe('RetryCashMovesProcessor', () => {
       expect(cashMovesService.run.mock.calls).toStrictEqual([[second], [third]]);
     });
 
-    it('should warn about a move that failed, naming the move and the reason, and still run the next ones', async () => {
+    it('should warn about a move that failed or was abandoned, naming the move and the reason, and still run the next ones', async () => {
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
-      const [timedOut, refused, completed] = claimed;
+      const [timedOut, abandoned, completed] = claimed;
       cashMovesService.run
         .mockRejectedValueOnce(new GatewayTimeoutException())
-        .mockRejectedValueOnce(new NotFoundException(`Snack machine with id ${refused.machineId.value} not found`));
+        .mockRejectedValueOnce(new NotFoundException(`Snack machine with id ${abandoned.machineId.value} not found`));
 
       await expect(processor.process()).resolves.toBeUndefined();
 
-      expect(cashMovesService.run.mock.calls).toStrictEqual([[timedOut], [refused], [completed]]);
+      expect(cashMovesService.run.mock.calls).toStrictEqual([[timedOut], [abandoned], [completed]]);
       expect(warn.mock.calls).toStrictEqual([
         [
           `Cash move ${timedOut.id.value} (load-to-atm, head office ${timedOut.headOfficeId.value}, machine ${timedOut.machineId.value}) failed on attempt 2: GatewayTimeoutException: Gateway Timeout`,
           'RetryCashMovesProcessor',
         ],
         [
-          `Cash move ${refused.id.value} (unload-from-snack-machine, head office ${refused.headOfficeId.value}, machine ${refused.machineId.value}) failed on attempt 2: NotFoundException: Snack machine with id ${refused.machineId.value} not found`,
+          `Cash move ${abandoned.id.value} (unload-from-snack-machine, head office ${abandoned.headOfficeId.value}, machine ${abandoned.machineId.value}) abandoned on attempt 2: NotFoundException: Snack machine with id ${abandoned.machineId.value} not found`,
           'RetryCashMovesProcessor',
         ],
       ]);

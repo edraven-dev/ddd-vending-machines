@@ -378,6 +378,10 @@ describe('Head-office cash moves against PostgreSQL', () => {
       const { cash } = await storedHeadOffice();
       expect(cash).toStrictEqual(initialCash);
       await expect(storedMoves()).resolves.toStrictEqual([]);
+      expect(warn).toHaveBeenCalledWith(
+        `Cash move ${pending.id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value}) abandoned on attempt 2: NotFoundException: Atm with id ${atmId.value} not found`,
+        'RetryCashMovesProcessor',
+      );
     });
   });
 
@@ -472,6 +476,10 @@ describe('Head-office cash moves against PostgreSQL', () => {
       });
       const { cash: cashWhilePending } = await storedHeadOffice();
       expect(cashWhilePending).toStrictEqual(initialCash);
+      expect(warn).toHaveBeenCalledWith(
+        `Cash move ${pending.id} (unload-from-snack-machine, head office ${headOfficeId.value}, machine ${snackMachineId.value}) failed on attempt 2: InvalidOperationException: Cannot unload money during transaction`,
+        'RetryCashMovesProcessor',
+      );
 
       await retryStaleMovesAt(secondsAfter(firstRetryAt, 31));
       await retryStaleMovesAt(secondsAfter(firstRetryAt, 120));
