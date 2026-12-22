@@ -12,6 +12,7 @@ import {
   type DomainEventClass,
   type DomainEventHandler,
   DomainEventHandlerMetadata,
+  subscriptionOf,
 } from './on-domain-event.decorator';
 import { upcastPayload } from './upcaster';
 
@@ -25,6 +26,9 @@ interface DiscoveredHandler {
 
 const isDomainEventHandler = (instance: unknown): instance is DomainEventHandler =>
   typeof instance === 'object' && instance !== null && 'handle' in instance && typeof instance.handle === 'function';
+
+// Nest also finds the undecorated subclasses of a decorated handler
+const isDecorated = (handlerClass: { readonly name: string }): boolean => subscriptionOf(handlerClass) !== undefined;
 
 const decodeEvent = (eventClass: DomainEventClass, content: Buffer): DomainEvent<Record<string, unknown>> => {
   const envelope = parseEventEnvelope(content);
@@ -68,7 +72,7 @@ export class EventSubscriber implements OnApplicationBootstrap {
   private discoverHandlers(): DiscoveredHandler[] {
     return this.discoveryService
       .getProviders({ metadataKey: DomainEventHandlerMetadata.KEY })
-      .filter((wrapper) => !wrapper.isAlias)
+      .filter((wrapper) => !wrapper.isAlias && isDecorated(wrapper.instance?.constructor ?? wrapper.metatype))
       .map((wrapper) => {
         const handlerClass = wrapper.metatype;
         const name = typeof handlerClass === 'function' ? handlerClass.name : String(wrapper.token);

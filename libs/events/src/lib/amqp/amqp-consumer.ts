@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { AmqpConnectionManager } from 'amqp-connection-manager';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { InvalidEventError } from '../invalid-event.error';
-import { loggingContextOf, openConnection } from './amqp-connection';
+import { closeConnection, loggingContextOf, openConnection } from './amqp-connection';
 import type { AmqpOptions } from './amqp.options';
 import { assertEventsExchange, assertSubscription } from './amqp.topology';
 import { type Deferred, deferred, isIllegalOperation, messageOf, replyCodeOf, settleWithin } from './amqp.util';
@@ -112,7 +112,7 @@ export class AmqpConsumer {
 
   close(): Promise<void> {
     this.closing = true;
-    this.closed ??= this.connection?.close() ?? Promise.resolve();
+    this.closed ??= closeConnection(this.connection, this.context);
     return this.closed;
   }
 

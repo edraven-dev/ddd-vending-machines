@@ -1,5 +1,6 @@
 import { type EntityManager, LockMode, MikroORM } from '@mikro-orm/core';
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { closeWithin } from '@vending-machines/shared/shutdown';
 import { AmqpService } from '../amqp/amqp.service';
 import { messageOf } from '../amqp/amqp.util';
 import { PublishRefusedError } from '../amqp/publish-refused.error';
@@ -52,7 +53,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
   async beforeApplicationShutdown(): Promise<void> {
     this.stopping = true;
     this.sleep?.end();
-    await this.running;
+    await closeWithin(this.options.shutdownTimeoutMs, this.running, 'outbox relay', OutboxRelay.name);
   }
 
   wake(): void {

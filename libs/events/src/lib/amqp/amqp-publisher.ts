@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import type { AmqpConnectionManager, ChannelWrapper } from 'amqp-connection-manager';
 import type { Channel, Options } from 'amqplib';
 import { EXCHANGE_NAME } from '../constants';
-import { loggingContextOf, openConnection } from './amqp-connection';
+import { closeConnection, loggingContextOf, openConnection } from './amqp-connection';
 import type { AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
 import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
@@ -119,6 +119,6 @@ export class AmqpPublisher {
 
   private async shutDown(): Promise<void> {
     await Promise.allSettled(this.pending);
-    await this.connection?.close();
+    await closeConnection(this.connection, this.context);
   }
 }

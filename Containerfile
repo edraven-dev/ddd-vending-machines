@@ -16,7 +16,6 @@ RUN pnpm dlx "turbo@$(node -p "require('./package.json').devDependencies.turbo")
 # 🏡 Install, build, and collect the app's production dependencies
 FROM base AS builder
 ARG APP
-RUN apk add --no-cache python3 make gcc g++
 COPY --from=pruner /app/out/json/ .
 RUN pnpm install --frozen-lockfile
 COPY --from=pruner /app/out/full/ .

@@ -1,6 +1,5 @@
 <script lang="ts">
-  export let subpage: string;
-  export let componentName: string;
+  let { subpage, componentName }: { subpage: string; componentName: string } = $props();
 </script>
 
 <nav class="mb-4">

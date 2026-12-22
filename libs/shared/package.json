@@ -9,6 +9,7 @@
     "./env": "./src/env.ts",
     "./health": "./src/health.ts",
     "./http": "./src/http.ts",
+    "./shutdown": "./src/shutdown.ts",
     "./package.json": "./package.json"
   },
   "scripts": {

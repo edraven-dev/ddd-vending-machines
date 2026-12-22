@@ -3,12 +3,14 @@
   import { failureFrom } from '../utils/actions';
   axios.defaults.baseURL = `/api`;
 
-  export let headOffice: any; // oxlint-disable-line typescript/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
+  let { headOffice }: { headOffice: any } = $props();
 
-  let atm: any; // oxlint-disable-line typescript/no-explicit-any
-  let snackMachine:
-    | { moneyInside: { amount: string }; slots: { position: number; snackPile: { quantity: number } }[] }
-    | undefined;
+  let atm = $state<any>(); // oxlint-disable-line typescript/no-explicit-any
+  let snackMachine = $state<{
+    moneyInside: { amount: string };
+    slots: { position: number; snackPile: { quantity: number } }[];
+  }>();
 
   const getHeadOffice = async (): Promise<void> => {
     const response = await axios.get(`/management/${headOffice.id}`);
@@ -32,13 +34,16 @@
     snackMachine = undefined;
   };
 
+  // A failed move may have taken the cash already, so both moves load the amounts again after an error too
   const loadCashToAtm = async (): Promise<void> => {
-    await axios.post(`management/${headOffice.id}/load-cash-to-atm/${headOffice.atmIds[0]}`);
+    await axios.post(`management/${headOffice.id}/load-cash-to-atm/${headOffice.atmIds[0]}`).catch(failureFrom);
     await Promise.all([getAtm(), getHeadOffice()]);
   };
 
   const unloadCashFromSnackMachine = async (): Promise<void> => {
-    await axios.post(`management/${headOffice.id}/unload-cash-from-snack-machine/${headOffice.snackMachineIds[0]}`);
+    await axios
+      .post(`management/${headOffice.id}/unload-cash-from-snack-machine/${headOffice.snackMachineIds[0]}`)
+      .catch(failureFrom);
     await Promise.all([getSnackMachine(), getHeadOffice()]);
   };
 
@@ -71,16 +76,19 @@
               <button
                 tabindex="0"
                 class="w-full text-left focus:outline-none focus:bg-gray-600 p-2 rounded-md"
-                on:click={() => getAtm().catch(failureFrom)}>ATM 1</button
+                onclick={() => getAtm().catch(failureFrom)}
               >
+                ATM 1
+              </button>
             </li>
             <li class="cursor-not-allowed">
               <button
                 tabindex="0"
                 disabled
                 class="w-full text-left focus:outline-none focus:bg-gray-600 p-2 rounded-md disabled:pointer-events-none disabled:opacity-50"
-                >Add ATM...</button
               >
+                Add ATM...
+              </button>
             </li>
           </ul>
         </div>
@@ -91,16 +99,19 @@
               <button
                 tabindex="0"
                 class="w-full text-left focus:outline-none focus:bg-gray-600 p-2 rounded-md"
-                on:click={() => getSnackMachine().catch(failureFrom)}>Snack Machine 1</button
+                onclick={() => getSnackMachine().catch(failureFrom)}
               >
+                Snack Machine 1
+              </button>
             </li>
             <li class="cursor-not-allowed">
               <button
                 tabindex="0"
                 disabled
                 class="w-full cursor-not-allowed text-left focus:outline-none focus:bg-gray-600 p-2 rounded-md disabled:pointer-events-none disabled:opacity-50"
-                >Add Snack Machine...</button
               >
+                Add Snack Machine...
+              </button>
             </li>
           </ul>
         </div>
@@ -128,7 +139,7 @@
             <hr class="my-4 bg-gray-600 border-gray-600" />
             <div class="flex space-x-2 mt-2">
               <a href="/atm" class="primary-btn w-1/2">Go to ATM</a>
-              <button class="primary-btn w-1/2" on:click={() => loadCashToAtm().catch(failureFrom)}>Load cash</button>
+              <button class="primary-btn w-1/2" onclick={() => loadCashToAtm().catch(failureFrom)}>Load cash</button>
             </div>
           {:else if snackMachine}
             <table class="w-full text-left">
@@ -154,18 +165,18 @@
             <hr class="my-4 bg-gray-600 border-gray-600" />
             <div class="flex space-x-2 mt-2">
               <a href="/snack-machine" class="primary-btn w-1/5">Go to Snack Machine</a>
-              <button class="primary-btn w-1/5" on:click={() => unloadCashFromSnackMachine().catch(failureFrom)}
-                >Unload cash</button
-              >
-              <button class="primary-btn w-1/5" on:click={() => loadSnacks(1).catch(failureFrom)}
-                >Load snacks into slot #1</button
-              >
-              <button class="primary-btn w-1/5" on:click={() => loadSnacks(2).catch(failureFrom)}
-                >Load snacks into slot #2</button
-              >
-              <button class="primary-btn w-1/5" on:click={() => loadSnacks(3).catch(failureFrom)}
-                >Load snacks into slot #3</button
-              >
+              <button class="primary-btn w-1/5" onclick={() => unloadCashFromSnackMachine().catch(failureFrom)}>
+                Unload cash
+              </button>
+              <button class="primary-btn w-1/5" onclick={() => loadSnacks(1).catch(failureFrom)}>
+                Load snacks into slot #1
+              </button>
+              <button class="primary-btn w-1/5" onclick={() => loadSnacks(2).catch(failureFrom)}>
+                Load snacks into slot #2
+              </button>
+              <button class="primary-btn w-1/5" onclick={() => loadSnacks(3).catch(failureFrom)}>
+                Load snacks into slot #3
+              </button>
             </div>
           {/if}
         </div>

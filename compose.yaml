@@ -1,7 +1,7 @@
 services:
-  postgres:
+  database:
     image: docker.io/library/postgres:19.0-alpine
-    container_name: vending-machines-postgres
+    container_name: vending-machines-database
     environment:
       POSTGRES_DB: postgres
       POSTGRES_USER: postgres
@@ -9,7 +9,7 @@ services:
     ports:
       - '5432:5432'
     volumes:
-      - postgres_data:/var/lib/postgresql
+      - database_data:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U postgres']
       interval: 30s
@@ -17,23 +17,24 @@ services:
       retries: 5
       start_period: 30s
 
-  redis:
-    image: docker.io/library/redis:8.10.3-alpine
-    container_name: vending-machines-redis
+  job-store:
+    image: docker.io/valkey/valkey:9.2.2-alpine
+    container_name: vending-machines-job-store
     ports:
       - '6379:6379'
     volumes:
-      - redis_data:/data
+      - job_store_data:/data
     healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
+      test: ['CMD', 'valkey-cli', 'ping']
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 10s
 
-  rabbitmq:
-    image: docker.io/library/rabbitmq:4.4.0-management
-    container_name: vending-machines-rabbitmq
+  broker:
+    image: docker.io/library/rabbitmq:4.4.2-management
+    container_name: vending-machines-broker
+    hostname: broker # RabbitMQ keeps its data per hostname, and the default changes with every new container
     environment:
       RABBITMQ_DEFAULT_USER: rabbitmq
       RABBITMQ_DEFAULT_PASS: rabbitmq
@@ -41,20 +42,22 @@ services:
       - '5672:5672' # AMQP port
       - '15672:15672' # Management UI port
     volumes:
-      - rabbitmq_data:/var/lib/rabbitmq
+      - broker_data:/var/lib/rabbitmq
     healthcheck:
-      test: ['CMD', 'rabbitmq-diagnostics', 'check_port_connectivity']
+      # Podman runs the first check at once. On a new volume, rabbitmq-diagnostics would then create the Erlang cookie
+      # as root before the server does, and the server would crash because it can't read it.
+      test: ['CMD-SHELL', 'test -f /var/lib/rabbitmq/.erlang.cookie && rabbitmq-diagnostics check_port_connectivity']
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 60s
 
 volumes:
-  postgres_data:
+  database_data:
     driver: local
-  redis_data:
+  job_store_data:
     driver: local
-  rabbitmq_data:
+  broker_data:
     driver: local
 
 networks:

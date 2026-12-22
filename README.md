@@ -14,10 +14,10 @@ Use the Node.js version from `.nvmrc` and the pnpm version from `packageManager`
 
 ```sh
 pnpm install
-docker compose up -d   # Postgres, Redis, RabbitMQ
+docker compose up -d   # database (Postgres), job-store (Valkey), broker (RabbitMQ)
 ```
 
-Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/library/...`), so no short-name registry setup is needed.
+Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/...`), so no short-name registry setup is needed.
 
 Each service reads its settings from `apps/<app>/.env` (see `.env.example`).
 
@@ -76,7 +76,7 @@ The apps limit how long they wait for Postgres, so a stuck query fails and rolls
 Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) health checks for Kubernetes probes:
 
 - `GET /api/health/live` runs no checks, so it fails only when the process can't answer or is shutting down
-- `GET /api/health/ready` pings Postgres (management also checks Redis; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
+- `GET /api/health/ready` pings Postgres (management also checks Valkey, reported as `redis`; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
 
@@ -85,12 +85,13 @@ event-store listens on `PORT` for these routes only. The request logger skips bo
 On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
 
 - both health checks answer 503 at once, and every response says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
-- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Redis when that is down, and then exits without it. Keep this limit well above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
-- the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each)
+- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. Keep this limit well above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
+- the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each). If RabbitMQ has stopped answering, stopping the consumers also takes until its heartbeat times out, at most 15 s after it went silent
 - HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
-- atm and snack-machine let the gRPC calls in flight finish; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
+- atm and snack-machine refuse new gRPC calls as soon as the outbox relay is done and let the calls in flight finish, for at most `HTTP_DRAIN_TIMEOUT_MS`; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
+- the connections to Postgres and RabbitMQ close last and get 1 s each, so an app also exits when one of them has stopped answering. An unfinished outbox batch is published after the next start, and an unfinished message is delivered again
 
-The delay before the signal and the time allowed before a kill are deployment settings. If everything hangs at once, the limits above add up to about 40 s for management, more than the 30 s that Kubernetes allows by default.
+The delay before the signal and the time allowed before a kill are deployment settings. If everything hangs at once, the limits above add up to about 45 s for management, more than the 30 s that Kubernetes allows by default.
 
 ## Cash moves
 
@@ -105,11 +106,21 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 - **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
 - **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
 - **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs.
-- **Schedules:** Redis holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Redis loses its data.
+- **Schedules:** Valkey holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Valkey loses its data.
 
 ## CI and Docker
 
 CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
+
+## Upgrade note: Compose services and Valkey
+
+The Compose services are named after their role: `database` (Postgres), `job-store` (Valkey, which replaces Redis) and `broker` (RabbitMQ). Their containers and volumes have new names too, so the local stack starts empty. Before you start it, remove the old containers with `docker compose down --remove-orphans`, even if they are stopped: running ones hold the ports, and stopped ones still use the old volumes. The old volumes stay until you delete them:
+
+```sh
+docker volume rm ddd-vending-machines_postgres_data ddd-vending-machines_redis_data ddd-vending-machines_rabbitmq_data
+```
+
+Valkey can't read a dump written by Redis 8, so start it on an empty volume. management creates its schedules again at startup.
 
 ## Upgrade note: transactional outbox
 
@@ -123,7 +134,7 @@ The events lib now declares its queues with broker-side retry and its exchange w
 2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Their `*.dlx` queues have a length limit now, so handle the messages in them and delete those too. Keep `ex.vending-machines.events.dlx`.
 3. Deploy and start the apps; they declare everything again.
 
-Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Redis volume.
+Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Valkey volume.
 
 ## Upgrade note: BullMQ 6
 
@@ -133,4 +144,4 @@ The management app schedules its prune job with BullMQ 6 job schedulers. BullMQ 
 redis-cli --scan --pattern 'bull:prune-head-offices-queue:*' | xargs -r redis-cli del
 ```
 
-Locally, `docker compose exec redis redis-cli FLUSHALL` does the same.
+Locally, `docker compose exec job-store valkey-cli FLUSHALL` does the same.

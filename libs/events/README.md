@@ -25,11 +25,12 @@ An app that publishes also uses the outbox (`@vending-machines/events/outbox`, b
 - its `AppModule` imports `OutboxRelayModule.forRoot()`;
 - its MikroORM CLI config lists `OutboxEntity` in `entities` and `entitiesTs`, and `pnpm --filter <app> migration:generate AddOutbox` creates the `outbox` table.
 
-| Option            | Default | Meaning                                                                                                         |
-| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
-| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                                                     |
-| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once                             |
-| `maxRetryDelayMs` | 30000   | How long a refused event waits; also the longest wait after a failed batch, which doubles from `pollIntervalMs` |
+| Option              | Default | Meaning                                                                                                         |
+| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `pollIntervalMs`    | 1000    | How often the relay looks for events when no commit woke it                                                     |
+| `batchSize`         | 100     | Events locked and published per batch; a full batch is followed by the next at once                             |
+| `maxRetryDelayMs`   | 30000   | How long a refused event waits; also the longest wait after a failed batch, which doubles from `pollIntervalMs` |
+| `shutdownTimeoutMs` | 10000   | How long shutdown waits for the running batch                                                                   |
 
 ## Publishing
 
@@ -95,7 +96,7 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 - **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
 - **Retries.** When a handler throws, the broker redelivers the message after `minDelayMs` × attempt, at most `maxDelayMs` (2, 4, 6 … 30 s with the defaults), and moves it to `<queue>.dlx` after `deliveryLimit` retries (16 deliveries, about 4 minutes). A lost connection counts as a failed attempt for the messages in flight.
 - **Invalid events.** A message that is not an event, has another event type, a schema version that cannot be upcast, or a payload its schema rejects goes to `<queue>.dlx` at once.
-- **Shutdown.** The app stops consuming, waits up to `shutdownTimeoutMs` for running handlers, and then closes; anything not acked is redelivered.
+- **Shutdown.** The app stops consuming, waits up to `shutdownTimeoutMs` for running handlers and up to the relay's own `shutdownTimeoutMs` for its running batch, and then closes, with 1 s for each connection. Anything not acked is redelivered, and an unfinished batch stays in the outbox.
 - **Startup.** An app whose queue or exchange arguments the broker refuses does not start, and logs the broker's reason. An app that cannot reach the broker starts anyway and subscribes once the broker is back; event-store reports not ready meanwhile.
 
 ## Topology

@@ -11,52 +11,70 @@ catalogMode: strict
 catalog:
   '@grpc/grpc-js': 1.14.7
   '@grpc/proto-loader': 0.8.1
-  '@mikro-orm/cli': 7.2.8
-  '@mikro-orm/core': 7.2.8
-  '@mikro-orm/decorators': 7.2.8
-  '@mikro-orm/migrations': 7.2.8
+  '@mikro-orm/cli': 7.2.16
+  '@mikro-orm/core': 7.2.16
+  '@mikro-orm/decorators': 7.2.16
+  '@mikro-orm/migrations': 7.2.16
   '@mikro-orm/nestjs': 7.1.0
-  '@mikro-orm/postgresql': 7.2.8
-  '@mikro-orm/seeder': 7.2.8
+  '@mikro-orm/postgresql': 7.2.16
+  '@mikro-orm/seeder': 7.2.16
   '@mikro-orm/sql-highlighter': 1.0.1
-  '@nestjs/bullmq': 12.0.1
-  '@nestjs/cli': 12.0.12
-  '@nestjs/common': 12.4.2
-  '@nestjs/core': 12.4.2
-  '@nestjs/cqrs': 12.1.2
-  '@nestjs/microservices': 12.4.2
-  '@nestjs/platform-express': 12.4.2
-  '@nestjs/schematics': 12.0.13
-  '@nestjs/swagger': 12.1.1
-  '@nestjs/terminus': 12.2.0
-  '@nestjs/testing': 12.4.2
-  '@oxc-node/core': 1.0.1
+  '@nestjs/bullmq': 12.1.0
+  '@nestjs/cli': 12.1.0
+  '@nestjs/common': 12.7.6
+  '@nestjs/core': 12.7.6
+  '@nestjs/cqrs': 12.2.0
+  '@nestjs/microservices': 12.7.6
+  '@nestjs/platform-express': 12.7.6
+  '@nestjs/schematics': 12.1.0
+  '@nestjs/swagger': 12.2.0
+  '@nestjs/terminus': 12.2.1
+  '@nestjs/testing': 12.7.6
+  '@oxc-node/core': 1.1.0
   '@types/express': 5.0.6
-  '@types/node': 26.6.6
+  '@types/node': 26.6.12
   '@types/supertest': 7.2.1
-  '@vitest/coverage-v8': 5.1.0
+  '@vitest/coverage-v8': 5.1.2
   amqp-connection-manager: 5.0.1
-  amqplib: 2.3.1
-  bson: 7.3.4
+  amqplib: 2.4.4
+  bson: 8.0.0
   currency.js: 2.0.4
-  oxlint: 1.93.0
-  oxlint-tsgolint: 7.0.2006
+  oxlint: 1.99.0
+  oxlint-tsgolint: 7.1.2000
   reflect-metadata: 0.2.2
   rxjs: 7.8.2
   supertest: 7.3.2
-  svelte: 5.57.3
-  tiny-types: 2.0.5
-  tsdown: 0.23.7
-  typescript: 6.0.3
-  vite: 8.3.8
-  vitest: 5.1.0
+  svelte: 5.63.0
+  tiny-types: 2.1.0
+  tsdown: 0.23.11
+  typescript: 7.1.2
+  vite: 8.4.5
+  vitest: 5.1.2
   zod: 4.6.7
 
+# Temporary: pnpm refuses versions younger than a day. The block can go from 2026-12-23 19:50 (UTC+1), when the
+# youngest, axios, is a day old.
+minimumReleaseAgeExclude:
+  - '@nestjs/bull-shared@12.1.0'
+  - '@nestjs/bullmq@12.1.0'
+  - '@nestjs/cli@12.1.0'
+  - '@nestjs/common@12.7.6'
+  - '@nestjs/core@12.7.6'
+  - '@nestjs/cqrs@12.2.0'
+  - '@nestjs/microservices@12.7.6'
+  - '@nestjs/platform-express@12.7.6'
+  - '@nestjs/schematics@12.1.0'
+  - '@nestjs/swagger@12.2.0'
+  - '@nestjs/testing@12.7.6'
+  - '@sveltejs/adapter-static@4.0.2'
+  - '@sveltejs/kit@3.6.0'
+  - '@sveltejs/ts-content-mapper@0.2.2'
+  - axios@1.23.0
+  - svelte-check@4.8.2
+  - svelte2tsx@0.7.68
+
 allowBuilds:
-  '@parcel/watcher': true
-  '@tailwindcss/oxide': true
-  msgpackr-extract: true
+  msgpackr-extract: false
   '@nestjs/core': false
   '@scarf/scarf': false
-  core-js-pure: false
   protobufjs: false

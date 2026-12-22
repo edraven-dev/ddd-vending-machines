@@ -1,8 +1,7 @@
 <script lang="ts">
   import Management from '../components/management.svelte';
 
-  export let data;
-  const { headOffice } = data;
+  let { data } = $props();
 </script>
 
-<Management {headOffice} />
+<Management headOffice={data.headOffice} />

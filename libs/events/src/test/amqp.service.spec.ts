@@ -119,6 +119,39 @@ describe('AmqpService', () => {
     expect(steps).toStrictEqual(['cancel consumer', 'close consumer connection', 'close publisher connection']);
   });
 
+  it('should give each connection 1 s to close', async () => {
+    const warn = vi.spyOn(Logger, 'warn');
+    vi.useFakeTimers();
+    try {
+      service.onModuleInit();
+      await connectionOf('publisher').connect();
+      const subscribing = service.subscribe({ queue: 'q.first', routingKey: 'event.first', handler: () => undefined });
+      await connectionOf('consumer').connect();
+      await subscribing;
+      const neverClosed = new Promise<void>(() => undefined);
+      connectionOf('consumer').close.mockReturnValue(neverClosed);
+      connectionOf('publisher').close.mockReturnValue(neverClosed);
+      let closed = false;
+
+      const closing = service.onApplicationShutdown().then(() => {
+        closed = true;
+      });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(closed).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(closed).toBe(true);
+      await closing;
+      const warning = 'The connection to RabbitMQ did not close within 1000 ms; shutting down without it';
+      expect(warn.mock.calls).toStrictEqual([
+        [warning, 'AmqpService|test-app:consumer'],
+        [warning, 'AmqpService|test-app:publisher'],
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('should shut down before it was initialised, and twice, without failing', async () => {
     await service.beforeApplicationShutdown();
     await service.onApplicationShutdown();

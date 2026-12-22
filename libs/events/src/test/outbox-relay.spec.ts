@@ -11,7 +11,12 @@ import { OutboxWakeSubscriber } from '../lib/outbox/outbox-wake.subscriber';
 import { OutboxEntity } from '../lib/outbox/outbox.entity';
 import { anOutboxRow, FakeOutboxTable } from './support/fake-outbox';
 
-const defaults: OutboxRelayOptions = { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 30_000 };
+const defaults: OutboxRelayOptions = {
+  pollIntervalMs: 1_000,
+  batchSize: 100,
+  maxRetryDelayMs: 30_000,
+  shutdownTimeoutMs: 10_000,
+};
 const context = 'OutboxRelay';
 const connectionLost = 'Connection terminated unexpectedly';
 const aRefusal = () => new PublishRefusedError('Publishing event.atm.created failed: message nacked');
@@ -763,7 +768,7 @@ describe('OutboxRelay', () => {
         const stopping = relay.beforeApplicationShutdown().then(() => {
           stopped = true;
         });
-        await vi.advanceTimersByTimeAsync(10_000);
+        await vi.advanceTimersByTimeAsync(9_999);
         expect(stopped).toBe(false);
         expect(table.statements).toStrictEqual(['begin', 'select']);
         settle(publish);
@@ -777,6 +782,30 @@ describe('OutboxRelay', () => {
         await stopping;
       },
     );
+
+    it('should stop without a batch that still runs after shutdownTimeoutMs', async () => {
+      const find = deferred<OutboxEntity[]>();
+      table.find.mockReturnValueOnce(find.promise);
+      const relay = await createRelay();
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+      let stopped = false;
+
+      const stopping = relay.beforeApplicationShutdown().then(() => {
+        stopped = true;
+      });
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(stopped).toBe(false);
+      expect(logWarn).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(stopped).toBe(true);
+      expect(logWarn.mock.calls).toStrictEqual([
+        ['The outbox relay did not close within 10000 ms; shutting down without it', context],
+      ]);
+      await stopping;
+      find.resolve([]);
+    });
 
     it('should resolve a second stop without running a batch', async () => {
       const relay = await createRelay();
