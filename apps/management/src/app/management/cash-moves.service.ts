@@ -4,6 +4,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { CashMove, CashMoveKind } from './cash-move';
 import { CashMoveRepository } from './cash-move.repository.interface';
+import type { HeadOffice } from './head-office';
 import { HeadOfficeRepository } from './head-office.repository.interface';
 import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
 import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
@@ -74,11 +75,11 @@ export class CashMovesService {
   async run(move: CashMove): Promise<void> {
     const unloaded = await this.call(move).catch(async (error: unknown) => {
       if (error instanceof NotFoundException || error instanceof InvalidOperationException) {
-        await this.abandon(move.id, error);
+        await this.abandon(move, error);
       }
       throw error;
     });
-    await this.complete(move.id, new Money(...unloaded));
+    await this.complete(move, new Money(...unloaded));
   }
 
   @CreateRequestContext()
@@ -115,21 +116,28 @@ export class CashMovesService {
 
   @CreateRequestContext()
   @Transactional()
-  private async complete(id: Id, unloaded: Money): Promise<void> {
+  private async complete({ id, kind, headOfficeId }: CashMove, unloaded: Money): Promise<void> {
+    const headOffice =
+      kind === CashMoveKind.UnloadFromSnackMachine
+        ? await this.headOfficeRepository.findOne(headOfficeId, { lock: true })
+        : null;
     const move = await this.cashMoveRepository.findOne(id, { lock: true });
     if (!move) {
       return;
     }
 
-    if (move.kind === CashMoveKind.UnloadFromSnackMachine) {
-      await this.creditHeadOffice(move.headOfficeId, unloaded);
-    }
+    await this.credit(headOffice, unloaded);
     await this.cashMoveRepository.delete(move);
   }
 
   @CreateRequestContext()
   @Transactional()
-  private async abandon(id: Id, refusal: NotFoundException | InvalidOperationException): Promise<void> {
+  private async abandon(
+    { id, kind, headOfficeId }: CashMove,
+    refusal: NotFoundException | InvalidOperationException,
+  ): Promise<void> {
+    const headOffice =
+      kind === CashMoveKind.LoadToAtm ? await this.headOfficeRepository.findOne(headOfficeId, { lock: true }) : null;
     const move = await this.cashMoveRepository.findOne(id, { lock: true });
     if (!move) {
       return;
@@ -140,14 +148,11 @@ export class CashMovesService {
       return;
     }
 
-    if (move.kind === CashMoveKind.LoadToAtm) {
-      await this.creditHeadOffice(move.headOfficeId, move.money);
-    }
+    await this.credit(headOffice, move.money);
     await this.cashMoveRepository.delete(move);
   }
 
-  private async creditHeadOffice(headOfficeId: Id, cash: Money): Promise<void> {
-    const headOffice = await this.headOfficeRepository.findOne(headOfficeId, { lock: true });
+  private async credit(headOffice: HeadOffice | null, cash: Money): Promise<void> {
     if (!headOffice) {
       return;
     }

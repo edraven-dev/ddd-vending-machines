@@ -183,6 +183,27 @@ describe('Head-office cash moves against PostgreSQL', () => {
     return { started: started.promise, release: released.resolve };
   };
 
+  const holdFirstLock = () => {
+    const locked = deferred();
+    const released = deferred();
+    releases.push(released.resolve);
+    const hold = async <T>(found: T): Promise<T> => {
+      locked.resolve();
+      await released.promise;
+      return found;
+    };
+    const findHeadOffice = repository.findOne.bind(repository);
+    const findMove = cashMoveRepository.findOne.bind(cashMoveRepository);
+    vi.spyOn(repository, 'findOne').mockImplementationOnce(async (...args) => hold(await findHeadOffice(...args)));
+    vi.spyOn(cashMoveRepository, 'findOne').mockImplementationOnce(async (...args) => hold(await findMove(...args)));
+    return { locked: locked.promise, release: released.resolve };
+  };
+
+  const deleteHeadOffice = async (headOffice: HeadOffice): Promise<void> => {
+    headOffice.delete();
+    await repository.delete(headOffice);
+  };
+
   const aBalanceChange = (delta: string) =>
     new BalanceChangedEvent({ aggregateId: atmId, aggregateType: AggregateType.Atm, payload: { delta } });
 
@@ -804,6 +825,69 @@ describe('Head-office cash moves against PostgreSQL', () => {
       held.release();
 
       await expect(unload).resolves.toBeUndefined();
+      await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+  });
+
+  describe('finishing a move while its head office is deleted', () => {
+    const notFound = new NotFoundException('not found');
+    const finished = { status: 'fulfilled', value: undefined };
+    const kinds = [
+      {
+        name: 'an unload to credit',
+        start: () => cashMoves.startUnloadFromSnackMachine(headOfficeId, snackMachineId),
+        answer: () => snackMachineClient.unloadMoney.mockResolvedValueOnce({ money: [0, 0, 0, 0, 1, 0] }),
+        result: finished,
+      },
+      {
+        name: 'a load to refund',
+        start: () => cashMoves.startLoadToAtm(headOfficeId, atmId),
+        answer: () => atmClient.loadMoney.mockRejectedValueOnce(notFound),
+        result: { status: 'rejected', reason: notFound },
+      },
+    ];
+
+    it.each(kinds)('should finish both when the delete starts while $name holds a lock', async (kind) => {
+      const move = await kind.start();
+      kind.answer();
+      const headOffice = await storedHeadOffice();
+      const held = holdFirstLock();
+
+      const finishing = inBackground(cashMoves.run(move));
+      await Promise.race([held.locked, finishing]);
+      const deleting = inBackground(inRequest(() => deleteHeadOffice(headOffice)));
+      await waitUntilBlocked(deleting);
+      held.release();
+
+      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([kind.result, finished]);
+      await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it.each(kinds)('should finish both when $name waits for the delete', async (kind) => {
+      const move = await kind.start();
+      kind.answer();
+      const headOffice = await storedHeadOffice();
+      const deleted = deferred();
+      const released = deferred();
+      releases.push(released.resolve);
+
+      const deleting = inBackground(
+        inRequest(() =>
+          orm.em.transactional(async () => {
+            await deleteHeadOffice(headOffice);
+            deleted.resolve();
+            await released.promise;
+          }),
+        ),
+      );
+      await Promise.race([deleted.promise, deleting]);
+      const finishing = inBackground(cashMoves.run(move));
+      await waitUntilBlocked(finishing);
+      released.resolve();
+
+      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([kind.result, finished]);
       await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
       await expect(storedMoves()).resolves.toStrictEqual([]);
     });
