@@ -4,6 +4,8 @@
   import Header from '../components/header.svelte';
   import { title } from '../lib/title';
 
+  let { children } = $props();
+
   const options = { pausable: true, reversed: true, intro: { y: 192 } };
 </script>
 
@@ -13,7 +15,7 @@
 
 <div class="dark min-h-screen bg-black text-gray-200 p-10">
   <Header />
-  <slot />
+  {@render children()}
 </div>
 <SvelteToast {options} />
 

@@ -115,6 +115,7 @@
         "no-this-before-super": "off",
         "no-unreachable": "off",
         "no-unsafe-negation": "off",
+        "no-unused-private-class-members": "off",
         "no-unused-vars": "warn",
         "no-var": "error",
         "no-with": "off",

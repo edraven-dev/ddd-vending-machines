@@ -1,7 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { loadSession, saveSession } from '../lib/session';
+import type { PageLoadEvent } from './$types';
 
-export const load = async ({ fetch }) => {
+export const load = async ({ fetch }: PageLoadEvent) => {
   localStorage.removeItem('id');
 
   const session = loadSession();

@@ -1,8 +1,7 @@
 <script lang="ts">
   import Atm from '../../components/atm.svelte';
 
-  export let data;
-  const { atm } = data;
+  let { data } = $props();
 </script>
 
-<Atm {atm} />
+<Atm atm={data.atm} />

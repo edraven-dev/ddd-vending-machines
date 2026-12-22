@@ -2,8 +2,8 @@
 version: 2.1
 
 orbs:
-  node: circleci/node@7.2.1<% if ((branch === 'master' || branch === 'develop') && buildable_projects.some((p) => p.id === 'frontend')) { %>
-  aws-cli: circleci/aws-cli@5.4.3<% } %>
+  node: circleci/node@7.3.0<% if ((branch === 'master' || branch === 'develop') && buildable_projects.some((p) => p.id === 'frontend')) { %>
+  aws-cli: circleci/aws-cli@5.5.0<% } %>
 
 defaults: &defaults
   resource_class: small
@@ -93,7 +93,7 @@ jobs:
     resource_class: medium
     docker:
       - image: cimg/node:<%= node_version %>
-      - image: rabbitmq:4.4.0-management
+      - image: rabbitmq:4.4.2-management
         environment:
           RABBITMQ_DEFAULT_USER: rabbitmq
           RABBITMQ_DEFAULT_PASS: rabbitmq

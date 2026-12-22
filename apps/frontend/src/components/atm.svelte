@@ -3,15 +3,16 @@
   import currency from 'currency.js';
   import { failureFrom, success } from '../utils/actions';
 
-  export let atm: any; // oxlint-disable-line typescript/no-explicit-any
+  // oxlint-disable-next-line typescript/no-explicit-any
+  let { atm }: { atm: any } = $props();
 
   axios.defaults.headers.common['Content-Type'] = 'application/json';
-  axios.defaults.baseURL = `/api/atm/${atm.id}`;
-  let amount: number;
+  let amount = $state<number>();
 
   const callApi = async (method: Method, url: string, data?: Record<string, unknown>): Promise<void> => {
     const response = await axios.request({
       method,
+      baseURL: `/api/atm/${atm.id}`,
       url,
       data,
     });
@@ -57,7 +58,7 @@
       </div>
       <button
         class="primary-btn w-full"
-        on:click={async () => await takeMoney(new currency(amount).format({ symbol: '' }))}
+        onclick={async () => await takeMoney(new currency(amount ?? 0).format({ symbol: '' }))}
       >
         Take Money
       </button>

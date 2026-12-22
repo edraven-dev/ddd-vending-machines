@@ -10,14 +10,14 @@
     slots: { id: string; position: number; snackPile: { snack: { name: string }; price: string; quantity: number } }[];
   };
 
-  export let snackMachine: SnackMachine;
+  let { snackMachine }: { snackMachine: SnackMachine } = $props();
 
   axios.defaults.headers.common['Content-Type'] = 'application/json';
-  axios.defaults.baseURL = `/api/snack-machine/${snackMachine.id}`;
 
   const callApi = async (method: Method, url: string, data?: Record<string, unknown>): Promise<void> => {
     const response = await axios.request({
       method,
+      baseURL: `/api/snack-machine/${snackMachine.id}`,
       url,
       data,
     });
@@ -54,7 +54,7 @@
 
 <main>
   <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-10">
-    {#each snackMachine.slots.sort((a, b) => a.position - b.position) as slot, i (slot.id)}
+    {#each snackMachine.slots.toSorted((a, b) => a.position - b.position) as slot, i (slot.id)}
       <div class="card bg-gray-800 p-4 rounded-lg">
         <div class="flex flex-col items-center">
           {#if slot.snackPile.snack.name === 'Chocolate'}
@@ -67,7 +67,7 @@
           <p class="mb-2 text-white">{slot.snackPile.snack.name}</p>
           <p class="mb-2 text-white">{slot.snackPile.price}</p>
           <p class="mb-4 text-slate-300">Left: {slot.snackPile.quantity}</p>
-          <button class="primary-btn mb-4" on:click={() => buySnack(i + 1)}>Buy</button>
+          <button class="primary-btn mb-4" onclick={() => buySnack(i + 1)}>Buy</button>
         </div>
       </div>
     {/each}
@@ -86,15 +86,15 @@
       </div>
     </div>
     <div class="grid grid-cols-3 gap-2 mb-2">
-      <button class="secondary-btn" on:click={() => insertMoney([1, 0, 0, 0, 0, 0])}> Insert ¢1 </button>
-      <button class="secondary-btn" on:click={() => insertMoney([0, 1, 0, 0, 0, 0])}> Insert ¢10 </button>
-      <button class="secondary-btn" on:click={() => insertMoney([0, 0, 1, 0, 0, 0])}> Insert ¢25 </button>
+      <button class="secondary-btn" onclick={() => insertMoney([1, 0, 0, 0, 0, 0])}>Insert ¢1</button>
+      <button class="secondary-btn" onclick={() => insertMoney([0, 1, 0, 0, 0, 0])}>Insert ¢10</button>
+      <button class="secondary-btn" onclick={() => insertMoney([0, 0, 1, 0, 0, 0])}>Insert ¢25</button>
     </div>
     <div class="grid grid-cols-3 gap-2 mb-4">
-      <button class="secondary-btn" on:click={() => insertMoney([0, 0, 0, 1, 0, 0])}> Insert $1 </button>
-      <button class="secondary-btn" on:click={() => insertMoney([0, 0, 0, 0, 1, 0])}> Insert $5 </button>
-      <button class="secondary-btn" on:click={() => insertMoney([0, 0, 0, 0, 0, 1])}> Insert $20 </button>
+      <button class="secondary-btn" onclick={() => insertMoney([0, 0, 0, 1, 0, 0])}>Insert $1</button>
+      <button class="secondary-btn" onclick={() => insertMoney([0, 0, 0, 0, 1, 0])}>Insert $5</button>
+      <button class="secondary-btn" onclick={() => insertMoney([0, 0, 0, 0, 0, 1])}>Insert $20</button>
     </div>
-    <button class="secondary-btn w-full" on:click={async () => await returnMoney()}> Return Money </button>
+    <button class="secondary-btn w-full" onclick={async () => await returnMoney()}>Return Money</button>
   </div>
 </main>

@@ -1,4 +1,4 @@
-import { MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
+import { isRaw, MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { EventType } from '@vending-machines/events';
@@ -386,7 +386,7 @@ describe('Snack machine commands against PostgreSQL', () => {
 
       expect(soldWhileHeld).toBe(true);
       expect(waitersWhileHeld).toBe(0);
-      const queries = execute.mock.calls.map(([query]) => query);
+      const queries = execute.mock.calls.map(([query]) => (isRaw(query) ? query.sql : query));
       const snackMachineRead = expect.stringMatching(
         / from "snack_machine" as "s0" where "s0"\."id" = \? limit \? for update$/,
       );

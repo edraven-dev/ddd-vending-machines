@@ -139,6 +139,12 @@ describe('EventSubscriber', () => {
     expect(subscriptions()).toStrictEqual([]);
   });
 
+  it('should subscribe a handler that a factory creates', async () => {
+    await bootstrapWith({ providers: [{ provide: 'projection', useFactory: () => new ProjectionHandler() }] });
+
+    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+  });
+
   it('should subscribe a handler that is also provided under another token only once', async () => {
     await bootstrapWith({ providers: [ProjectionHandler, { provide: 'projection', useExisting: ProjectionHandler }] });
 
