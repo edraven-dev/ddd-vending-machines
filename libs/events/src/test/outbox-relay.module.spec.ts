@@ -36,14 +36,25 @@ describe('OutboxRelayModule', () => {
       pollIntervalMs: 1_000,
       batchSize: 100,
       maxRetryDelayMs: 30_000,
+      shutdownTimeoutMs: 10_000,
     });
     expect(compiled.get(OutboxRelay)).toBeInstanceOf(OutboxRelay);
   });
 
   it.each([
-    [{ pollIntervalMs: 250 }, { pollIntervalMs: 250, batchSize: 100, maxRetryDelayMs: 30_000 }],
-    [{ batchSize: 10 }, { pollIntervalMs: 1_000, batchSize: 10, maxRetryDelayMs: 30_000 }],
-    [{ maxRetryDelayMs: 5_000 }, { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 5_000 }],
+    [
+      { pollIntervalMs: 250 },
+      { pollIntervalMs: 250, batchSize: 100, maxRetryDelayMs: 30_000, shutdownTimeoutMs: 10_000 },
+    ],
+    [{ batchSize: 10 }, { pollIntervalMs: 1_000, batchSize: 10, maxRetryDelayMs: 30_000, shutdownTimeoutMs: 10_000 }],
+    [
+      { maxRetryDelayMs: 5_000 },
+      { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 5_000, shutdownTimeoutMs: 10_000 },
+    ],
+    [
+      { shutdownTimeoutMs: 500 },
+      { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 30_000, shutdownTimeoutMs: 500 },
+    ],
   ])('should let an app override %j and keep the other defaults', async (overrides, expected) => {
     const compiled = await compile(OutboxRelayModule.forRoot(overrides));
 

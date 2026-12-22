@@ -2,6 +2,7 @@ export interface OutboxRelayOptions {
   pollIntervalMs: number;
   batchSize: number;
   maxRetryDelayMs: number;
+  shutdownTimeoutMs: number;
 }
 
 export type OutboxRelayModuleOptions = Partial<OutboxRelayOptions>;
@@ -12,6 +13,7 @@ const defaults: OutboxRelayOptions = {
   pollIntervalMs: 1_000,
   batchSize: 100,
   maxRetryDelayMs: 30_000,
+  shutdownTimeoutMs: 10_000,
 };
 
 export const resolveOutboxRelayOptions = (options: OutboxRelayModuleOptions = {}): OutboxRelayOptions => ({

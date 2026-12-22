@@ -9,10 +9,8 @@ import { AppModule } from './app/app.module';
 import { createSwaggerConfig } from './config/swagger.config';
 
 async function bootstrap() {
-  const app = await NestFactory.create(
-    AppModule,
-    new GracefulExpressAdapter(positiveIntegerFromEnv('HTTP_DRAIN_TIMEOUT_MS', 10_000)),
-  );
+  const drainTimeoutMs = positiveIntegerFromEnv('HTTP_DRAIN_TIMEOUT_MS', 10_000);
+  const app = await NestFactory.create(AppModule, new GracefulExpressAdapter(drainTimeoutMs));
   const globalPrefix = 'api';
   app.setGlobalPrefix(globalPrefix);
   app.enableShutdownHooks([], { useProcessExit: true });
@@ -25,6 +23,7 @@ async function bootstrap() {
     package: 'atm',
     protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
     url: process.env.GRPC_URL || 'localhost:40051',
+    gracePeriod: drainTimeoutMs,
   });
   const port = process.env.PORT || 3000;
   await startHybridApp(app, port);

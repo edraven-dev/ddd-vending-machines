@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
+import { closeWithin } from '@vending-machines/shared/shutdown';
 import { type AmqpConnectionManager, connect } from 'amqp-connection-manager';
 import type { AmqpOptions } from './amqp.options';
 import { messageOf } from './amqp.util';
+
+const CLOSE_TIMEOUT_MS = 1_000;
 
 export type ConnectionRole = 'publisher' | 'consumer';
 
@@ -39,3 +42,7 @@ export const openConnection = (options: AmqpOptions, role: ConnectionRole): Amqp
   connection.on('unblocked', () => Logger.log('The broker unblocked the connection', context));
   return connection;
 };
+
+// Closing waits for a running attempt to reconnect, and then for the pause before the next one
+export const closeConnection = (connection: AmqpConnectionManager | undefined, context: string): Promise<void> =>
+  closeWithin(CLOSE_TIMEOUT_MS, connection?.close(), 'connection to RabbitMQ', context);

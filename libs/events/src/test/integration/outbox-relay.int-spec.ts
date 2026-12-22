@@ -1,5 +1,6 @@
 import { EntityManager } from '@mikro-orm/core';
 import { Id } from '@vending-machines/shared';
+import { databaseLimitsFromEnv } from '@vending-machines/shared/database';
 import type { GetMessage } from 'amqplib';
 import { EJSON } from 'bson';
 import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
@@ -627,6 +628,25 @@ describe('Relaying the outbox to RabbitMQ', () => {
       await messagesIn('q.relay.next-start', 1);
       await outboxEmptied(next);
       expect((await takeAll('q.relay.next-start')).map(messageIdOf)).toStrictEqual([event.eventId]);
+    });
+
+    it('should not wait for a Postgres that has stopped answering', async () => {
+      const proxy = await startProxy(database.host, database.port);
+      const app = await start({
+        database: { host: '127.0.0.1', port: proxy.port, driverOptions: databaseLimitsFromEnv() },
+        relay: { shutdownTimeoutMs: 500 },
+      });
+      proxy.freeze();
+      await sleep(300);
+
+      const closingAt = Date.now();
+      await app.close();
+
+      expect(Date.now() - closingAt).toBeLessThan(2_500);
+      expect(logs.warn.mock.calls).toStrictEqual([
+        ['The outbox relay did not close within 500 ms; shutting down without it', OutboxRelay.name],
+        ['The connection to Postgres did not close within 1000 ms; shutting down without it', 'Database'],
+      ]);
     });
   });
 
