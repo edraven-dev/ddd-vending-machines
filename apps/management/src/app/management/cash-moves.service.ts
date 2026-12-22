@@ -8,9 +8,6 @@ import { HeadOfficeRepository } from './head-office.repository.interface';
 import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
 import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
 
-const isDefiniteFailure = (error: unknown): boolean =>
-  error instanceof NotFoundException || error instanceof InvalidOperationException;
-
 @Injectable()
 export class CashMovesService {
   constructor(
@@ -76,8 +73,8 @@ export class CashMovesService {
 
   async run(move: CashMove): Promise<void> {
     const unloaded = await this.call(move).catch(async (error: unknown) => {
-      if (isDefiniteFailure(error)) {
-        await this.abandon(move.id);
+      if (error instanceof NotFoundException || error instanceof InvalidOperationException) {
+        await this.abandon(move.id, error);
       }
       throw error;
     });
@@ -132,9 +129,14 @@ export class CashMovesService {
 
   @CreateRequestContext()
   @Transactional()
-  private async abandon(id: Id): Promise<void> {
+  private async abandon(id: Id, refusal: NotFoundException | InvalidOperationException): Promise<void> {
     const move = await this.cashMoveRepository.findOne(id, { lock: true });
     if (!move) {
+      return;
+    }
+
+    const earlierCallMayStillRun = move.attempts > 1;
+    if (earlierCallMayStillRun && refusal instanceof InvalidOperationException) {
       return;
     }
 

@@ -450,6 +450,38 @@ describe('Head-office cash moves against PostgreSQL', () => {
       expect(cash).toStrictEqual(initialCash);
       await expect(storedMoves()).resolves.toStrictEqual([]);
     });
+
+    it('should keep an unload that is refused on a retry, and credit once the money the snack machine returns later', async () => {
+      snackMachineClient.unloadMoney
+        .mockRejectedValueOnce(new GatewayTimeoutException())
+        .mockRejectedValueOnce(new InvalidOperationException('Cannot unload money during transaction'))
+        .mockImplementationOnce(async () => ({ money: [0, 0, 0, 0, 0, 1] }));
+      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      const pending = await theOnlyStoredMove();
+      const firstRetryAt = secondsAfter(pending.lastAttemptAt, 31);
+
+      await retryStaleMovesAt(firstRetryAt);
+
+      await expect(theOnlyStoredMove()).resolves.toStrictEqual({
+        ...pending,
+        attempts: 2,
+        lastAttemptAt: firstRetryAt,
+      });
+      const { cash: cashWhilePending } = await storedHeadOffice();
+      expect(cashWhilePending).toStrictEqual(initialCash);
+
+      await retryStaleMovesAt(secondsAfter(firstRetryAt, 31));
+      await retryStaleMovesAt(secondsAfter(firstRetryAt, 120));
+
+      expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
+        [snackMachineId.value, pending.id],
+        [snackMachineId.value, pending.id],
+        [snackMachineId.value, pending.id],
+      ]);
+      await expect(storedMoves()).resolves.toStrictEqual([]);
+      const { cash } = await storedHeadOffice();
+      expect(cash).toStrictEqual(Money.add(initialCash, Money.TwentyDollar));
+    });
   });
 
   describe('when moves meet', () => {

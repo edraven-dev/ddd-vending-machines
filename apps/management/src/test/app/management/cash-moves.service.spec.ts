@@ -473,6 +473,53 @@ describe('CashMovesService', () => {
       });
     });
 
+    describe.each([
+      { kind: 'a load to an atm', aMove: aLoadMove, theMachineFails: theAtmFails },
+      { kind: 'an unload from a snack machine', aMove: anUnloadMove, theMachineFails: theSnackMachineFails },
+    ])('$kind that was called before', ({ aMove, theMachineFails }) => {
+      it.each([
+        { name: 'a retry', attempts: 2 },
+        { name: 'its first call, but a retry has started since', attempts: 1 },
+      ])(
+        'should keep the move when the machine refuses $name with InvalidOperationException, then rethrow it',
+        async ({ attempts }) => {
+          const started = aMove();
+          const move = storedCopyOf(started, attempts);
+          storedMove = storedCopyOf(started, 2);
+          const error = new InvalidOperationException('Cannot unload money during transaction');
+          theMachineFails(error);
+
+          await expect(service.run(move)).rejects.toBe(error);
+
+          expect(calls.slice(1)).toStrictEqual(['find the move with a lock in transaction 1']);
+        },
+      );
+    });
+
+    it('should refund a load and delete its move when a retry finds the atm gone, then rethrow it', async () => {
+      const move = storedCopyOf(aLoadMove(), 2);
+      storedMove = storedCopyOf(move);
+      const error = new NotFoundException('Atm with id 1 not found');
+      theAtmFails(error);
+
+      await expect(service.run(move)).rejects.toBe(error);
+
+      expect(savedHeadOfficeCash).toStrictEqual([Money.add(headOfficeCash, move.money)]);
+      expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+    });
+
+    it('should delete the move of an unload when a retry finds the snack machine gone, then rethrow it', async () => {
+      const move = storedCopyOf(anUnloadMove(), 2);
+      storedMove = storedCopyOf(move);
+      const error = new NotFoundException('Snack machine with id 1 not found');
+      theSnackMachineFails(error);
+
+      await expect(service.run(move)).rejects.toBe(error);
+
+      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
+    });
+
     it('should reject with the error of the last step, without a refund, when deleting the move fails', async () => {
       const move = aLoadMove();
       storedMove = storedCopyOf(move);
