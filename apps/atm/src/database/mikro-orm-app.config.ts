@@ -1,6 +1,7 @@
 import { LoadStrategy, type MigrationObject } from '@mikro-orm/core';
 import { defineConfig } from '@mikro-orm/postgresql';
 import { SqlHighlighter } from '@mikro-orm/sql-highlighter';
+import { databaseLimitsFromEnv } from '@vending-machines/shared/database';
 import { basename } from 'node:path';
 import defaultConfig from './mikro-orm-default.config';
 
@@ -15,6 +16,7 @@ export default defineConfig({
   ...defaultConfig,
   debug: process.env.NODE_ENV === 'development',
   discovery: { warnWhenNoEntities: false },
+  driverOptions: databaseLimitsFromEnv(),
   loadStrategy: LoadStrategy.JOINED,
   highlighter: new SqlHighlighter(),
   migrations: { migrationsList, snapshot: false },

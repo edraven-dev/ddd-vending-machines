@@ -3,6 +3,7 @@
 ## Entry points
 
 - `@vending-machines/shared`: the domain building blocks (`Entity`, `AggregateRoot`, `Id`, `Money`) and the Nest helpers (`connectGrpcMicroservice`, `startHybridApp`, the exception filters, `LoggerMiddleware`).
+- `@vending-machines/shared/database`: `databaseLimitsFromEnv()`, the Postgres time limits for `driverOptions`, and `runMigrations(orm)`, which applies the pending migrations without the statement and transaction limits.
 - `@vending-machines/shared/env`: `positiveIntegerFromEnv(name, fallback)`. An unset or empty variable gives the fallback; anything but a positive integer stops the app from starting.
 - `@vending-machines/shared/health`: `HealthModule.forRoot(indicators)`, which serves `/api/health/live` and `/api/health/ready`.
 - `@vending-machines/shared/http`: `GracefulExpressAdapter`, which lets the requests in flight finish when the app closes.

@@ -77,9 +77,9 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
   private async relayBatch(): Promise<BatchResult> {
     let result: BatchResult;
     try {
-      result = await this.orm.em
-        .fork({ freshEventManager: true })
-        .transactional((em) => this.publishBatch(em), { loggerContext: SILENT });
+      const fork = this.orm.em.fork({ freshEventManager: true });
+      fork.setSessionContext({ variables: { transaction_timeout: 0 } });
+      result = await fork.transactional((em) => this.publishBatch(em), { loggerContext: SILENT });
     } catch (error) {
       result = { size: 0, failure: messageOf(error) };
     }

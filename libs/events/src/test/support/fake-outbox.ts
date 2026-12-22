@@ -1,4 +1,11 @@
-import type { EventSubscriber, FilterQuery, FindOptions, ForkOptions, TransactionOptions } from '@mikro-orm/core';
+import type {
+  EventSubscriber,
+  FilterQuery,
+  FindOptions,
+  ForkOptions,
+  SessionContext,
+  TransactionOptions,
+} from '@mikro-orm/core';
 import type { OutboxRecord } from '../../lib/outbox/outbox-message';
 import { OutboxEntity } from '../../lib/outbox/outbox.entity';
 
@@ -68,6 +75,8 @@ export class FakeOutboxTable {
     },
   );
 
+  readonly setSessionContext = vi.fn<(context: SessionContext) => void>();
+
   readonly transactional = vi.fn<(work: BatchWork, options: TransactionOptions) => Promise<unknown>>(async (work) => {
     this.statements.push('begin');
     try {
@@ -80,9 +89,9 @@ export class FakeOutboxTable {
     }
   });
 
-  readonly fork = vi.fn<(options: ForkOptions) => Pick<FakeOutboxTable, 'transactional'>>(() => {
+  readonly fork = vi.fn<(options: ForkOptions) => Pick<FakeOutboxTable, 'setSessionContext' | 'transactional'>>(() => {
     this.batchStarts.push(Date.now());
-    return { transactional: this.transactional };
+    return { setSessionContext: this.setSessionContext, transactional: this.transactional };
   });
 
   readonly registerSubscriber = vi.fn<(subscriber: EventSubscriber) => void>((subscriber) => {

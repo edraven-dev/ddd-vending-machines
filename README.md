@@ -52,7 +52,24 @@ pnpm --filter atm migration:up
 
 `migration:generate` and `migration:check` compare the entities with the schema snapshot committed next to the migrations (`src/database/migrations/.snapshot-<db>.json`), not with your local database, so they need no database. Commit the snapshot together with each migration. If it conflicts during a rebase, take the target branch's snapshot, delete your migration and generate it again.
 
-The apps also apply pending migrations on startup.
+The apps also apply pending migrations on startup, in one transaction. Of the limits below only the lock limit applies to it, so a long migration can finish, but one that waits for a lock gives up instead of blocking the table. A migration that opts out of the transaction, e.g. for `create index concurrently`, keeps the statement limit, so apply a long one with the CLI before the deploy.
+
+## Database limits
+
+The apps limit how long they wait for Postgres, so a stuck query fails and rolls back instead of holding its request:
+
+| Variable                    | Default (ms) | Limits                                                     |
+| --------------------------- | ------------ | ---------------------------------------------------------- |
+| `DB_POOL_TIMEOUT_MS`        | 3000         | getting a connection: waiting for a free one or opening it |
+| `DB_LOCK_TIMEOUT_MS`        | 3000         | waiting for a lock                                         |
+| `DB_STATEMENT_TIMEOUT_MS`   | 5000         | one statement, including its lock wait                     |
+| `DB_TRANSACTION_TIMEOUT_MS` | 6000         | a whole transaction; Postgres closes the connection        |
+
+- A request that hits a limit gets a 500, or `UNKNOWN` over gRPC, like any other database error.
+- Keep lock < statement < transaction. Otherwise the shorter limit always comes first and the longer one never applies.
+- Keep pool + transaction below `HTTP_DRAIN_TIMEOUT_MS`, so a request in flight during a shutdown rolls back before its connection is cut.
+- The outbox relay has no transaction limit, because its transaction stays open while RabbitMQ confirms a batch. The MikroORM CLI has none of the limits.
+- The transaction limit needs Postgres 17 or newer. An older server refuses the connection.
 
 ## Health checks
 

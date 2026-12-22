@@ -160,6 +160,22 @@ describe('OutboxRelay', () => {
       ]);
     });
 
+    it('should turn the transaction limit off before the transaction of each batch starts', async () => {
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(table.setSessionContext.mock.calls).toStrictEqual([
+        [{ variables: { transaction_timeout: 0 } }],
+        [{ variables: { transaction_timeout: 0 } }],
+        [{ variables: { transaction_timeout: 0 } }],
+      ]);
+      const turnedOff = table.setSessionContext.mock.invocationCallOrder;
+      const started = table.transactional.mock.invocationCallOrder;
+      expect(started.map((order, batch) => turnedOff[batch] < order)).toStrictEqual([true, true, true]);
+    });
+
     it('should publish each row with the routing key, the content and the properties of its message', async () => {
       table.rows.push(
         anOutboxRow(1, {
@@ -533,6 +549,15 @@ describe('OutboxRelay', () => {
           });
         },
         reason: 'The ORM is not connected',
+      },
+      {
+        failure: 'turning the transaction limit off throws',
+        arrange: () => {
+          table.setSessionContext.mockImplementationOnce(() => {
+            throw new Error('Cannot set a database session context inside an active transaction');
+          });
+        },
+        reason: 'Cannot set a database session context inside an active transaction',
       },
       {
         failure: 'the transaction rejects',
