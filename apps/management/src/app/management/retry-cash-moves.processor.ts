@@ -10,6 +10,8 @@ const ATTEMPTS_PER_ERROR = 10;
 
 @Processor(RETRY_CASH_MOVES_QUEUE_NAME)
 export class RetryCashMovesProcessor extends WorkerHost {
+  private closing = false;
+
   constructor(private readonly cashMovesService: CashMovesService) {
     super();
   }
@@ -18,11 +20,19 @@ export class RetryCashMovesProcessor extends WorkerHost {
     const before = new Date(Date.now() - RETRY_AFTER_MS);
 
     for (const { id } of await this.cashMovesService.findStale(before)) {
+      if (this.closing) {
+        return;
+      }
       const move = await this.cashMovesService.claim(id, before);
       if (move) {
         await this.retry(move);
       }
     }
+  }
+
+  @OnWorkerEvent('closing')
+  onClosing(): void {
+    this.closing = true;
   }
 
   @OnWorkerEvent('failed')

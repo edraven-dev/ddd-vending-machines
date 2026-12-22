@@ -60,6 +60,7 @@ describe('PruneInboxProcessor against PostgreSQL', () => {
   });
 
   afterAll(async () => {
+    await orm.schema.clear();
     await module.close();
     vi.restoreAllMocks();
   });
@@ -88,6 +89,38 @@ describe('PruneInboxProcessor against PostgreSQL', () => {
       'Pruned 4 inbox records processed before 2026-11-10T03:00:00.000Z',
       'PruneInboxProcessor',
     );
+  });
+
+  it('should prune batch after batch when the expired records do not fit in one, and keep the newer ones', async () => {
+    await orm.em
+      .getConnection()
+      .execute(
+        `insert into "inbox" ("consumer", "event_id", "processed_at") select 'head-office-balance', gen_random_uuid(), ?::timestamptz - n * interval '1 ms' from generate_series(1, 20001) as n`,
+        [cutoff],
+      );
+    const kept = [aRecord('head-office-balance', cutoff), aRecord('head-office-balance', now)];
+    await store(kept);
+    const prune = vi.spyOn(inbox, 'prune');
+
+    await pruneAt(now);
+
+    expect(prune.mock.settledResults.map(({ value }) => value)).toStrictEqual([10_000, 10_000, 1]);
+    await expect(storedEventIds()).resolves.toStrictEqual(kept.map(({ eventId }) => eventId).sort());
+    expect(logInfo).toHaveBeenCalledWith(
+      'Pruned 20001 inbox records processed before 2026-11-10T03:00:00.000Z',
+      'PruneInboxProcessor',
+    );
+  });
+
+  it('should delete only the oldest records and return how many when more are expired than the limit allows', async () => {
+    const processedDaysAgo = (days: number) => aRecord('head-office-balance', new Date(now.getTime() - days * DAY_MS));
+    const kept = [31, 40, 1].map(processedDaysAgo);
+    const pruned = [60, 50].map(processedDaysAgo);
+    await store([...kept, ...pruned]);
+
+    await expect(inbox.prune(cutoff, 2)).resolves.toBe(2);
+
+    await expect(storedEventIds()).resolves.toStrictEqual(kept.map(({ eventId }) => eventId).sort());
   });
 
   it('should log that it pruned nothing when no record is older than the cutoff', async () => {

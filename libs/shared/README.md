@@ -6,7 +6,7 @@
 - `@vending-machines/shared/database`: `databaseLimitsFromEnv()`, the Postgres time limits for `driverOptions`, and `runMigrations(orm)`, which applies the pending migrations without the statement and transaction limits.
 - `@vending-machines/shared/env`: `positiveIntegerFromEnv(name, fallback)`. An unset or empty variable gives the fallback; anything but a positive integer stops the app from starting.
 - `@vending-machines/shared/health`: `HealthModule.forRoot(indicators)`, which serves `/api/health/live` and `/api/health/ready`.
-- `@vending-machines/shared/http`: `GracefulExpressAdapter`, which lets the requests in flight finish when the app closes.
+- `@vending-machines/shared/http`: `GracefulExpressAdapter`, which tells clients to leave their keep-alive connections when the app closes and lets the requests in flight finish.
 
 The subpaths keep event-store, which imports nothing else from this package, free of the root's dependencies (gRPC, Swagger, CQRS).
 

@@ -1,6 +1,8 @@
+import { BullModule } from '@nestjs/bullmq';
 import { GatewayTimeoutException, Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';
 import { CashMove, CashMoveKind } from '../../../app/management/cash-move';
 import { CashMovesService } from '../../../app/management/cash-moves.service';
@@ -37,15 +39,15 @@ describe('RetryCashMovesProcessor', () => {
   const nameOf = ({ id, kind, headOfficeId, machineId }: CashMove): string =>
     `Cash move ${id.value} (${kind}, head office ${headOfficeId.value}, machine ${machineId.value})`;
 
-  beforeAll(async () => {
+  beforeEach(async () => {
+    BullModule.workerClass = EventEmitter;
     const module: TestingModule = await Test.createTestingModule({
+      imports: [BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
       providers: [RetryCashMovesProcessor, { provide: CashMovesService, useValue: cashMovesService }],
     }).compile();
+    await module.init();
 
     processor = module.get(RetryCashMovesProcessor);
-  });
-
-  beforeEach(() => {
     log = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
   });
 
@@ -156,6 +158,33 @@ describe('RetryCashMovesProcessor', () => {
       expect(cashMovesService.claim).not.toHaveBeenCalled();
       expect(cashMovesService.run).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
+      expect(log).not.toHaveBeenCalled();
+    });
+
+    it('should finish the move in progress when the worker starts closing, and leave the others for the next run', async () => {
+      const [first] = claimed;
+      cashMovesService.run.mockImplementationOnce(async () => {
+        processor.worker.emit('closing', 'closing queue');
+        await Promise.resolve();
+      });
+
+      await processor.process();
+
+      expect(cashMovesService.claim.mock.calls.map(([id]) => id)).toStrictEqual([first.id]);
+      expect(cashMovesService.run.mock.calls).toStrictEqual([[first]]);
+      expect(log.mock.calls).toStrictEqual([[`${nameOf(first)} finished on attempt 2`, 'RetryCashMovesProcessor']]);
+    });
+
+    it('should claim no move when the worker starts closing while the stale moves are looked up', async () => {
+      cashMovesService.findStale.mockImplementationOnce(async () => {
+        processor.worker.emit('closing', 'closing queue');
+        return moves;
+      });
+
+      await processor.process();
+
+      expect(cashMovesService.claim).not.toHaveBeenCalled();
+      expect(cashMovesService.run).not.toHaveBeenCalled();
       expect(log).not.toHaveBeenCalled();
     });
 

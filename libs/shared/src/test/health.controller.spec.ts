@@ -1,10 +1,11 @@
 import { type Connection, MikroORM } from '@mikro-orm/core';
-import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { type INestApplication, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HealthController } from '../lib/health/health.controller';
 import { HealthModule } from '../lib/health/health.module';
 import type { ReadinessIndicator } from '../lib/health/readiness-indicator';
+import { GracefulExpressAdapter } from '../lib/http/graceful-express-adapter';
 
 const isFakeUp = vi.fn<() => boolean>(() => true);
 
@@ -113,5 +114,51 @@ describe('HealthController without readiness indicators', () => {
     const details = { database: { status: 'up', responseTime: expect.any(Number) } };
 
     await expect(controller.ready()).resolves.toEqual({ status: 'ok', info: details, error: {}, details });
+  });
+});
+
+describe('HealthController of an app that is closing', () => {
+  const isConnected = vi.fn<Connection['isConnected']>(async () => true);
+  let app: INestApplication;
+  let finishShutdownHook: () => void;
+
+  const check = async (route: string) => {
+    const response = await fetch(new URL(`health/${route}`, await app.getUrl()));
+    return { status: response.status, body: await response.json() };
+  };
+
+  beforeEach(async () => {
+    const shutdownHook = new Promise<void>((resolve) => {
+      finishShutdownHook = resolve;
+    });
+    const module = await Test.createTestingModule({
+      imports: [HealthModule.forRoot([FakeHealthIndicator])],
+      providers: [
+        { provide: MikroORM, useValue: { em: { getConnection: () => ({ isConnected }) } } },
+        { provide: 'SHUTDOWN_HOOK', useValue: { onModuleDestroy: () => shutdownHook } },
+      ],
+    }).compile();
+    app = module.createNestApplication(new GracefulExpressAdapter(undefined, 0));
+    await app.listen(0, '127.0.0.1');
+  });
+
+  afterEach(async () => {
+    finishShutdownHook();
+    await app.close();
+  });
+
+  it.each(['live', 'ready'])('should fail %s at once, without checking anything', async (route) => {
+    expect(await check(route)).toHaveProperty('status', 200);
+    isConnected.mockClear();
+    isFakeUp.mockClear();
+
+    const closing = app.close();
+    const answer = await check(route);
+    finishShutdownHook();
+    await closing;
+
+    expect(answer).toEqual({ status: 503, body: { status: 'shutting_down', info: {}, error: {}, details: {} } });
+    expect(isConnected).not.toHaveBeenCalled();
+    expect(isFakeUp).not.toHaveBeenCalled();
   });
 });
