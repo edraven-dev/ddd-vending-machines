@@ -11,6 +11,7 @@ import {
   PRUNE_INBOX_QUEUE_NAME,
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../config/bull.config';
+import { TimeLimitedQueue, TimeLimitedWorker } from '../config/time-limited-bull';
 import { BalanceChangedHandler } from './balance-changed.handler';
 import { CashMovesService } from './cash-moves.service';
 import { CommandHandlers } from './commands/handlers';
@@ -25,6 +26,9 @@ import { QueryHandlers } from './queries/handlers';
 import { RetryCashMovesProcessor } from './retry-cash-moves.processor';
 
 const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
+
+BullModule.workerClass = TimeLimitedWorker;
+BullModule.queueClass = TimeLimitedQueue;
 
 @Module({
   imports: [

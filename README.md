@@ -67,7 +67,7 @@ The apps limit how long they wait for Postgres, so a stuck query fails and rolls
 
 - A request that hits a limit gets a 500, or `UNKNOWN` over gRPC, like any other database error.
 - Keep lock < statement < transaction. Otherwise the shorter limit always comes first and the longer one never applies.
-- Keep pool + transaction below `HTTP_DRAIN_TIMEOUT_MS`, so a request in flight during a shutdown rolls back before its connection is cut.
+- Keep pool + transaction at least 1 s below `HTTP_DRAIN_TIMEOUT_MS`. A request can still arrive during the first second of that time, and it should roll back before its connection is cut.
 - The outbox relay has no transaction limit, because its transaction stays open while RabbitMQ confirms a batch. The MikroORM CLI has none of the limits.
 - The transaction limit needs Postgres 17 or newer. An older server refuses the connection.
 
@@ -75,7 +75,7 @@ The apps limit how long they wait for Postgres, so a stuck query fails and rolls
 
 Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) health checks for Kubernetes probes:
 
-- `GET /api/health/live` runs no checks, so it fails only when the process can't answer
+- `GET /api/health/live` runs no checks, so it fails only when the process can't answer or is shutting down
 - `GET /api/health/ready` pings Postgres (management also checks Redis; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
@@ -84,12 +84,13 @@ event-store listens on `PORT` for these routes only. The request logger skips bo
 
 On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
 
-- the health checks report 503 at once, while HTTP keeps serving until the RabbitMQ consumers have drained (up to 10 s) and the outbox relay has stopped
-- the HTTP server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
+- both health checks answer 503 at once, and every response says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
+- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Redis when that is down, and then exits without it. Keep this limit well above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
+- the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each)
+- HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
 - atm and snack-machine let the gRPC calls in flight finish; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
-- management lets a running scheduled job finish
 
-The delay before the signal and the time allowed before a kill are deployment settings.
+The delay before the signal and the time allowed before a kill are deployment settings. If everything hangs at once, the limits above add up to about 40 s for management, more than the 30 s that Kubernetes allows by default.
 
 ## Cash moves
 

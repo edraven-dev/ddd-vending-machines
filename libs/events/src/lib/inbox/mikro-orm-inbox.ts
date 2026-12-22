@@ -1,4 +1,4 @@
-import { EntityManager } from '@mikro-orm/postgresql';
+import { EntityManager, raw } from '@mikro-orm/postgresql';
 import { Injectable } from '@nestjs/common';
 import type { Inbox } from './inbox';
 import { InboxEntity } from './inbox.entity';
@@ -18,7 +18,18 @@ export class MikroOrmInbox implements Inbox {
     return affectedRows === 1;
   }
 
-  async prune(olderThan: Date): Promise<number> {
-    return this.em.nativeDelete(InboxEntity, { processedAt: { $lt: olderThan } });
+  async prune(olderThan: Date, limit: number): Promise<number> {
+    const oldest = this.em
+      .createQueryBuilder(InboxEntity)
+      .select(raw('ctid'))
+      .where({ processedAt: { $lt: olderThan } })
+      .orderBy({ processedAt: 'asc' })
+      .limit(limit);
+    const { affectedRows } = await this.em
+      .createQueryBuilder(InboxEntity)
+      .delete({ [raw('ctid')]: { $in: oldest } })
+      .execute('run');
+
+    return affectedRows;
   }
 }
