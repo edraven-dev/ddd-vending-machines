@@ -27,6 +27,8 @@ export default defineConfig({
     // and fallback rendering would load the wrong copy; bundling makes Vite resolve Kit's own cookie@2.
     noExternal: ['cookie'],
   },
+  // Without this, Vitest loads Svelte's server build, which can't mount components
+  resolve: process.env.VITEST ? { conditions: ['browser'] } : undefined,
   plugins: [
     // SvelteKit 3 no longer reads svelte.config.js: Kit options and vite-plugin-svelte options go here
     sveltekit({

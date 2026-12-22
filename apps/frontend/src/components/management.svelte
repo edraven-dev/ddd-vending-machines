@@ -34,13 +34,16 @@
     snackMachine = undefined;
   };
 
+  // A failed move may have taken the cash already, so both moves load the amounts again after an error too
   const loadCashToAtm = async (): Promise<void> => {
-    await axios.post(`management/${headOffice.id}/load-cash-to-atm/${headOffice.atmIds[0]}`);
+    await axios.post(`management/${headOffice.id}/load-cash-to-atm/${headOffice.atmIds[0]}`).catch(failureFrom);
     await Promise.all([getAtm(), getHeadOffice()]);
   };
 
   const unloadCashFromSnackMachine = async (): Promise<void> => {
-    await axios.post(`management/${headOffice.id}/unload-cash-from-snack-machine/${headOffice.snackMachineIds[0]}`);
+    await axios
+      .post(`management/${headOffice.id}/unload-cash-from-snack-machine/${headOffice.snackMachineIds[0]}`)
+      .catch(failureFrom);
     await Promise.all([getSnackMachine(), getHeadOffice()]);
   };
 
