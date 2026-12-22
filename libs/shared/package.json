@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./database": "./src/database.ts",
     "./env": "./src/env.ts",
     "./health": "./src/health.ts",
     "./http": "./src/http.ts",

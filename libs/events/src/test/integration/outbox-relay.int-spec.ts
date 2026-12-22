@@ -25,6 +25,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
   const services: AmqpService[] = [];
   const proxies: TcpProxy[] = [];
   const queues: string[] = [];
+  const limitedTransactions = { driverOptions: { options: '-c transaction_timeout=300' } };
   let inspector: Inspector;
   let logs: Logs;
 
@@ -354,6 +355,41 @@ describe('Relaying the outbox to RabbitMQ', () => {
       expect(
         lines.filter((line) => line.includes('skip locked') || line.includes('delete from "outbox"')),
       ).toStrictEqual([]);
+    });
+
+    it('should publish each event of a batch once when its confirms take longer than the transaction limit', async () => {
+      const confirmDelayMs = 1_000;
+      const app = await start({ database: limitedTransactions });
+      await bindQueue('q.relay.late-confirms');
+      const publish = app.amqpService.publish.bind(app.amqpService);
+      vi.spyOn(app.amqpService, 'publish').mockImplementation(async (...args) => {
+        await publish(...args);
+        await sleep(confirmDelayMs);
+      });
+      const events = [moneyLoaded(), moneyLoaded(), moneyLoaded()];
+      const recordedAt = Date.now();
+
+      await app.record(events);
+
+      await outboxEmptied(app);
+      expect(Date.now() - recordedAt).toBeGreaterThanOrEqual(confirmDelayMs);
+      expect((await takeAll('q.relay.late-confirms')).map(messageIdOf).toSorted()).toStrictEqual(
+        idsOf(events).toSorted(),
+      );
+      expect(logs.warn).not.toHaveBeenCalled();
+    });
+
+    it('should still limit the transaction of a command on a connection that a batch has used', async () => {
+      const app = await start({ database: { ...limitedTransactions, pool: { max: 1 } } });
+      await bindQueue('q.relay.slow-command');
+      await app.record([moneyLoaded()]);
+      await outboxEmptied(app);
+
+      const slowCommand = app.orm.em.transactional((em) =>
+        em.getConnection().execute('select pg_sleep(1)', [], 'all', em.getTransactionContext()),
+      );
+
+      await expect(slowCommand).rejects.toThrow('terminating connection due to transaction timeout');
     });
   });
 

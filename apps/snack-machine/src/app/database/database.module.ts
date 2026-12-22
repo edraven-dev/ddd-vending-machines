@@ -2,6 +2,7 @@ import { MikroORM } from '@mikro-orm/core';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { OutboxModule } from '@vending-machines/events/outbox';
+import { runMigrations } from '@vending-machines/shared/database';
 import ormConfig from '../../database/mikro-orm-app.config';
 import MoneyUnloadEntity from './snack-machine/money-unload.entity';
 import { MoneyUnloadsProvider } from './snack-machine/money-unloads';
@@ -24,7 +25,7 @@ export class DatabaseModule implements OnModuleInit {
 
   async onModuleInit(): Promise<void> {
     if (process.env.NODE_ENV !== 'test') {
-      await this.orm.migrator.up();
+      await runMigrations(this.orm);
     } else {
       await this.orm.schema.update();
     }
