@@ -443,24 +443,38 @@ describe('ATM commands against PostgreSQL', () => {
       await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
     });
 
-    it('should answer a repeat of an operation applied to an atm deleted since, without touching anything', async () => {
+    it('should delete the receipts of a deleted atm and keep those of another one', async () => {
+      const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const otherId = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
+      const otherOperationId = Id.generate();
+      await atmService.loadMoney(id, Money.FiveDollar, Id.generate());
+      await atmService.loadMoney(id, Money.FiveDollar, Id.generate());
+      await atmService.loadMoney(otherId, Money.FiveDollar, otherOperationId);
+
+      await deleteAtm.execute(new DeleteAtmCommand(id));
+
+      await expect(atmExists(id)).resolves.toBe(false);
+      await expect(receipts()).resolves.toEqual({ [otherOperationId.value]: otherId.value });
+    });
+
+    it('should refuse a repeat of an operation whose atm was deleted since, and record nothing', async () => {
       const id = await anAtmWith(new Money(0, 0, 0, 10, 0, 0));
       const operationId = Id.generate();
       await atmService.loadMoney(id, Money.FiveDollar, operationId);
       await deleteAtm.execute(new DeleteAtmCommand(id));
-      const findOne = vi.spyOn(repository, 'findOne');
 
-      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).resolves.toBeUndefined();
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(
+        new NotFoundException(`Atm with id ${id.value} not found`),
+      );
 
-      expect(findOne).not.toHaveBeenCalled();
       await expect(atmExists(id)).resolves.toBe(false);
+      await expect(receipts()).resolves.toEqual({});
       await expect(stagedEventTypes()).resolves.toEqual([
         EventType.AtmCreated,
         EventType.MoneyLoaded,
         EventType.MoneyLoaded,
         EventType.AtmDeleted,
       ]);
-      await expect(receipts()).resolves.toEqual({ [operationId.value]: id.value });
     });
 
     it('should refuse an unknown atm and record nothing, so that a repeat is refused too', async () => {

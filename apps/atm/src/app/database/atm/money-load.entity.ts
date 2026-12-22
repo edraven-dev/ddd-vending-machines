@@ -1,5 +1,6 @@
 import { BaseEntity, type Opt, PrimaryKeyProp } from '@mikro-orm/core';
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, Index, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import AtmEntity from './atm.entity';
 
 @Entity({ tableName: 'money_load' })
 export default class MoneyLoadEntity extends BaseEntity {
@@ -8,7 +9,8 @@ export default class MoneyLoadEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   operationId!: string;
 
-  @Property({ type: 'uuid' })
+  @Index()
+  @ManyToOne(() => AtmEntity, { mapToPk: true, fieldName: 'atm_id', deleteRule: 'cascade' })
   atmId!: string;
 
   @Property({ type: 'timestamptz', defaultRaw: 'current_timestamp' })

@@ -221,6 +221,16 @@
       "indexes": [
         {
           "columnNames": [
+            "atm_id"
+          ],
+          "composite": false,
+          "constraint": false,
+          "keyName": "money_load_atm_id_index",
+          "primary": false,
+          "unique": false
+        },
+        {
+          "columnNames": [
             "operation_id"
           ],
           "composite": false,
@@ -232,7 +242,20 @@
       ],
       "checks": [],
       "triggers": [],
-      "foreignKeys": {},
+      "foreignKeys": {
+        "money_load_atm_id_foreign": {
+          "columnNames": [
+            "atm_id"
+          ],
+          "constraintName": "money_load_atm_id_foreign",
+          "localTableName": "public.money_load",
+          "referencedColumnNames": [
+            "id"
+          ],
+          "referencedTableName": "public.atm",
+          "deleteRule": "cascade"
+        }
+      },
       "comment": null
     },
     {
