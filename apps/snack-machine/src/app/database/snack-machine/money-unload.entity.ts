@@ -1,6 +1,7 @@
 import { type Opt, PrimaryKeyProp } from '@mikro-orm/core';
-import { Embedded, Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Embedded, Entity, Index, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { MoneyEmbeddable } from '@vending-machines/shared';
+import SnackMachineEntity from './snack-machine.entity';
 
 @Entity({ tableName: 'money_unload' })
 export default class MoneyUnloadEntity {
@@ -9,7 +10,8 @@ export default class MoneyUnloadEntity {
   @PrimaryKey({ type: 'uuid' })
   operationId!: string;
 
-  @Property({ type: 'uuid' })
+  @Index()
+  @ManyToOne(() => SnackMachineEntity, { mapToPk: true, fieldName: 'snack_machine_id', deleteRule: 'cascade' })
   snackMachineId!: string;
 
   @Embedded(() => MoneyEmbeddable)
