@@ -6,6 +6,7 @@ import type { EventType } from './event-type';
 
 export type DomainEventClass = Type<DomainEvent<Record<string, unknown>>> & {
   readonly eventType: EventType;
+  readonly schemaVersion: number;
   readonly payloadSchema: z.ZodType<Record<string, unknown>>;
 };
 
@@ -40,9 +41,13 @@ const checkSubscription = (handlerName: string, events: readonly DomainEventClas
     if (!(eventClass.prototype instanceof DomainEvent)) {
       throw new Error(`${handlerName} handles ${eventClass.name}, which is not a domain event`);
     }
-    if (!Object.hasOwn(eventClass, 'eventType') || !Object.hasOwn(eventClass, 'payloadSchema')) {
+    if (
+      !Object.hasOwn(eventClass, 'eventType') ||
+      !Object.hasOwn(eventClass, 'schemaVersion') ||
+      !Object.hasOwn(eventClass, 'payloadSchema')
+    ) {
       throw new Error(
-        `${handlerName} handles ${eventClass.name}, which declares no eventType or payloadSchema of its own`,
+        `${handlerName} handles ${eventClass.name}, which declares no eventType, schemaVersion or payloadSchema of its own`,
       );
     }
   }

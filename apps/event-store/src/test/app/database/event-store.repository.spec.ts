@@ -22,6 +22,7 @@ describe('MikroOrmEventStoreRepository', () => {
   const anEvent = () => ({
     eventId: randomUUIDv7(),
     eventType: EventType.AtmCreated,
+    schemaVersion: 1,
     timestamp: new Date(),
     aggregateId: randomUUIDv7(),
     aggregateType: AggregateType.Atm,
@@ -47,17 +48,42 @@ describe('MikroOrmEventStoreRepository', () => {
       await repository.save(event);
 
       expect(entityManagerMock.createQueryBuilder).toHaveBeenCalledWith(EventStoreEntity);
-      expect(queryBuilder.insert).toHaveBeenCalledWith({
-        event_id: event.eventId,
-        event_type: event.eventType,
-        timestamp: event.timestamp,
-        aggregate_id: event.aggregateId,
-        aggregate_type: event.aggregateType,
-        payload: event.payload,
-      });
+      expect(queryBuilder.insert.mock.calls).toStrictEqual([
+        [
+          {
+            event_id: event.eventId,
+            event_type: event.eventType,
+            schema_version: 1,
+            timestamp: event.timestamp,
+            aggregate_id: event.aggregateId,
+            aggregate_type: event.aggregateType,
+            payload: event.payload,
+          },
+        ],
+      ]);
       expect(queryBuilder.onConflict).toHaveBeenCalledWith('event_id');
       expect(queryBuilder.ignore).toHaveBeenCalledOnce();
       expect(queryBuilder.execute).toHaveBeenCalledOnce();
+    });
+
+    it('should insert the schema version of the event', async () => {
+      const event = { ...anEvent(), schemaVersion: 2 };
+
+      await repository.save(event);
+
+      expect(queryBuilder.insert.mock.calls).toStrictEqual([
+        [
+          {
+            event_id: event.eventId,
+            event_type: event.eventType,
+            schema_version: 2,
+            timestamp: event.timestamp,
+            aggregate_id: event.aggregateId,
+            aggregate_type: event.aggregateType,
+            payload: event.payload,
+          },
+        ],
+      ]);
     });
 
     it('should build an insert that does nothing when the event id already exists', () => {
@@ -73,6 +99,7 @@ describe('MikroOrmEventStoreRepository', () => {
         .insert({
           event_id: event.eventId,
           event_type: event.eventType,
+          schema_version: event.schemaVersion,
           timestamp: event.timestamp,
           aggregate_id: event.aggregateId,
           aggregate_type: event.aggregateType,

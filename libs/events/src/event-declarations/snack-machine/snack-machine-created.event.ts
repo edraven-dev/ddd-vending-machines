@@ -8,5 +8,6 @@ type SnackMachineCreatedEventPayload = z.infer<typeof payloadSchema>;
 
 export class SnackMachineCreatedEvent extends DomainEvent<SnackMachineCreatedEventPayload> {
   static override readonly eventType = EventType.SnackMachineCreated;
+  static override readonly schemaVersion = 1;
   static override readonly payloadSchema = payloadSchema;
 }

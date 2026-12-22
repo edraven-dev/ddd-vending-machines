@@ -1,4 +1,5 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
+import { assertSubscription } from '../../lib/amqp/amqp.topology';
 import { EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../../lib/constants';
 import { Inspector, TestVhost } from './support/broker';
 import { loggedWith, type Logs, muteLogs, sleep, startService, stopService } from './support/service';
@@ -23,11 +24,20 @@ describe('Publishing events to RabbitMQ', () => {
     await (running && stopService(running));
   };
 
-  const bindQueue = (queue: string, routingKey: string, queueArguments: Record<string, unknown> = {}) =>
+  const bindQueue = (queue: string, routingKey: string) =>
     inspector.run(async (channel) => {
-      await channel.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum', ...queueArguments } });
+      await channel.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
       await channel.bindQueue(queue, EXCHANGE_NAME, routingKey);
     });
+
+  const declareSubscription = (queue: string, routingKey: string, maxQueueLength: number) =>
+    inspector.run((channel) =>
+      assertSubscription(
+        channel,
+        { queue, routingKey },
+        { retry: { deliveryLimit: 2, minDelayMs: 100, maxDelayMs: 300 }, maxQueueLength },
+      ),
+    );
 
   const messagesIn = (queue: string, count: number) =>
     vi.waitFor(async () => expect(await inspector.messageCount(queue)).toBe(count), { timeout: 5_000 });
@@ -135,23 +145,41 @@ describe('Publishing events to RabbitMQ', () => {
     await expect(publishing).rejects.toThrow(/^Publishing event\.unconfirmed failed: (channel closed|timeout)/);
   });
 
-  it('should fail a publish that the broker nacks', async () => {
+  it('should fail a publish that a full queue refuses, and keep the events the queue holds', async () => {
     const running = await startReady();
-    await bindQueue('q.full', 'event.full', { 'x-max-length': 1, 'x-overflow': 'reject-publish' });
+    await declareSubscription('q.full', 'event.full', 1);
 
-    const outcomes: string[] = [];
+    await expect(running.publish('event.full', Buffer.from('first'))).resolves.toBeUndefined();
+    await expect(running.publish('event.full', Buffer.from('second'))).resolves.toBeUndefined();
+    await expect(running.publish('event.full', Buffer.from('third'))).rejects.toThrow(
+      'Publishing event.full failed: message nacked',
+    );
 
-    for (let index = 0; index < 5; index++) {
-      outcomes.push(
-        await running.publish('event.full', Buffer.from(`message ${index}`)).then(
-          () => 'confirmed',
-          (error: unknown) => (error instanceof Error ? error.message : 'unknown'),
-        ),
-      );
-    }
+    await expect(inspector.messageCount('q.full')).resolves.toBe(2);
+    const head = await inspector.get('q.full');
+    expect(head && head.content.toString()).toBe('first');
+  });
 
-    expect(outcomes[0]).toBe('confirmed');
-    expect(outcomes).toContain('Publishing event.full failed: message nacked');
+  it('should fail a publish that no queue is bound for once the unrouted queue is full', async () => {
+    const running = await startReady();
+    await inspector.run((channel) => channel.purgeQueue(UNROUTED_QUEUE_NAME));
+    await vhost.setPolicy('unrouted-max-length', '^q\\.unrouted$', { 'max-length': 1 });
+    onTestFinished(async () => {
+      await vhost.deletePolicy('unrouted-max-length');
+      await inspector.run((channel) => channel.purgeQueue(UNROUTED_QUEUE_NAME));
+    });
+    await vi.waitFor(async () =>
+      expect(await vhost.effectivePolicy(UNROUTED_QUEUE_NAME)).toStrictEqual({ 'max-length': 1 }),
+    );
+    await expect(vhost.queueArguments(UNROUTED_QUEUE_NAME)).resolves.toMatchObject({ 'x-max-length': 100_000 });
+
+    await expect(running.publish('event.nobody.listens', Buffer.from('first'))).resolves.toBeUndefined();
+    await expect(running.publish('event.nobody.listens', Buffer.from('second'))).resolves.toBeUndefined();
+    await expect(running.publish('event.nobody.listens', Buffer.from('third'))).rejects.toThrow(
+      'Publishing event.nobody.listens failed: message nacked',
+    );
+
+    await expect(inspector.messageCount(UNROUTED_QUEUE_NAME)).resolves.toBe(2);
   });
 
   it('should name its connections after the app', async () => {

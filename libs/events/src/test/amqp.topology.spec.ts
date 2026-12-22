@@ -1,5 +1,6 @@
 import type { Channel } from 'amqplib';
-import { assertEventsExchange, assertSubscription } from '../lib/amqp/amqp.topology';
+import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
+import { assertEventsExchange, assertSubscription, type TopologyChannel } from '../lib/amqp/amqp.topology';
 
 describe('AMQP topology', () => {
   const calls: unknown[][] = [];
@@ -17,23 +18,50 @@ describe('AMQP topology', () => {
       return {};
     }),
   };
-  const retry = { deliveryLimit: 15, minDelayMs: 2_000, maxDelayMs: 60_000 };
+  const defaults = resolveAmqpOptions({ appName: 'test-app', url: 'amqp://localhost' });
   const subscription = {
     queue: 'q.management.atm.balance-changed.head-office-balance',
     routingKey: 'event.atm.balance-changed',
   };
+  const deadLetterQueueDeclarations = [
+    ['assertExchange', 'ex.vending-machines.events.dlx', 'direct', { durable: true }],
+    [
+      'assertQueue',
+      'q.management.atm.balance-changed.head-office-balance.dlx',
+      { durable: true, arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' } },
+    ],
+    [
+      'bindQueue',
+      'q.management.atm.balance-changed.head-office-balance.dlx',
+      'ex.vending-machines.events.dlx',
+      'management.atm.balance-changed.head-office-balance.dlx',
+    ],
+  ];
+  const binding = [
+    'bindQueue',
+    'q.management.atm.balance-changed.head-office-balance',
+    'ex.vending-machines.events',
+    'event.atm.balance-changed',
+  ];
 
   beforeEach(() => {
     calls.length = 0;
   });
 
   describe('assertEventsExchange', () => {
-    it('should declare the events exchange with an alternate exchange that keeps unrouted events', async () => {
+    it('should declare the events exchange with an alternate exchange that keeps unrouted events in a queue that refuses them when full', async () => {
       await assertEventsExchange(channel);
 
       expect(calls).toStrictEqual([
         ['assertExchange', 'ex.vending-machines.events.unrouted', 'fanout', { durable: true }],
-        ['assertQueue', 'q.unrouted', { durable: true, arguments: { 'x-queue-type': 'quorum' } }],
+        [
+          'assertQueue',
+          'q.unrouted',
+          {
+            durable: true,
+            arguments: { 'x-queue-type': 'quorum', 'x-max-length': 100_000, 'x-overflow': 'reject-publish' },
+          },
+        ],
         ['bindQueue', 'q.unrouted', 'ex.vending-machines.events.unrouted', ''],
         [
           'assertExchange',
@@ -43,25 +71,18 @@ describe('AMQP topology', () => {
         ],
       ]);
     });
+
+    it('should take no options, so that every app declares the unrouted queue with the same limit', () => {
+      expectTypeOf(assertEventsExchange).parameters.toEqualTypeOf<[TopologyChannel]>();
+    });
   });
 
   describe('assertSubscription', () => {
-    it('should declare the dead-letter queue as the previous version did, then the queue with broker-side retry', async () => {
-      await assertSubscription(channel, subscription, retry);
+    it('should declare the dead-letter queue as the previous version did, then the queue with broker-side retry and the default length limit', async () => {
+      await assertSubscription(channel, subscription, defaults);
 
       expect(calls).toStrictEqual([
-        ['assertExchange', 'ex.vending-machines.events.dlx', 'direct', { durable: true }],
-        [
-          'assertQueue',
-          'q.management.atm.balance-changed.head-office-balance.dlx',
-          { durable: true, arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' } },
-        ],
-        [
-          'bindQueue',
-          'q.management.atm.balance-changed.head-office-balance.dlx',
-          'ex.vending-machines.events.dlx',
-          'management.atm.balance-changed.head-office-balance.dlx',
-        ],
+        ...deadLetterQueueDeclarations,
         [
           'assertQueue',
           'q.management.atm.balance-changed.head-office-balance',
@@ -73,6 +94,7 @@ describe('AMQP topology', () => {
               'x-delivery-limit': 15,
               'x-dead-letter-routing-key': 'management.atm.balance-changed.head-office-balance.dlx',
               'x-dead-letter-strategy': 'at-least-once',
+              'x-max-length': 100_000,
               'x-overflow': 'reject-publish',
               'x-delayed-retry-type': 'failed',
               'x-delayed-retry-min': 2_000,
@@ -80,12 +102,38 @@ describe('AMQP topology', () => {
             },
           },
         ],
+        binding,
+      ]);
+    });
+
+    it('should give the queue the retry policy and the length limit it is configured with, and the dead-letter queue neither', async () => {
+      await assertSubscription(channel, subscription, {
+        retry: { deliveryLimit: 3, minDelayMs: 100, maxDelayMs: 500 },
+        maxQueueLength: 7,
+      });
+
+      expect(calls).toStrictEqual([
+        ...deadLetterQueueDeclarations,
         [
-          'bindQueue',
+          'assertQueue',
           'q.management.atm.balance-changed.head-office-balance',
-          'ex.vending-machines.events',
-          'event.atm.balance-changed',
+          {
+            durable: true,
+            deadLetterExchange: 'ex.vending-machines.events.dlx',
+            arguments: {
+              'x-queue-type': 'quorum',
+              'x-delivery-limit': 3,
+              'x-dead-letter-routing-key': 'management.atm.balance-changed.head-office-balance.dlx',
+              'x-dead-letter-strategy': 'at-least-once',
+              'x-max-length': 7,
+              'x-overflow': 'reject-publish',
+              'x-delayed-retry-type': 'failed',
+              'x-delayed-retry-min': 100,
+              'x-delayed-retry-max': 500,
+            },
+          },
         ],
+        binding,
       ]);
     });
 
@@ -98,7 +146,7 @@ describe('AMQP topology', () => {
           }),
       );
 
-      const declaring = assertSubscription(channel, subscription, retry);
+      const declaring = assertSubscription(channel, subscription, defaults);
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(channel.assertQueue).not.toHaveBeenCalled();
@@ -112,7 +160,7 @@ describe('AMQP topology', () => {
       channel.assertQueue.mockResolvedValueOnce({ queue: 'dlx', messageCount: 0, consumerCount: 0 });
       channel.assertQueue.mockRejectedValueOnce(refusal);
 
-      await expect(assertSubscription(channel, subscription, retry)).rejects.toBe(refusal);
+      await expect(assertSubscription(channel, subscription, defaults)).rejects.toBe(refusal);
       expect(channel.bindQueue).toHaveBeenCalledOnce();
     });
   });

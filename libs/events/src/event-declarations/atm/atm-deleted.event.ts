@@ -8,5 +8,6 @@ type AtmDeletedEventPayload = z.infer<typeof payloadSchema>;
 
 export class AtmDeletedEvent extends DomainEvent<AtmDeletedEventPayload> {
   static override readonly eventType = EventType.AtmDeleted;
+  static override readonly schemaVersion = 1;
   static override readonly payloadSchema = payloadSchema;
 }

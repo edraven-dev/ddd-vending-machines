@@ -1,9 +1,26 @@
-import { INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
+import {
+  ExceptionFilter,
+  NestHybridApplicationOptions,
+  PipeTransform,
+  StandardSchemaValidationPipe,
+} from '@nestjs/common';
 import { GrpcOptions, Transport } from '@nestjs/microservices';
 import { GrpcExceptionFilter } from './grpc-exception.filter';
 
-export const connectGrpcMicroservice = (app: INestApplication, options: GrpcOptions['options']) =>
+export interface GrpcMicroservice {
+  useGlobalPipes(...pipes: PipeTransform[]): GrpcMicroservice;
+  useGlobalFilters(...filters: ExceptionFilter[]): GrpcMicroservice;
+}
+
+export interface GrpcHybridApp {
+  connectMicroservice(options: GrpcOptions, hybridOptions: NestHybridApplicationOptions): GrpcMicroservice;
+}
+
+export const connectGrpcMicroservice = (app: GrpcHybridApp, options: GrpcOptions['options']) =>
   app
-    .connectMicroservice<GrpcOptions>({ transport: Transport.GRPC, options }, { deferInitialization: true })
+    .connectMicroservice(
+      { transport: Transport.GRPC, options: { ...options, gracefulShutdown: true } },
+      { deferInitialization: true },
+    )
     .useGlobalPipes(new StandardSchemaValidationPipe())
     .useGlobalFilters(new GrpcExceptionFilter());

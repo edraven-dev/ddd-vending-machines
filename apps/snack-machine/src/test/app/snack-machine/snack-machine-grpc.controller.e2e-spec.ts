@@ -52,20 +52,51 @@ describe('SnackMachineGrpcController - e2e', () => {
   });
 
   describe('gRPC UnloadMoney', () => {
-    it('should unload money', async () => {
+    it('should unload money under the operation id', async () => {
       const id = Id.generate();
+      const operationId = Id.generate();
       snackMachineServiceMock.unloadMoney.mockResolvedValueOnce({ money: [1, 1, 1, 1, 1, 1] });
 
-      const result = await lastValueFrom(snackMachineProtoService.unloadMoney({ id: id.value }));
+      const result = await lastValueFrom(
+        snackMachineProtoService.unloadMoney({ id: id.value, operationId: operationId.value }),
+      );
 
       expect(result).toEqual({ money: [1, 1, 1, 1, 1, 1] });
-      expect(snackMachineServiceMock.unloadMoney).toHaveBeenCalledWith(id);
+      expect(snackMachineServiceMock.unloadMoney.mock.calls).toStrictEqual([[id, operationId]]);
     });
 
     it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(lastValueFrom(snackMachineProtoService.unloadMoney({ id: 'not-valid-uuid' }))).rejects.toMatchObject(
-        { code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' },
-      );
+      await expect(
+        lastValueFrom(snackMachineProtoService.unloadMoney({ id: 'not-valid-uuid', operationId: Id.generate().value })),
+      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' });
+
+      expect(snackMachineServiceMock.unloadMoney).not.toHaveBeenCalled();
+    });
+
+    it('should fail with INVALID_ARGUMENT when the operation id is missing', async () => {
+      const request = { id: Id.generate().value, operationId: Id.generate().value };
+      Reflect.deleteProperty(request, 'operationId');
+
+      await expect(lastValueFrom(snackMachineProtoService.unloadMoney(request))).rejects.toMatchObject({
+        code: status.INVALID_ARGUMENT,
+        details: 'operationId: Invalid input: expected string, received undefined',
+      });
+
+      expect(snackMachineServiceMock.unloadMoney).not.toHaveBeenCalled();
+    });
+
+    it('should fail with INVALID_ARGUMENT when the operation id is empty', async () => {
+      await expect(
+        lastValueFrom(snackMachineProtoService.unloadMoney({ id: Id.generate().value, operationId: '' })),
+      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'operationId: Invalid UUID' });
+
+      expect(snackMachineServiceMock.unloadMoney).not.toHaveBeenCalled();
+    });
+
+    it('should fail with INVALID_ARGUMENT when the operation id is not a valid uuid', async () => {
+      await expect(
+        lastValueFrom(snackMachineProtoService.unloadMoney({ id: Id.generate().value, operationId: 'not-valid-uuid' })),
+      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'operationId: Invalid UUID' });
 
       expect(snackMachineServiceMock.unloadMoney).not.toHaveBeenCalled();
     });
@@ -76,7 +107,9 @@ describe('SnackMachineGrpcController - e2e', () => {
         new NotFoundException(`Snack machine with id ${id} not found`),
       );
 
-      await expect(lastValueFrom(snackMachineProtoService.unloadMoney({ id }))).rejects.toMatchObject({
+      await expect(
+        lastValueFrom(snackMachineProtoService.unloadMoney({ id, operationId: Id.generate().value })),
+      ).rejects.toMatchObject({
         code: status.NOT_FOUND,
         details: `Snack machine with id ${id} not found`,
       });
@@ -87,7 +120,9 @@ describe('SnackMachineGrpcController - e2e', () => {
       snackMachineServiceMock.unloadMoney.mockRejectedValueOnce(new InvalidOperationException(message));
 
       await expect(
-        lastValueFrom(snackMachineProtoService.unloadMoney({ id: Id.generate().value })),
+        lastValueFrom(
+          snackMachineProtoService.unloadMoney({ id: Id.generate().value, operationId: Id.generate().value }),
+        ),
       ).rejects.toMatchObject({
         code: status.FAILED_PRECONDITION,
         details: message,

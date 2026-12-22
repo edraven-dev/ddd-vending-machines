@@ -1,7 +1,7 @@
 # Exact version comes from .nvmrc (CI passes --build-arg NODE_VERSION); "lts" is only a local fallback
 ARG NODE_VERSION=lts
 
-FROM node:${NODE_VERSION}-alpine AS base
+FROM docker.io/library/node:${NODE_VERSION}-alpine AS base
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 COPY package.json /tmp/package.json
@@ -26,7 +26,7 @@ RUN pnpm turbo run build --filter="${APP}"
 RUN pnpm --filter="${APP}" --prod deploy /prod/app
 
 # 🚀 Production Server
-FROM node:${NODE_VERSION}-alpine AS prod
+FROM docker.io/library/node:${NODE_VERSION}-alpine AS prod
 ARG APP
 RUN apk add --no-cache libc6-compat
 WORKDIR /app

@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
@@ -21,10 +21,13 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
     return (await this.snackMachineRepository.count({ id: id.value })) > 0;
   }
 
-  async findOne(id: Id): Promise<SnackMachine | null> {
+  async findOne(id: Id, options?: { lock?: boolean }): Promise<SnackMachine | null> {
     const snackMachineEntity = await this.snackMachineRepository.findOne(
       { id: id.value },
-      { populate: ['slots', 'slots.snackPile', 'slots.snackPile.snack'] },
+      {
+        populate: ['slots', 'slots.snackPile', 'slots.snackPile.snack'],
+        ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE, strategy: LoadStrategy.SELECT_IN }),
+      },
     );
 
     if (!snackMachineEntity) {

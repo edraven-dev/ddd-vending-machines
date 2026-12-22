@@ -1,0 +1,157 @@
+import { MikroORM } from '@mikro-orm/core';
+import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { CashMove, CashMoveKind } from './cash-move';
+import { CashMoveRepository } from './cash-move.repository.interface';
+import { HeadOfficeRepository } from './head-office.repository.interface';
+import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
+import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
+
+const isDefiniteFailure = (error: unknown): boolean =>
+  error instanceof NotFoundException || error instanceof InvalidOperationException;
+
+@Injectable()
+export class CashMovesService {
+  constructor(
+    private readonly orm: MikroORM,
+    private readonly headOfficeRepository: HeadOfficeRepository,
+    private readonly cashMoveRepository: CashMoveRepository,
+    private readonly atmProtoServiceClient: AtmProtoServiceClient,
+    private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
+  ) {}
+
+  @CreateRequestContext()
+  @Transactional()
+  async startLoadToAtm(headOfficeId: Id, atmId: Id): Promise<CashMove> {
+    const headOffice = await this.headOfficeRepository.findOne(headOfficeId, { lock: true });
+
+    if (!headOffice) {
+      throw new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+    }
+    if (!headOffice.hasAtm(atmId)) {
+      throw new NotFoundException(`Atm with id ${atmId.value} not found in head office ${headOfficeId.value}`);
+    }
+
+    const move = new CashMove(
+      Id.generate(),
+      CashMoveKind.LoadToAtm,
+      headOffice.id,
+      atmId,
+      headOffice.unloadCash(),
+      0,
+      new Date(),
+    );
+    await this.headOfficeRepository.save(headOffice);
+    await this.cashMoveRepository.save(move);
+    return move;
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  async startUnloadFromSnackMachine(headOfficeId: Id, snackMachineId: Id): Promise<CashMove> {
+    const headOffice = await this.headOfficeRepository.findOne(headOfficeId);
+
+    if (!headOffice) {
+      throw new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+    }
+    if (!headOffice.hasSnackMachine(snackMachineId)) {
+      throw new NotFoundException(
+        `Snack machine with id ${snackMachineId.value} not found in head office ${headOfficeId.value}`,
+      );
+    }
+
+    const move = new CashMove(
+      Id.generate(),
+      CashMoveKind.UnloadFromSnackMachine,
+      headOffice.id,
+      snackMachineId,
+      Money.None,
+      0,
+      new Date(),
+    );
+    await this.cashMoveRepository.save(move);
+    return move;
+  }
+
+  async run(move: CashMove): Promise<void> {
+    const unloaded = await this.call(move).catch(async (error: unknown) => {
+      if (isDefiniteFailure(error)) {
+        await this.abandon(move.id);
+      } else {
+        await this.markAttempted(move.id);
+      }
+      throw error;
+    });
+    await this.complete(move.id, new Money(...unloaded));
+  }
+
+  @CreateRequestContext()
+  async findStale(before: Date): Promise<CashMove[]> {
+    return this.cashMoveRepository.findStale(before);
+  }
+
+  private async call(move: CashMove): Promise<CoinsAndNotes> {
+    if (move.kind === CashMoveKind.UnloadFromSnackMachine) {
+      const { money } = await this.snackMachineProtoServiceClient.unloadMoney(move.machineId.value, move.id.value);
+      return money;
+    }
+
+    await this.atmProtoServiceClient.loadMoney({
+      id: move.machineId.value,
+      money: move.money.toCoinsAndNotes(),
+      operationId: move.id.value,
+    });
+    return Money.None.toCoinsAndNotes();
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  private async complete(id: Id, unloaded: Money): Promise<void> {
+    const move = await this.cashMoveRepository.findOne(id, { lock: true });
+    if (!move) {
+      return;
+    }
+
+    if (move.kind === CashMoveKind.UnloadFromSnackMachine) {
+      await this.creditHeadOffice(move.headOfficeId, unloaded);
+    }
+    await this.cashMoveRepository.delete(move);
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  private async abandon(id: Id): Promise<void> {
+    const move = await this.cashMoveRepository.findOne(id, { lock: true });
+    if (!move) {
+      return;
+    }
+
+    if (move.kind === CashMoveKind.LoadToAtm) {
+      await this.creditHeadOffice(move.headOfficeId, move.money);
+    }
+    await this.cashMoveRepository.delete(move);
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  private async markAttempted(id: Id): Promise<void> {
+    const move = await this.cashMoveRepository.findOne(id, { lock: true });
+    if (!move) {
+      return;
+    }
+
+    move.attempted(new Date());
+    await this.cashMoveRepository.save(move);
+  }
+
+  private async creditHeadOffice(headOfficeId: Id, cash: Money): Promise<void> {
+    const headOffice = await this.headOfficeRepository.findOne(headOfficeId, { lock: true });
+    if (!headOffice) {
+      return;
+    }
+
+    headOffice.loadCash(cash);
+    await this.headOfficeRepository.save(headOffice);
+  }
+}

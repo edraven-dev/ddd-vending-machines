@@ -10,6 +10,7 @@ export interface AmqpOptions {
   prefetch: number;
   publishTimeoutMs: number;
   retry: AmqpRetryOptions;
+  maxQueueLength: number;
   startupTimeoutMs: number;
   shutdownTimeoutMs: number;
   connectTimeoutMs: number;
@@ -26,6 +27,7 @@ const defaults: Omit<AmqpOptions, 'appName' | 'url'> = {
   prefetch: 10,
   publishTimeoutMs: 10_000,
   retry: { deliveryLimit: 15, minDelayMs: 2_000, maxDelayMs: 60_000 },
+  maxQueueLength: 100_000,
   startupTimeoutMs: 10_000,
   shutdownTimeoutMs: 10_000,
   connectTimeoutMs: 5_000,

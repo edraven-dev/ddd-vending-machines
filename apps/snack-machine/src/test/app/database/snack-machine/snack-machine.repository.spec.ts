@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
@@ -79,15 +79,41 @@ describe('MikroOrmSnackMachineRepository', () => {
   });
 
   describe('#findOne', () => {
-    it('should call ormRepository.findOne with proper id and populated slots', async () => {
+    it('should call ormRepository.findOne with proper id and populated slots, and nothing else', async () => {
       const spy = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findOne(id);
 
-      expect(spy).toHaveBeenCalledWith(
+      expect(spy.mock.lastCall).toStrictEqual([
         { id: id.value },
         { populate: ['slots', 'slots.snackPile', 'slots.snackPile.snack'] },
-      );
+      ]);
+    });
+
+    it('should read without a lock when the lock is not requested', async () => {
+      const spy = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, { lock: false });
+
+      expect(spy.mock.lastCall).toStrictEqual([
+        { id: id.value },
+        { populate: ['slots', 'slots.snackPile', 'slots.snackPile.snack'] },
+      ]);
+    });
+
+    it('should lock the snack machine for update and read its slots after the lock when the lock is requested', async () => {
+      const spy = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
+
+      await repository.findOne(id, { lock: true });
+
+      expect(spy.mock.lastCall).toStrictEqual([
+        { id: id.value },
+        {
+          populate: ['slots', 'slots.snackPile', 'slots.snackPile.snack'],
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          strategy: LoadStrategy.SELECT_IN,
+        },
+      ]);
     });
 
     it('should return null if ormRepository.findOne returns null', async () => {

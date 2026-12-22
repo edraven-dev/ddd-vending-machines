@@ -26,12 +26,13 @@ describe('AtmGrpcController', () => {
   });
 
   describe('#loadMoney', () => {
-    it('should execute AtmService.loadMoney', async () => {
-      const dto: LoadMoneyDto = { id, money: [1, 1, 1, 1, 1, 1] };
+    it('should execute AtmService.loadMoney with the operation id', async () => {
+      const operationId = Id.generate();
+      const dto: LoadMoneyDto = { id, money: [1, 1, 1, 1, 1, 1], operationId };
 
       await controller.loadMoney(dto);
 
-      expect(service.loadMoney).toHaveBeenCalledWith(id, new Money(...dto.money));
+      expect(service.loadMoney).toHaveBeenCalledExactlyOnceWith(id, new Money(...dto.money), operationId);
     });
   });
 

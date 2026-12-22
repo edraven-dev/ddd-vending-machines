@@ -18,7 +18,7 @@ export class AtmGrpcController {
 
   @GrpcMethod('AtmProtoService', 'LoadMoney')
   loadMoney(@Payload({ schema: loadMoneySchema }) requestDto: LoadMoneyDto): Promise<void> {
-    return this.atmService.loadMoney(requestDto.id, new Money(...requestDto.money));
+    return this.atmService.loadMoney(requestDto.id, new Money(...requestDto.money), requestDto.operationId);
   }
 
   @GrpcMethod('AtmProtoService', 'CreateAtm')

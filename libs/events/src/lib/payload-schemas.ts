@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 export const uuidV7Schema = z.uuidv7().lowercase();
 
+export const schemaVersionSchema = z.int32().min(1);
+
 const pieceCount = z.int().min(0);
 
 export const coinsAndNotesSchema = z.tuple([pieceCount, pieceCount, pieceCount, pieceCount, pieceCount, pieceCount]);

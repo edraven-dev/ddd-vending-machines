@@ -6,9 +6,11 @@ import { OnDomainEvent, subscriptionOf } from '../lib/on-domain-event.decorator'
 
 class LookalikeEvent {
   static readonly eventType = EventType.AtmCreated;
+  static readonly schemaVersion = 1;
   static readonly payloadSchema = z.object({});
   readonly eventId = '';
   readonly eventType = EventType.AtmCreated;
+  readonly schemaVersion = 1;
   readonly timestamp = new Date();
   readonly aggregateId = '';
   readonly aggregateType = AggregateType.Atm;
@@ -16,6 +18,11 @@ class LookalikeEvent {
 }
 
 class DerivedEvent extends BalanceChangedEvent {}
+
+class UnversionedEvent extends BalanceChangedEvent {
+  static override readonly eventType = EventType.BalanceChanged;
+  static override readonly payloadSchema = BalanceChangedEvent.payloadSchema;
+}
 
 describe('OnDomainEvent', () => {
   it('should record the events and the subscription of a handler', () => {
@@ -67,7 +74,13 @@ describe('OnDomainEvent', () => {
 
   it('should refuse an event class that declares no event type of its own', () => {
     expect(() => OnDomainEvent(DerivedEvent, 'audit')(class Handler {})).toThrow(
-      'Handler handles DerivedEvent, which declares no eventType or payloadSchema of its own',
+      'Handler handles DerivedEvent, which declares no eventType, schemaVersion or payloadSchema of its own',
+    );
+  });
+
+  it('should refuse an event class that inherits its schema version', () => {
+    expect(() => OnDomainEvent(UnversionedEvent, 'audit')(class Handler {})).toThrow(
+      'Handler handles UnversionedEvent, which declares no eventType, schemaVersion or payloadSchema of its own',
     );
   });
 

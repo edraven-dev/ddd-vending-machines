@@ -14,6 +14,7 @@ describe('MikroOrmInbox', () => {
   };
   const entityManagerMock = {
     createQueryBuilder: vi.fn<(entityName: typeof InboxEntity) => typeof queryBuilder>(() => queryBuilder),
+    nativeDelete: vi.fn<(entityName: typeof InboxEntity, where: { processedAt: { $lt: Date } }) => Promise<number>>(),
   };
   let inbox: MikroOrmInbox;
 
@@ -71,6 +72,37 @@ describe('MikroOrmInbox', () => {
 
       expect(query).toMatch(
         /^insert into "inbox" \("consumer", "event_id"\) .* on conflict \("consumer", "event_id"\) do nothing/,
+      );
+    });
+  });
+
+  describe('#prune', () => {
+    it('should delete only the records processed before the date', async () => {
+      entityManagerMock.nativeDelete.mockResolvedValueOnce(0);
+      const olderThan = new Date('2026-11-10T03:00:00.000Z');
+
+      await inbox.prune(olderThan);
+
+      expect(entityManagerMock.nativeDelete.mock.calls).toStrictEqual([
+        [InboxEntity, { processedAt: { $lt: olderThan } }],
+      ]);
+    });
+
+    it('should return how many records it deleted', async () => {
+      entityManagerMock.nativeDelete.mockResolvedValueOnce(3);
+
+      await expect(inbox.prune(new Date('2026-11-10T03:00:00.000Z'))).resolves.toBe(3);
+    });
+
+    it('should index the processing time, so that a prune does not scan the whole inbox', async () => {
+      const orm = new MikroORM({
+        dbName: 'unused',
+        metadataProvider: ReflectMetadataProvider,
+        entities: [InboxEntity],
+      });
+
+      await expect(orm.schema.getCreateSchemaSQL()).resolves.toContain(
+        'create index "inbox_processed_at_index" on "inbox" ("processed_at");',
       );
     });
   });

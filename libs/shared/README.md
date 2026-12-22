@@ -1,5 +1,14 @@
 # shared
 
+## Entry points
+
+- `@vending-machines/shared`: the domain building blocks (`Entity`, `AggregateRoot`, `Id`, `Money`) and the Nest helpers (`connectGrpcMicroservice`, `startHybridApp`, the exception filters, `LoggerMiddleware`).
+- `@vending-machines/shared/env`: `positiveIntegerFromEnv(name, fallback)`. An unset or empty variable gives the fallback; anything but a positive integer stops the app from starting.
+- `@vending-machines/shared/health`: `HealthModule.forRoot(indicators)`, which serves `/api/health/live` and `/api/health/ready`.
+- `@vending-machines/shared/http`: `GracefulExpressAdapter`, which lets the requests in flight finish when the app closes.
+
+The subpaths keep event-store, which imports nothing else from this package, free of the root's dependencies (gRPC, Swagger, CQRS).
+
 ## Running unit tests
 
 Run `pnpm turbo run test --filter=@vending-machines/shared` to execute the unit tests via [Vitest](https://vitest.dev).

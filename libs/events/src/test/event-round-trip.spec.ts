@@ -36,7 +36,14 @@ describe('Event round trip', () => {
       payload: { delta: '0.01' },
     });
 
-  const plainCopyOf = (event: BalanceChangedEvent): Record<string, unknown> => EJSON.parse(EJSON.stringify(event));
+  const aMoneyLoadedEvent = () =>
+    new MoneyLoadedEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.Atm,
+      payload: { loadedMoney: [1, 0, 0, 0, 0, 0] },
+    });
+
+  const plainCopyOf = (event: object): Record<string, unknown> => EJSON.parse(EJSON.stringify(event));
 
   beforeEach(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
@@ -94,7 +101,7 @@ describe('Event round trip', () => {
     );
   });
 
-  it('should accept the numeric date format written by the previous ejson serializer', async () => {
+  it('should accept a message written before schema versions, with the numeric date of the previous ejson serializer, as version 1', async () => {
     const legacyMessage = JSON.stringify({
       eventId: randomUUIDv7(),
       eventType: 'atm.balance-changed',
@@ -107,15 +114,29 @@ describe('Event round trip', () => {
     await deliver(legacyMessage);
 
     expect(handler.received).toHaveLength(1);
+    expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
+    expect(handler.received[0]?.schemaVersion).toBe(1);
     expect(handler.received[0]?.timestamp).toEqual(new Date(1794574962551));
   });
 
   it('should refuse an event of another type without handing it over', async () => {
-    const otherEvent = new MoneyLoadedEvent({
-      aggregateId: Id.generate(),
-      aggregateType: AggregateType.Atm,
-      payload: { loadedMoney: [1, 0, 0, 0, 0, 0] },
-    });
+    await expect(deliver(EJSON.stringify(aMoneyLoadedEvent()))).rejects.toThrow(
+      new InvalidEventError('Expected a atm.balance-changed event, got money.loaded'),
+    );
+    expect(handler.received).toHaveLength(0);
+  });
+
+  it('should refuse an event of another schema version without handing it over', async () => {
+    const event = { ...plainCopyOf(aBalanceChangedEvent()), schemaVersion: 2 };
+
+    await expect(deliver(EJSON.stringify(event))).rejects.toThrow(
+      new InvalidEventError('atm.balance-changed has schema version 2, expected 1'),
+    );
+    expect(handler.received).toHaveLength(0);
+  });
+
+  it('should check the event type before the schema version', async () => {
+    const otherEvent = { ...plainCopyOf(aMoneyLoadedEvent()), schemaVersion: 2 };
 
     await expect(deliver(EJSON.stringify(otherEvent))).rejects.toThrow(
       new InvalidEventError('Expected a atm.balance-changed event, got money.loaded'),

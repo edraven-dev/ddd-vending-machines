@@ -5,7 +5,7 @@
     ".nvmrc",
     ".dockerignore",
     ".oxlintrc.json",
-    "Dockerfile",
+    "Containerfile",
     "pnpm-workspace.yaml",
     "tsconfig.base.json",
     ".circleci/**",

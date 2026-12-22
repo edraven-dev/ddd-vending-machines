@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
@@ -21,8 +21,11 @@ export class MikroOrmAtmRepository implements AtmRepository {
     return (await this.atmRepository.count({ id: id.value })) > 0;
   }
 
-  async findOne(id: Id): Promise<Atm | null> {
-    const atmEntity = await this.atmRepository.findOne({ id: id.value });
+  async findOne(id: Id, options?: { lock?: boolean }): Promise<Atm | null> {
+    const atmEntity = await this.atmRepository.findOne(
+      { id: id.value },
+      { ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE }) },
+    );
 
     if (!atmEntity) {
       return null;

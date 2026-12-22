@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@grpc/grpc-js": "catalog:",
     "@vending-machines/shared": "workspace:*",
     "rxjs": "catalog:"
   },

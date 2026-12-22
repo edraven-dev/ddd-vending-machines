@@ -5,7 +5,8 @@ import { EJSON } from 'bson';
 import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import type { AmqpService } from '../../lib/amqp/amqp.service';
-import { assertEventsExchange } from '../../lib/amqp/amqp.topology';
+import { assertEventsExchange, assertSubscription, deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
+import { deferred } from '../../lib/amqp/amqp.util';
 import { EXCHANGE_NAME } from '../../lib/constants';
 import { EventType } from '../../lib/event-type';
 import { OutboxRelay } from '../../lib/outbox/outbox-relay';
@@ -57,16 +58,24 @@ describe('Relaying the outbox to RabbitMQ', () => {
 
   const through = (proxy: TcpProxy) => vhost.url({ host: '127.0.0.1', port: proxy.port });
 
-  const bindQueue = async (
-    queue: string,
-    eventType: EventType = EventType.MoneyLoaded,
-    queueArguments: Record<string, unknown> = {},
-  ): Promise<void> => {
+  const bindQueue = async (queue: string, eventType: EventType = EventType.MoneyLoaded): Promise<void> => {
     queues.push(queue);
     await inspector.run(async (channel) => {
       await assertEventsExchange(channel);
-      await channel.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum', ...queueArguments } });
+      await channel.assertQueue(queue, { durable: true, arguments: { 'x-queue-type': 'quorum' } });
       await channel.bindQueue(queue, EXCHANGE_NAME, `event.${eventType}`);
+    });
+  };
+
+  const declareSubscription = async (queue: string, maxQueueLength: number): Promise<void> => {
+    queues.push(queue, deadLetterQueueOf(queue));
+    await inspector.run(async (channel) => {
+      await assertEventsExchange(channel);
+      await assertSubscription(
+        channel,
+        { queue, routingKey: `event.${EventType.MoneyLoaded}` },
+        { retry: { deliveryLimit: 2, minDelayMs: 100, maxDelayMs: 300 }, maxQueueLength },
+      );
     });
   };
 
@@ -191,7 +200,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
 
     it('should keep the row of an event that the broker nacks, and publish it once its queue has room', async () => {
       const app = await start();
-      await bindQueue('q.relay.full', EventType.MoneyLoaded, { 'x-max-length': 1, 'x-overflow': 'reject-publish' });
+      await declareSubscription('q.relay.full', 1);
       await bindQueue('q.relay.room', EventType.MoneyUnloaded);
       await inspector.publish('', 'q.relay.full', 'filler');
       await inspector.publish('', 'q.relay.full', 'filler');
@@ -213,6 +222,39 @@ describe('Relaying the outbox to RabbitMQ', () => {
       await messagesIn('q.relay.full', 1);
       await outboxEmptied(app);
       expect((await takeAll('q.relay.full')).map(messageIdOf)).toStrictEqual([nacked.eventId]);
+    });
+
+    it('should deliver an event to a queue with room while another queue of its routing key is full, and again with the same id once that one has room', async () => {
+      const app = await start();
+      await declareSubscription('q.relay.fan-out.full', 1);
+      await bindQueue('q.relay.fan-out.room');
+      await inspector.publish('', 'q.relay.fan-out.full', 'filler');
+      await inspector.publish('', 'q.relay.fan-out.full', 'filler');
+      const publish = app.amqpService.publish.bind(app.amqpService);
+      const fullQueuePurged = deferred();
+      vi.spyOn(app.amqpService, 'publish')
+        .mockImplementationOnce(publish)
+        .mockImplementationOnce(async (...args) => {
+          await fullQueuePurged.promise;
+          return publish(...args);
+        });
+      const event = moneyLoaded();
+
+      await app.record([event]);
+
+      await vi.waitFor(
+        () => expect(loggedWith(logs.warn, 'Publishing event.money.loaded failed: message nacked')).toBe(true),
+        { timeout: 3_000 },
+      );
+      await messagesIn('q.relay.fan-out.room', 1);
+      expect(idsOf(await app.rows())).toStrictEqual([event.eventId]);
+      await inspector.run((channel) => channel.purgeQueue('q.relay.fan-out.full'));
+      fullQueuePurged.resolve();
+
+      await messagesIn('q.relay.fan-out.full', 1);
+      await outboxEmptied(app);
+      expect((await takeAll('q.relay.fan-out.full')).map(messageIdOf)).toStrictEqual([event.eventId]);
+      expect((await takeAll('q.relay.fan-out.room')).map(messageIdOf)).toStrictEqual([event.eventId, event.eventId]);
     });
 
     it('should publish a persistent JSON message with the id, type and time of the event and its extended JSON', async () => {

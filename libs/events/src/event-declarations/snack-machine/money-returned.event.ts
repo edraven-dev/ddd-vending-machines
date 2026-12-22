@@ -9,5 +9,6 @@ type MoneyReturnedEventPayload = z.infer<typeof payloadSchema>;
 
 export class MoneyReturnedEvent extends DomainEvent<MoneyReturnedEventPayload> {
   static override readonly eventType = EventType.MoneyReturned;
+  static override readonly schemaVersion = 1;
   static override readonly payloadSchema = payloadSchema;
 }

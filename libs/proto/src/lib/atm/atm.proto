@@ -11,6 +11,7 @@ service AtmProtoService {
 message LoadMoneyRequest {
   string id = 1;
   repeated double money = 2;
+  string operation_id = 3;
 }
 
 message CreateAtmRequest {

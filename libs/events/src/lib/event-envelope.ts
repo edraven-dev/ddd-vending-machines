@@ -3,11 +3,12 @@ import { z } from 'zod';
 import { AggregateType } from './aggregate-type';
 import { EventType } from './event-type';
 import { InvalidEventError } from './invalid-event.error';
-import { uuidV7Schema } from './payload-schemas';
+import { schemaVersionSchema, uuidV7Schema } from './payload-schemas';
 
 const eventEnvelopeSchema = z.object({
   eventId: uuidV7Schema,
   eventType: z.enum(EventType),
+  schemaVersion: schemaVersionSchema.default(1),
   timestamp: z.date(),
   aggregateId: uuidV7Schema,
   aggregateType: z.enum(AggregateType),

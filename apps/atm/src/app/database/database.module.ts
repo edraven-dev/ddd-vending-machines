@@ -5,16 +5,18 @@ import { OutboxModule } from '@vending-machines/events/outbox';
 import ormConfig from '../../database/mikro-orm-app.config';
 import AtmEntity from './atm/atm.entity';
 import { AtmRepositoryProvider } from './atm/atm.repository';
+import MoneyLoadEntity from './atm/money-load.entity';
+import { MoneyLoadsProvider } from './atm/money-loads';
 
 @Global()
 @Module({
   imports: [
     MikroOrmModule.forRoot({ ...ormConfig, autoLoadEntities: true }),
-    MikroOrmModule.forFeature([AtmEntity]),
+    MikroOrmModule.forFeature([AtmEntity, MoneyLoadEntity]),
     OutboxModule,
   ],
-  providers: [AtmRepositoryProvider],
-  exports: [AtmRepositoryProvider],
+  providers: [AtmRepositoryProvider, MoneyLoadsProvider],
+  exports: [AtmRepositoryProvider, MoneyLoadsProvider],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(private readonly orm: MikroORM) {}

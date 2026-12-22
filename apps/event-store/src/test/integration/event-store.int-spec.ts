@@ -1,0 +1,106 @@
+import { MikroORM } from '@mikro-orm/core';
+import { Logger } from '@nestjs/common';
+import { Test, type TestingModule } from '@nestjs/testing';
+import { AggregateType, EventType } from '@vending-machines/events';
+import { AmqpService } from '@vending-machines/events/amqp';
+import { EJSON } from 'bson';
+import { randomUUIDv7 } from 'node:crypto';
+import { DatabaseModule } from '../../app/database/database.module';
+import EventStoreEntity from '../../app/database/event-store/event-store.entity';
+import { EventStoreService } from '../../app/event-store/event-store.service';
+
+describe('EventStoreService against PostgreSQL', () => {
+  const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>(async () => undefined) };
+  let module: TestingModule;
+  let orm: MikroORM;
+  let service: EventStoreService;
+
+  const anEvent = () => ({
+    eventId: randomUUIDv7(),
+    eventType: EventType.BalanceChanged,
+    schemaVersion: 1,
+    timestamp: new Date(),
+    aggregateId: randomUUIDv7(),
+    aggregateType: AggregateType.Atm,
+    payload: { delta: '0.01' },
+  });
+
+  const bodyOf = (event: Record<string, unknown>): Buffer => Buffer.from(EJSON.stringify(event));
+
+  const storedEvents = async () =>
+    (await orm.em.fork().find(EventStoreEntity, {})).map(
+      ({ event_id, event_type, schema_version, timestamp, aggregate_id, aggregate_type, payload }) => ({
+        eventId: event_id,
+        eventType: event_type,
+        schemaVersion: schema_version,
+        timestamp,
+        aggregateId: aggregate_id,
+        aggregateType: aggregate_type,
+        payload,
+      }),
+    );
+
+  beforeAll(async () => {
+    vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
+    module = await Test.createTestingModule({
+      imports: [DatabaseModule],
+      providers: [EventStoreService, { provide: AmqpService, useValue: amqpService }],
+    }).compile();
+    await module.init();
+    orm = module.get(MikroORM);
+    service = module.get(EventStoreService);
+  });
+
+  beforeEach(async () => {
+    await orm.schema.clear();
+  });
+
+  afterAll(async () => {
+    await module.close();
+    vi.restoreAllMocks();
+  });
+
+  it('should store an event written without a schema version as version 1', async () => {
+    const event = anEvent();
+    const legacyBody = Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'schemaVersion'));
+
+    await service.storeEvent(bodyOf(legacyBody));
+
+    await expect(storedEvents()).resolves.toStrictEqual([{ ...legacyBody, schemaVersion: 1 }]);
+  });
+
+  it('should store the schema version of the event', async () => {
+    const event = { ...anEvent(), schemaVersion: 2 };
+
+    await service.storeEvent(bodyOf(event));
+
+    await expect(storedEvents()).resolves.toStrictEqual([event]);
+  });
+
+  it('should store an event delivered twice once', async () => {
+    const event = anEvent();
+
+    await service.storeEvent(bodyOf(event));
+    await service.storeEvent(bodyOf(event));
+
+    await expect(storedEvents()).resolves.toStrictEqual([event]);
+  });
+
+  it('should store an event delivered twice at the same time once', async () => {
+    const event = anEvent();
+
+    await Promise.all([service.storeEvent(bodyOf(event)), service.storeEvent(bodyOf(event))]);
+
+    await expect(storedEvents()).resolves.toStrictEqual([event]);
+  });
+
+  it('should keep the schema version in an integer column that is not null and defaults to 1', async () => {
+    await expect(
+      orm.em
+        .getConnection()
+        .execute(
+          "select data_type, is_nullable, column_default from information_schema.columns where table_schema = 'public' and table_name = 'event_store' and column_name = 'schema_version'",
+        ),
+    ).resolves.toStrictEqual([{ data_type: 'integer', is_nullable: 'NO', column_default: '1' }]);
+  });
+});

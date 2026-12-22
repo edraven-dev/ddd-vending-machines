@@ -9,6 +9,9 @@ export default class EventStoreEntity extends BaseEntity {
   @Property({ type: 'varchar', length: 255 })
   event_type!: string;
 
+  @Property({ type: 'int', default: 1 })
+  schema_version!: number;
+
   @Property({ type: 'uuid' })
   aggregate_id!: string;
 

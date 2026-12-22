@@ -17,6 +17,8 @@ pnpm install
 docker compose up -d   # Postgres, Redis, RabbitMQ
 ```
 
+Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/library/...`), so no short-name registry setup is needed.
+
 Each service reads its settings from `apps/<app>/.env` (see `.env.example`).
 
 Shared dependency versions live in the `catalog` of `pnpm-workspace.yaml`; packages reference them as `"catalog:"`, so bump a version there to update every app at once.
@@ -61,9 +63,33 @@ Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) 
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
 
+## Shutdown
+
+On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
+
+- the health checks report 503 at once, while HTTP keeps serving until the RabbitMQ consumers have drained (up to 10 s) and the outbox relay has stopped
+- the HTTP server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
+- atm and snack-machine let the gRPC calls in flight finish; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
+- management lets a running scheduled job finish
+
+The delay before the signal and the time allowed before a kill are deployment settings.
+
+## Cash moves
+
+Loading a head office's cash into an ATM, or unloading a snack machine's money into the head office, spans two databases:
+
+1. management first commits the move to its `cash_move` table (a load also takes the cash out of the head office in that transaction).
+2. It then calls atm or snack-machine with the move's id, and deletes the row once the call succeeds.
+
+atm and snack-machine apply each id only once. A repeated unload returns the money recorded the first time.
+
+- **Retries:** a call that fails with anything but 404 or 400 (a timeout, an outage) leaves the row. A job (`RETRY_CASH_MOVES_CRON`, every minute by default) calls again with the same id until it gets an answer. A 504 or 503 from load-cash or unload-cash therefore means the move finishes in the background.
+- **Refunds:** a load answered with 404 or 400 gives the cash back to the head office.
+- **Monitoring:** `select * from cash_move` in management's database lists the moves still in flight, with their attempts.
+
 ## CI and Docker
 
-CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Docker images are built per app with `docker build --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies.
+CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
 
 ## Upgrade note: transactional outbox
 

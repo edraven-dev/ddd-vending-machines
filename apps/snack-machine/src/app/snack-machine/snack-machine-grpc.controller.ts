@@ -17,8 +17,10 @@ export class SnackMachineGrpcController {
   ) {}
 
   @GrpcMethod('SnackMachineProtoService', 'UnloadMoney')
-  unloadMoney(@Payload({ schema: unloadMoneyRequestSchema }) { id }: UnloadMoneyRequestDto): Promise<UnloadMoneyDto> {
-    return this.snackMachineService.unloadMoney(id);
+  unloadMoney(
+    @Payload({ schema: unloadMoneyRequestSchema }) { id, operationId }: UnloadMoneyRequestDto,
+  ): Promise<UnloadMoneyDto> {
+    return this.snackMachineService.unloadMoney(id, operationId);
   }
 
   @GrpcMethod('SnackMachineProtoService', 'CreateSnackMachine')

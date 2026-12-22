@@ -75,9 +75,34 @@ export class TestVhost {
     });
   }
 
+  async deletePolicy(name: string): Promise<void> {
+    await managementApi('DELETE', `/api/policies/${this.path}/${encodeURIComponent(name)}`);
+  }
+
+  async queueArguments(queue: string): Promise<unknown> {
+    const details = await this.queueDetails(queue);
+    return 'arguments' in details ? details.arguments : undefined;
+  }
+
+  async effectivePolicy(queue: string): Promise<unknown> {
+    const details = await this.queueDetails(queue);
+    return 'effective_policy_definition' in details ? details.effective_policy_definition : undefined;
+  }
+
   async connectionNames(): Promise<string[]> {
     const connections = await managementApi('GET', `/api/vhosts/${this.path}/connections`);
     return Array.isArray(connections) ? connections.map(connectionNameOf).filter((name) => name !== undefined) : [];
+  }
+
+  private async queueDetails(queue: string): Promise<object> {
+    const details = await managementApi(
+      'GET',
+      `/api/queues/${this.path}/${encodeURIComponent(queue)}?disable_stats=true`,
+    );
+    if (typeof details !== 'object' || details === null) {
+      throw new Error(`The management API returned no details for ${queue}`);
+    }
+    return details;
   }
 }
 

@@ -1,12 +1,18 @@
 import { Inject, Logger, Module, type Provider, Scope, type Type } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { Id } from '@vending-machines/shared';
+import { EJSON } from 'bson';
 import type { MockInstance } from 'vitest';
+import { z } from 'zod';
 import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import type { DomainEvent } from '../lib/domain-event';
+import { DomainEvent } from '../lib/domain-event';
 import { EventSubscriber } from '../lib/event-subscriber';
+import { EventType } from '../lib/event-type';
+import { InvalidEventError } from '../lib/invalid-event.error';
 import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
 
 class RecordingHandler<TEvent extends DomainEvent<Record<string, unknown>>> implements DomainEventHandler<TEvent> {
@@ -30,6 +36,15 @@ class AnotherProjectionHandler extends RecordingHandler<BalanceChangedEvent> {}
 class MultiEventHandler extends RecordingHandler<BalanceChangedEvent | MoneyLoadedEvent> {}
 
 class UndecoratedProjectionHandler extends ProjectionHandler {}
+
+class SecondVersionEvent extends DomainEvent<Record<string, never>> {
+  static override readonly eventType = EventType.AtmCreated;
+  static override readonly schemaVersion = 2;
+  static override readonly payloadSchema = z.object({});
+}
+
+@OnDomainEvent(SecondVersionEvent, 'second-version')
+class SecondVersionHandler extends RecordingHandler<SecondVersionEvent> {}
 
 @OnDomainEvent(MoneyLoadedEvent, 'per-request')
 class PerRequestHandler extends RecordingHandler<MoneyLoadedEvent> {
@@ -149,6 +164,24 @@ describe('EventSubscriber', () => {
       'AuditHandler is decorated with @OnDomainEvent, but no module provides it',
       'EventSubscriber',
     );
+  });
+
+  it('should hand over only messages of the schema version that the event class declares', async () => {
+    const module = await bootstrapWith({ providers: [SecondVersionHandler] });
+    const subscription = amqpService.subscribe.mock.lastCall?.[0];
+    assert(subscription, 'SecondVersionHandler should be subscribed');
+    const event = new SecondVersionEvent({ aggregateId: Id.generate(), aggregateType: AggregateType.Atm, payload: {} });
+    const body: Record<string, unknown> = EJSON.parse(EJSON.stringify(event));
+    const unversionedBody = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'schemaVersion'));
+    const refusal = new InvalidEventError('atm.created has schema version 1, expected 2');
+
+    await subscription.handler(Buffer.from(EJSON.stringify(event)));
+    await expect(subscription.handler(Buffer.from(EJSON.stringify({ ...body, schemaVersion: 1 })))).rejects.toThrow(
+      refusal,
+    );
+    await expect(subscription.handler(Buffer.from(EJSON.stringify(unversionedBody)))).rejects.toThrow(refusal);
+
+    expect(module.get(SecondVersionHandler).received).toStrictEqual([event]);
   });
 
   it('should subscribe one queue after another and stop at the first failure', async () => {

@@ -1,5 +1,5 @@
 import { type Opt, PrimaryKeyProp } from '@mikro-orm/core';
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 
 @Entity({ tableName: 'inbox' })
 export class InboxEntity {
@@ -11,6 +11,7 @@ export class InboxEntity {
   @PrimaryKey({ type: 'uuid' })
   eventId!: string;
 
+  @Index()
   @Property({ type: 'timestamptz', defaultRaw: 'current_timestamp' })
   processedAt!: Opt<Date>;
 }

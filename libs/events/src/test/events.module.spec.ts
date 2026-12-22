@@ -16,6 +16,7 @@ describe('EventsModule', () => {
       prefetch: 10,
       publishTimeoutMs: 10_000,
       retry: { deliveryLimit: 15, minDelayMs: 2_000, maxDelayMs: 60_000 },
+      maxQueueLength: 100_000,
       startupTimeoutMs: 10_000,
       shutdownTimeoutMs: 10_000,
       connectTimeoutMs: 5_000,
@@ -34,6 +35,7 @@ describe('EventsModule', () => {
           url: 'amqp://localhost',
           prefetch: 2,
           retry: { deliveryLimit: 3 },
+          maxQueueLength: 500,
         }),
       ],
     }).compile();
@@ -41,6 +43,7 @@ describe('EventsModule', () => {
     expect(module.get(AMQP_OPTIONS)).toMatchObject({
       prefetch: 2,
       retry: { deliveryLimit: 3, minDelayMs: 2_000, maxDelayMs: 60_000 },
+      maxQueueLength: 500,
     });
   });
 });
