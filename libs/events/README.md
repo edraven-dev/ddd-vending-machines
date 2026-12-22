@@ -6,16 +6,16 @@ Domain events between the apps: staged in a transactional outbox, carried by Rab
 
 An app imports `EventsModule.forRoot({ appName, url })`. event-store, which only consumes, imports `AmqpModule.forRoot({ appName, url })` from `@vending-machines/events/amqp`. The other options have defaults:
 
-| Option                                                 | Default                                                      | Meaning                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------- |
-| `prefetch`                                             | 10                                                           | Messages a subscription handles at a time               |
-| `retry`                                                | `{ deliveryLimit: 15, minDelayMs: 2000, maxDelayMs: 60000 }` | Redelivery after a failure, see below                   |
-| `maxQueueLength`                                       | 100000                                                       | Messages a subscription's queue holds, see below        |
-| `publishTimeoutMs`                                     | 10000                                                        | How long a publish waits for the broker's confirm       |
-| `startupTimeoutMs`                                     | 10000                                                        | How long startup waits for the first connection attempt |
-| `shutdownTimeoutMs`                                    | 10000                                                        | How long shutdown waits for running handlers            |
-| `connectTimeoutMs`                                     | 5000                                                         | TCP connect and AMQP handshake timeout                  |
-| `heartbeatIntervalInSeconds`, `reconnectTimeInSeconds` | 5, 5                                                         | Connection heartbeat and reconnect delay                |
+| Option                                                 | Default                                                      | Meaning                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `prefetch`                                             | 10                                                           | Messages a subscription handles at a time                                  |
+| `retry`                                                | `{ deliveryLimit: 15, minDelayMs: 2000, maxDelayMs: 60000 }` | Redelivery after a failure, see below                                      |
+| `maxQueueLength`                                       | 100000                                                       | Messages a subscription's queue and its `*.dlx` queue each hold, see below |
+| `publishTimeoutMs`                                     | 10000                                                        | How long a publish waits for the broker's confirm                          |
+| `startupTimeoutMs`                                     | 10000                                                        | How long startup waits for the first connection attempt                    |
+| `shutdownTimeoutMs`                                    | 10000                                                        | How long shutdown waits for running handlers                               |
+| `connectTimeoutMs`                                     | 5000                                                         | TCP connect and AMQP handshake timeout                                     |
+| `heartbeatIntervalInSeconds`, `reconnectTimeInSeconds` | 5, 5                                                         | Connection heartbeat and reconnect delay                                   |
 
 Each app opens two connections, named `<app>:publisher` and `<app>:consumer`; the consumer connection opens only when the app subscribes to something. management and event-store, which own the queues, read `maxQueueLength` from `AMQP_MAX_QUEUE_LENGTH`.
 
@@ -82,13 +82,13 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 ## Topology
 
 - `ex.vending-machines.events` (topic), with the alternate exchange `ex.vending-machines.events.unrouted` (fanout) and its queue `q.unrouted`, which keeps events that no queue is bound for. Its length limit is fixed, because every app declares it.
-- One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `*.dlx` queues have no length limit.
+- One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `<queue>.dlx` queue has the same length limit, but drops its oldest message when it is full, so it never holds back its queue.
 
-The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
+The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. `maxQueueLength` also applies to the `*.dlx` queues, so empty and delete those too. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
 
 ## Operating
 
-- Watch the `*.dlx` queues and `q.unrouted`. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
+- Watch the `*.dlx` queues and `q.unrouted`. A full `*.dlx` queue loses its oldest message with every new one, and RabbitMQ logs nothing. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
 - Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
 - An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox. Each batch that holds it fails, so the relay backs off to one batch every `maxRetryDelayMs` and the other events wait up to that long. Fix the cause and it goes out on its own; deleting its row drops the event.
 - Watch each queue's depth against its limit. A full queue means its consumer is down or too slow; a growing `q.unrouted` means `q.event-store` is missing.

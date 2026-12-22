@@ -101,7 +101,7 @@ atm, snack-machine and management now stage their events in an `outbox` table in
 The events lib now declares its queues with broker-side retry and its exchange with an alternate exchange. RabbitMQ refuses to redeclare a queue or exchange with other arguments, and an app that hits that refusal does not start. Before deploying the version that introduced this, in each environment:
 
 1. Stop publishing (atm, snack-machine and management traffic), let management and event-store drain their queues, then stop all four apps, so that no old instance declares the exchange again.
-2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Keep `ex.vending-machines.events.dlx` and every `*.dlx` queue.
+2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Their `*.dlx` queues have a length limit now, so handle the messages in them and delete those too. Keep `ex.vending-machines.events.dlx`.
 3. Deploy and start the apps; they declare everything again.
 
 Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Redis volume.
