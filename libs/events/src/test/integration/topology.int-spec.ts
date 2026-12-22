@@ -53,6 +53,16 @@ describe('Event topology on RabbitMQ', () => {
   const waitForMessages = (queue: string, count: number) =>
     vi.waitFor(async () => expect(await inspector.messageCount(queue)).toBe(count), { timeout: 10_000, interval: 100 });
 
+  const peek = (queue: string): Promise<string | undefined> =>
+    inspector.run(async (channel) => {
+      const message = await channel.get(queue);
+      if (!message) {
+        return undefined;
+      }
+      channel.nack(message, false, true);
+      return message.content.toString();
+    });
+
   beforeAll(async () => {
     await vhost.create();
     inspector = await Inspector.open(vhost);
@@ -69,16 +79,15 @@ describe('Event topology on RabbitMQ', () => {
     await expect(declare('q.accepted')).resolves.toBeUndefined();
   });
 
-  it('should keep a dead-letter queue declared by the previous version of the lib', async () => {
-    await inspector.run(async (channel) => {
-      await channel.assertExchange(DEAD_LETTER_EXCHANGE_NAME, 'direct', { durable: true });
-      await channel.assertQueue(deadLetterQueueOf('q.legacy'), {
+  it('should refuse a dead-letter queue that the previous version of the lib declared without a length limit', async () => {
+    await inspector.run((channel) =>
+      channel.assertQueue(deadLetterQueueOf('q.legacy'), {
         durable: true,
         arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' },
-      });
-    });
+      }),
+    );
 
-    await expect(declare('q.legacy')).resolves.toBeUndefined();
+    await expect(declare('q.legacy')).rejects.toThrow(/PRECONDITION_FAILED.*x-max-length.*q\.legacy\.dlx/);
   });
 
   it('should refuse to redeclare a subscription queue with a different delivery limit', async () => {
@@ -89,7 +98,7 @@ describe('Event topology on RabbitMQ', () => {
     );
   });
 
-  it('should limit the length of the subscription queue and of the unrouted queue, but not of the dead-letter queue', async () => {
+  it('should limit the length of the subscription queue, of its dead-letter queue and of the unrouted queue', async () => {
     await declare('q.limited', { maxQueueLength: 5 });
 
     await expect(vhost.queueArguments('q.limited')).resolves.toStrictEqual({
@@ -106,6 +115,7 @@ describe('Event topology on RabbitMQ', () => {
     });
     await expect(vhost.queueArguments(deadLetterQueueOf('q.limited'))).resolves.toStrictEqual({
       'x-queue-type': 'quorum',
+      'x-max-length': 5,
       'x-overflow': 'drop-head',
     });
     await expect(vhost.queueArguments(UNROUTED_QUEUE_NAME)).resolves.toStrictEqual({
@@ -269,6 +279,23 @@ describe('Event topology on RabbitMQ', () => {
     expect(deadLetter.content.toString()).toBe('first');
     expect(deadLetter.properties.headers?.['x-first-death-reason']).toBe('rejected');
     await expect(inspector.messageCount('q.full-reject')).resolves.toBe(2);
+  });
+
+  it('should drop the oldest dead letter once the dead-letter queue is full, and keep the subscription queue working', async () => {
+    const queue = 'q.full-dead-letters';
+    await declare(queue, { maxQueueLength: 1 });
+    const { channel } = await consume(queue, (consumer, message) => consumer.reject(message, false));
+
+    for (const body of ['first', 'second', 'third']) {
+      await inspector.publish(EXCHANGE_NAME, `event.${queue}`, body);
+    }
+
+    await vi.waitFor(async () => expect(await peek(deadLetterQueueOf(queue))).toBe('third'), { timeout: 5_000 });
+    await expect(inspector.messageCount(deadLetterQueueOf(queue))).resolves.toBe(1);
+    await channel.close();
+    await expect(inspector.messageCount(queue)).resolves.toBe(0);
+    await expect(inspector.publish(EXCHANGE_NAME, `event.${queue}`, 'fourth')).resolves.toBeUndefined();
+    await expect(inspector.messageCount(queue)).resolves.toBe(1);
   });
 
   it('should keep an event that no queue is bound for in the unrouted queue', async () => {

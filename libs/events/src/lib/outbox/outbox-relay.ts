@@ -2,16 +2,19 @@ import { type EntityManager, LockMode, MikroORM } from '@mikro-orm/core';
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { AmqpService } from '../amqp/amqp.service';
 import { messageOf } from '../amqp/amqp.util';
+import { PublishRefusedError } from '../amqp/publish-refused.error';
 import { toOutboxMessage } from './outbox-message';
 import { OUTBOX_RELAY_OPTIONS, type OutboxRelayOptions } from './outbox-relay.options';
 import { OutboxWakeSubscriber } from './outbox-wake.subscriber';
 import { OutboxEntity } from './outbox.entity';
 
 const SILENT = { enabled: false };
+const REFUSAL_WARNING_INTERVAL_MS = 5 * 60_000;
 
 interface BatchResult {
   readonly size: number;
-  readonly failure: string | undefined;
+  readonly refusal?: string;
+  readonly failure?: string;
 }
 
 interface Sleep {
@@ -19,7 +22,7 @@ interface Sleep {
   readonly end: () => void;
 }
 
-export type BatchEntityManager = Pick<EntityManager, 'find' | 'nativeDelete'>;
+export type BatchEntityManager = Pick<EntityManager, 'find' | 'nativeDelete' | 'nativeUpdate'>;
 
 @Injectable()
 export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -27,6 +30,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
   private stopping = false;
   private wakeRequested = false;
   private failures = 0;
+  private nextRefusalWarningAt = 0;
   private sleep: Sleep | undefined;
 
   constructor(
@@ -79,6 +83,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     } catch (error) {
       result = { size: 0, failure: messageOf(error) };
     }
+    this.reportRefusal(result.refusal);
     this.report(result.failure);
     return result;
   }
@@ -86,27 +91,54 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
   private async publishBatch(em: BatchEntityManager): Promise<BatchResult> {
     const rows = await em.find(
       OutboxEntity,
-      {},
-      { orderBy: { position: 'asc' }, limit: this.options.batchSize, lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE },
+      { $or: [{ retryAt: null }, { retryAt: { $lte: new Date() } }] },
+      {
+        orderBy: [{ retryAt: 'asc nulls first' }, { position: 'asc' }],
+        limit: this.options.batchSize,
+        lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE,
+      },
     );
     const results = await Promise.allSettled(rows.map((row) => this.publish(row)));
     const confirmed = rows.filter((_row, index) => results[index].status === 'fulfilled');
+    const rejected = results.flatMap((result, index) =>
+      result.status === 'rejected' ? [{ position: rows[index].position, reason: result.reason }] : [],
+    );
+    const refused = rejected.filter(({ reason }) => reason instanceof PublishRefusedError);
+    const failed = rejected.filter(({ reason }) => !(reason instanceof PublishRefusedError));
     if (confirmed.length > 0) {
       await em.nativeDelete(OutboxEntity, { position: { $in: confirmed.map(({ position }) => position) } });
     }
-    const [rejection] = results.filter((result) => result.status === 'rejected');
+    if (refused.length > 0) {
+      await em.nativeUpdate(
+        OutboxEntity,
+        { position: { $in: refused.map(({ position }) => position) } },
+        { retryAt: new Date(Date.now() + this.options.maxRetryDelayMs) },
+      );
+    }
     return {
       size: rows.length,
-      failure:
-        rejection === undefined
+      refusal:
+        refused.length === 0
           ? undefined
-          : `${rows.length - confirmed.length} of ${rows.length} events were not published: ${messageOf(rejection.reason)}`,
+          : `The broker refused ${refused.length} of ${rows.length} events, retrying them in ${this.options.maxRetryDelayMs} ms: ${messageOf(refused[0].reason)}`,
+      failure:
+        failed.length === 0
+          ? undefined
+          : `${failed.length} of ${rows.length} events were not published: ${messageOf(failed[0].reason)}`,
     };
   }
 
   private async publish(row: OutboxEntity): Promise<void> {
     const { routingKey, content, properties } = toOutboxMessage(row);
     await this.amqpService.publish(routingKey, content, properties);
+  }
+
+  private reportRefusal(refusal: string | undefined): void {
+    if (refusal === undefined || Date.now() < this.nextRefusalWarningAt) {
+      return;
+    }
+    this.nextRefusalWarningAt = Date.now() + REFUSAL_WARNING_INTERVAL_MS;
+    Logger.warn(refusal, OutboxRelay.name);
   }
 
   private report(failure: string | undefined): void {

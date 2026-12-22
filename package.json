@@ -21,7 +21,7 @@
     "ejs": "7.0.2",
     "husky": "9.1.7",
     "lint-staged": "17.6.0",
-    "oxfmt": "0.78.0",
+    "oxfmt": "0.80.0",
     "oxlint": "catalog:",
     "svelte": "catalog:",
     "turbo": "2.11.10",

@@ -51,6 +51,7 @@ jobs:
       - run:
           name: Check formatting
           command: pnpm format:check
+          no_output_timeout: 1m
   <% for (let i = 0; i < buildable_projects.length; i++) { %>
   build-<%= buildable_projects[i].id %>:
     <<: *defaults

@@ -2,12 +2,13 @@ import { Injectable, type OnApplicationShutdown, type Provider } from '@nestjs/c
 import { Test } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
-import { BalanceChangedEvent, MoneyLoadedEvent } from '../../event-declarations';
+import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
 import { EXCHANGE_NAME } from '../../lib/constants';
+import type { DomainEvent } from '../../lib/domain-event';
 import { EventsModule } from '../../lib/events.module';
 import { type DomainEventHandler, OnDomainEvent } from '../../lib/on-domain-event.decorator';
 import { Inspector, TestVhost } from './support/broker';
@@ -18,6 +19,15 @@ class ProjectionHandler implements DomainEventHandler<BalanceChangedEvent> {
   readonly received: BalanceChangedEvent[] = [];
 
   handle(event: BalanceChangedEvent): void {
+    this.received.push(event);
+  }
+}
+
+@OnDomainEvent(SnackBoughtEvent, 'int-snacks')
+class SnackBoughtHandler implements DomainEventHandler<SnackBoughtEvent> {
+  readonly received: SnackBoughtEvent[] = [];
+
+  handle(event: SnackBoughtEvent): void {
     this.received.push(event);
   }
 }
@@ -72,7 +82,7 @@ describe('EventsModule against RabbitMQ', () => {
       payload: { delta: '0.01' },
     });
 
-  const publishBody = (event: BalanceChangedEvent, body: Record<string, unknown>) =>
+  const publishBody = (event: DomainEvent<Record<string, unknown>>, body: Record<string, unknown>) =>
     inspector.publish(EXCHANGE_NAME, `event.${event.eventType}`, EJSON.stringify(body), {
       messageId: event.eventId,
       type: event.eventType,
@@ -133,7 +143,26 @@ describe('EventsModule against RabbitMQ', () => {
     await module.close();
   });
 
-  it('should dead-letter a message of another schema version at its first delivery, without handing it over', async () => {
+  it('should hand over a version 1 event as the current version of its class', async () => {
+    const module = await compile(SnackBoughtHandler);
+    await module.init();
+    const snack = { slotPosition: 1, snackPileQuantity: 9, snackId: Id.generate().value };
+    const event = new SnackBoughtEvent({
+      aggregateId: Id.generate(),
+      aggregateType: AggregateType.SnackMachine,
+      payload: { ...snack, snackPrice: null },
+    });
+
+    await publishBody(event, { ...Object.fromEntries(Object.entries(event)), schemaVersion: 1, payload: snack });
+
+    const handler = module.get(SnackBoughtHandler);
+    await vi.waitFor(() => expect(handler.received).toHaveLength(1));
+    expect(handler.received).toStrictEqual([event]);
+    expect(handler.received[0]?.schemaVersion).toBe(2);
+    await module.close();
+  });
+
+  it('should dead-letter a message of a newer schema version at its first delivery, without handing it over', async () => {
     const module = await compile(ProjectionHandler);
     await module.init();
     await inspector.run((channel) => channel.purgeQueue(deadLetterQueueOf(projectionQueue)));

@@ -14,6 +14,7 @@ import { EventSubscriber } from '../lib/event-subscriber';
 import { EventType } from '../lib/event-type';
 import { InvalidEventError } from '../lib/invalid-event.error';
 import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
+import type { Upcasters } from '../lib/upcaster';
 
 class RecordingHandler<TEvent extends DomainEvent<Record<string, unknown>>> implements DomainEventHandler<TEvent> {
   readonly received: TEvent[] = [];
@@ -45,6 +46,19 @@ class SecondVersionEvent extends DomainEvent<Record<string, never>> {
 
 @OnDomainEvent(SecondVersionEvent, 'second-version')
 class SecondVersionHandler extends RecordingHandler<SecondVersionEvent> {}
+
+class ThirdVersionEvent extends DomainEvent<{ versions: string }> {
+  static override readonly eventType = EventType.AtmDeleted;
+  static override readonly schemaVersion = 3;
+  static override readonly payloadSchema = z.object({ versions: z.string().max(10) });
+  static override readonly upcasters: Upcasters = {
+    1: ({ versions }) => ({ versions: `${String(versions)}, 2` }),
+    2: ({ versions }) => ({ versions: `${String(versions)}, 3` }),
+  };
+}
+
+@OnDomainEvent(ThirdVersionEvent, 'third-version')
+class ThirdVersionHandler extends RecordingHandler<ThirdVersionEvent> {}
 
 @OnDomainEvent(MoneyLoadedEvent, 'per-request')
 class PerRequestHandler extends RecordingHandler<MoneyLoadedEvent> {
@@ -166,14 +180,14 @@ describe('EventSubscriber', () => {
     );
   });
 
-  it('should hand over only messages of the schema version that the event class declares', async () => {
+  it('should hand over the current version, and refuse an older one that the event class has no upcaster for', async () => {
     const module = await bootstrapWith({ providers: [SecondVersionHandler] });
     const subscription = amqpService.subscribe.mock.lastCall?.[0];
     assert(subscription, 'SecondVersionHandler should be subscribed');
     const event = new SecondVersionEvent({ aggregateId: Id.generate(), aggregateType: AggregateType.Atm, payload: {} });
     const body: Record<string, unknown> = EJSON.parse(EJSON.stringify(event));
     const unversionedBody = Object.fromEntries(Object.entries(body).filter(([key]) => key !== 'schemaVersion'));
-    const refusal = new InvalidEventError('atm.created has schema version 1, expected 2');
+    const refusal = new InvalidEventError('atm.created has no upcaster for schema version 1');
 
     await subscription.handler(Buffer.from(EJSON.stringify(event)));
     await expect(subscription.handler(Buffer.from(EJSON.stringify({ ...body, schemaVersion: 1 })))).rejects.toThrow(
@@ -182,6 +196,55 @@ describe('EventSubscriber', () => {
     await expect(subscription.handler(Buffer.from(EJSON.stringify(unversionedBody)))).rejects.toThrow(refusal);
 
     expect(module.get(SecondVersionHandler).received).toStrictEqual([event]);
+  });
+
+  describe('with a handler of an event class at version 3', () => {
+    const versionThree = (versions: string) =>
+      new ThirdVersionEvent({ aggregateId: Id.generate(), aggregateType: AggregateType.Atm, payload: { versions } });
+
+    const unversioned = ({ eventId, eventType, timestamp, aggregateId, aggregateType }: ThirdVersionEvent) => ({
+      eventId,
+      eventType,
+      timestamp,
+      aggregateId,
+      aggregateType,
+    });
+
+    const subscribe = async () => {
+      const module = await bootstrapWith({ providers: [ThirdVersionHandler] });
+      const subscription = amqpService.subscribe.mock.lastCall?.[0];
+      assert(subscription, 'ThirdVersionHandler should be subscribed');
+      return {
+        received: module.get(ThirdVersionHandler).received,
+        deliver: async (body: Record<string, unknown>) => subscription.handler(Buffer.from(EJSON.stringify(body))),
+      };
+    };
+
+    it.each([
+      { name: 'version 1', older: { schemaVersion: 1, payload: { versions: '1' } }, versions: '1, 2, 3' },
+      { name: 'version 1 without its number', older: { payload: { versions: '1' } }, versions: '1, 2, 3' },
+      { name: 'version 2', older: { schemaVersion: 2, payload: { versions: '2' } }, versions: '2, 3' },
+    ])('should hand over an event of $name as version 3, with its upcast payload', async ({ older, versions }) => {
+      const { received, deliver } = await subscribe();
+      const event = versionThree(versions);
+
+      await deliver({ ...unversioned(event), ...older });
+
+      expect(received).toStrictEqual([event]);
+      expect(received[0]).toBeInstanceOf(ThirdVersionEvent);
+    });
+
+    it('should refuse an older event whose upcast payload the schema rejects, without handing it over', async () => {
+      const { received, deliver } = await subscribe();
+      const older = { ...unversioned(versionThree('3')), schemaVersion: 2, payload: { versions: 'too long' } };
+
+      await expect(deliver(older)).rejects.toThrow(
+        new InvalidEventError(
+          'atm.deleted has an invalid payload: ✖ Too big: expected string to have <=10 characters\n  → at versions',
+        ),
+      );
+      expect(received).toStrictEqual([]);
+    });
   });
 
   it('should subscribe one queue after another and stop at the first failure', async () => {

@@ -1,7 +1,8 @@
 import { PrimaryKeyProp } from '@mikro-orm/core';
-import { Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 
 @Entity({ tableName: 'outbox' })
+@Index({ columns: [{ name: 'retryAt', nulls: 'first' }, { name: 'position' }] })
 export class OutboxEntity {
   [PrimaryKeyProp]?: 'position';
 
@@ -19,4 +20,7 @@ export class OutboxEntity {
 
   @Property({ type: 'text' })
   content!: string;
+
+  @Property({ type: 'timestamptz', nullable: true })
+  retryAt!: Date | null;
 }

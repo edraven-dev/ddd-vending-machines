@@ -87,6 +87,7 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 - **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
 - **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
 - **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs.
+- **Schedules:** Redis holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Redis loses its data.
 
 ## CI and Docker
 
@@ -101,7 +102,7 @@ atm, snack-machine and management now stage their events in an `outbox` table in
 The events lib now declares its queues with broker-side retry and its exchange with an alternate exchange. RabbitMQ refuses to redeclare a queue or exchange with other arguments, and an app that hits that refusal does not start. Before deploying the version that introduced this, in each environment:
 
 1. Stop publishing (atm, snack-machine and management traffic), let management and event-store drain their queues, then stop all four apps, so that no old instance declares the exchange again.
-2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Keep `ex.vending-machines.events.dlx` and every `*.dlx` queue.
+2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Their `*.dlx` queues have a length limit now, so handle the messages in them and delete those too. Keep `ex.vending-machines.events.dlx`.
 3. Deploy and start the apps; they declare everything again.
 
 Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Redis volume.

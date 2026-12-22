@@ -43,7 +43,7 @@ export const assertSubscription = async (
   await channel.assertExchange(DEAD_LETTER_EXCHANGE_NAME, 'direct', { durable: true });
   await channel.assertQueue(deadLetterQueue, {
     durable: true,
-    arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' },
+    arguments: { 'x-queue-type': 'quorum', 'x-max-length': maxQueueLength, 'x-overflow': 'drop-head' },
   });
   await channel.bindQueue(deadLetterQueue, DEAD_LETTER_EXCHANGE_NAME, deadLetterRoutingKey);
   await channel.assertQueue(queue, {

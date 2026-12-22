@@ -11,6 +11,7 @@ import { EXCHANGE_NAME } from '../../lib/constants';
 import { EventType } from '../../lib/event-type';
 import { OutboxRelay } from '../../lib/outbox/outbox-relay';
 import { type OutboxRelayModuleOptions, resolveOutboxRelayOptions } from '../../lib/outbox/outbox-relay.options';
+import { OutboxEntity } from '../../lib/outbox/outbox.entity';
 import { Inspector, TestVhost } from './support/broker';
 import { database } from './support/database';
 import { type OutboxApp, type OutboxAppOptions, resetDatabase, startOutboxApp } from './support/outbox-app';
@@ -79,6 +80,16 @@ describe('Relaying the outbox to RabbitMQ', () => {
     });
   };
 
+  const declareFullSubscription = async (queue: string): Promise<void> => {
+    await declareSubscription(queue, 1);
+    await inspector.publish('', queue, 'filler');
+    await inspector.publish('', queue, 'filler');
+  };
+
+  const setRetryAt = async (app: OutboxApp, { eventId }: { eventId: string }, retryAt: Date): Promise<void> => {
+    await app.orm.em.fork().nativeUpdate(OutboxEntity, { eventId }, { retryAt });
+  };
+
   const messagesIn = (queue: string, count: number, timeout = 3_000) =>
     vi.waitFor(async () => expect(await inspector.messageCount(queue)).toBe(count), { timeout });
 
@@ -99,6 +110,8 @@ describe('Relaying the outbox to RabbitMQ', () => {
   const idsOf = (items: readonly { eventId: string }[]): string[] => items.map(({ eventId }) => eventId);
 
   const messageIdOf = ({ properties }: GetMessage): string => String(properties.messageId);
+
+  const retryTimesOf = (rows: readonly OutboxEntity[]) => rows.map(({ retryAt }) => retryAt);
 
   const relayWarnings = () =>
     logs.warn.mock.calls.filter(
@@ -200,10 +213,8 @@ describe('Relaying the outbox to RabbitMQ', () => {
 
     it('should keep the row of an event that the broker nacks, and publish it once its queue has room', async () => {
       const app = await start();
-      await declareSubscription('q.relay.full', 1);
+      await declareFullSubscription('q.relay.full');
       await bindQueue('q.relay.room', EventType.MoneyUnloaded);
-      await inspector.publish('', 'q.relay.full', 'filler');
-      await inspector.publish('', 'q.relay.full', 'filler');
       const nacked = moneyLoaded();
       const confirmed = moneyUnloaded();
 
@@ -214,7 +225,8 @@ describe('Relaying the outbox to RabbitMQ', () => {
         { timeout: 3_000 },
       );
       expect(idsOf(await app.rows())).toStrictEqual([nacked.eventId]);
-      expect(loggedWith(logs.warn, '1 of 2 events were not published')).toBe(true);
+      expect(loggedWith(logs.warn, 'The broker refused 1 of 2 events, retrying them in 400 ms')).toBe(true);
+      expect(relayWarnings()).toStrictEqual([]);
       await messagesIn('q.relay.room', 1);
       expect((await takeAll('q.relay.room')).map(messageIdOf)).toStrictEqual([confirmed.eventId]);
       await inspector.run((channel) => channel.purgeQueue('q.relay.full'));
@@ -226,10 +238,8 @@ describe('Relaying the outbox to RabbitMQ', () => {
 
     it('should deliver an event to a queue with room while another queue of its routing key is full, and again with the same id once that one has room', async () => {
       const app = await start();
-      await declareSubscription('q.relay.fan-out.full', 1);
+      await declareFullSubscription('q.relay.fan-out.full');
       await bindQueue('q.relay.fan-out.room');
-      await inspector.publish('', 'q.relay.fan-out.full', 'filler');
-      await inspector.publish('', 'q.relay.fan-out.full', 'filler');
       const publish = app.amqpService.publish.bind(app.amqpService);
       const fullQueuePurged = deferred();
       vi.spyOn(app.amqpService, 'publish')
@@ -255,6 +265,41 @@ describe('Relaying the outbox to RabbitMQ', () => {
       await outboxEmptied(app);
       expect((await takeAll('q.relay.fan-out.full')).map(messageIdOf)).toStrictEqual([event.eventId]);
       expect((await takeAll('q.relay.fan-out.room')).map(messageIdOf)).toStrictEqual([event.eventId, event.eventId]);
+    });
+
+    it('should publish at once the events behind more refused ones than a batch holds', async () => {
+      const app = await start({ relay: { batchSize: 2, pollIntervalMs: 60_000, maxRetryDelayMs: 60_000 } });
+      await declareFullSubscription('q.relay.blocked');
+      await bindQueue('q.relay.behind', EventType.MoneyUnloaded);
+      const refused = Array.from({ length: 5 }, () => moneyLoaded());
+      const behind = moneyUnloaded();
+
+      await app.record([...refused, behind]);
+
+      await messagesIn('q.relay.behind', 1);
+      expect((await takeAll('q.relay.behind')).map(messageIdOf)).toStrictEqual([behind.eventId]);
+      await vi.waitFor(async () => expect(idsOf(await app.rows())).toStrictEqual(idsOf(refused)));
+      expect(retryTimesOf(await app.rows())).toStrictEqual(refused.map(() => expect.any(Date)));
+      expect(relayWarnings()).toStrictEqual([]);
+    });
+
+    it('should publish new events first, then the refused ones that are due, and leave the others waiting', async () => {
+      const writer = await start({ relay: false });
+      const [justDue, longDue, waiting, fresh] = [moneyLoaded(), moneyLoaded(), moneyLoaded(), moneyLoaded()];
+      await writer.record([justDue, longDue, waiting, fresh]);
+      await setRetryAt(writer, justDue, new Date(Date.now() - 1_000));
+      await setRetryAt(writer, longDue, new Date(Date.now() - 60_000));
+      const waitsUntil = new Date(Date.now() + 60_000);
+      await setRetryAt(writer, waiting, waitsUntil);
+      await bindQueue('q.relay.order');
+
+      await start({ relay: { batchSize: 1 } });
+
+      await messagesIn('q.relay.order', 3);
+      await vi.waitFor(async () => expect(idsOf(await writer.rows())).toStrictEqual([waiting.eventId]));
+      await sleep(300);
+      expect((await takeAll('q.relay.order')).map(messageIdOf)).toStrictEqual(idsOf([fresh, longDue, justDue]));
+      expect(retryTimesOf(await writer.rows())).toStrictEqual([waitsUntil]);
     });
 
     it('should publish a persistent JSON message with the id, type and time of the event and its extended JSON', async () => {
@@ -330,6 +375,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
       expect(idsOf(await app.rows())).toStrictEqual(idsOf(events));
       await vi.waitFor(() => expect(relayWarnings()).toHaveLength(1), { timeout: 5_000 });
       expect(idsOf(await app.rows())).toStrictEqual(idsOf(events));
+      expect(retryTimesOf(await app.rows())).toStrictEqual([null, null, null]);
       await proxy.start();
 
       await messagesIn('q.relay.unreachable', 3, 5_000);
@@ -451,6 +497,27 @@ describe('Relaying the outbox to RabbitMQ', () => {
       expect(secondPublishes).toHaveBeenCalled();
     });
 
+    it('should let neither relay publish a refused event again before its retry time', async () => {
+      const relay = { pollIntervalMs: 50, maxRetryDelayMs: 1_500 };
+      const app = await start({ relay });
+      await declareFullSubscription('q.relay.retry-time');
+      const publishedAt: number[] = [];
+      for (const service of [app.amqpService, await startSecondRelay(app, relay)]) {
+        const publish = service.publish.bind(service);
+        vi.spyOn(service, 'publish').mockImplementation(async (...args) => {
+          publishedAt.push(Date.now());
+          await publish(...args);
+        });
+      }
+
+      await app.record([moneyLoaded()]);
+
+      await vi.waitFor(() => expect(publishedAt).toHaveLength(3), { timeout: 8_000 });
+      const [first, second, third] = publishedAt;
+      expect(second - first).toBeGreaterThanOrEqual(1_500);
+      expect(third - second).toBeGreaterThanOrEqual(1_500);
+    });
+
     it('should let the second relay publish the rows that a stuck relay has not locked, and keep commands fast', async () => {
       const proxy = await stoppedProxy();
       const app = await start({
@@ -525,5 +592,22 @@ describe('Relaying the outbox to RabbitMQ', () => {
       await outboxEmptied(next);
       expect((await takeAll('q.relay.next-start')).map(messageIdOf)).toStrictEqual([event.eventId]);
     });
+  });
+
+  it('should index the events in the order that the relay takes them', async () => {
+    const app = await start({ relay: false });
+
+    await expect(
+      app.orm.em
+        .getConnection()
+        .execute(
+          "select indexdef from pg_indexes where schemaname = 'public' and indexname = 'outbox_retry_at_position_index'",
+        ),
+    ).resolves.toStrictEqual([
+      {
+        indexdef:
+          'CREATE INDEX outbox_retry_at_position_index ON public.outbox USING btree (retry_at NULLS FIRST, "position")',
+      },
+    ]);
   });
 });

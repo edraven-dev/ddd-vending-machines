@@ -42,5 +42,7 @@ export const messageOf = (error: unknown): string => {
 export const replyCodeOf = (error: unknown): number | undefined =>
   error instanceof Error && 'code' in error && typeof error.code === 'number' ? error.code : undefined;
 
+export const isNack = (error: unknown): boolean => error instanceof Error && error.message === 'message nacked';
+
 export const isIllegalOperation = (error: unknown): boolean =>
   error instanceof Error && error.name === 'IllegalOperationError';

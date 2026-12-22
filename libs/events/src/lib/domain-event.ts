@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AggregateType } from './aggregate-type';
 import type { EventType } from './event-type';
 import { schemaVersionSchema } from './payload-schemas';
+import type { Upcasters } from './upcaster';
 
 export interface IDomainEvent<T extends Record<string, unknown>> {
   eventId: string;
@@ -19,6 +20,7 @@ export abstract class DomainEvent<T extends Record<string, unknown>> implements 
   static readonly eventType: EventType;
   static readonly schemaVersion: number;
   static readonly payloadSchema: z.ZodType<Record<string, unknown>>;
+  static readonly upcasters?: Upcasters;
 
   public readonly eventId: string = randomUUIDv7();
   public readonly eventType: EventType;

@@ -6,16 +6,16 @@ Domain events between the apps: staged in a transactional outbox, carried by Rab
 
 An app imports `EventsModule.forRoot({ appName, url })`. event-store, which only consumes, imports `AmqpModule.forRoot({ appName, url })` from `@vending-machines/events/amqp`. The other options have defaults:
 
-| Option                                                 | Default                                                      | Meaning                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------ | ------------------------------------------------------- |
-| `prefetch`                                             | 10                                                           | Messages a subscription handles at a time               |
-| `retry`                                                | `{ deliveryLimit: 15, minDelayMs: 2000, maxDelayMs: 60000 }` | Redelivery after a failure, see below                   |
-| `maxQueueLength`                                       | 100000                                                       | Messages a subscription's queue holds, see below        |
-| `publishTimeoutMs`                                     | 10000                                                        | How long a publish waits for the broker's confirm       |
-| `startupTimeoutMs`                                     | 10000                                                        | How long startup waits for the first connection attempt |
-| `shutdownTimeoutMs`                                    | 10000                                                        | How long shutdown waits for running handlers            |
-| `connectTimeoutMs`                                     | 5000                                                         | TCP connect and AMQP handshake timeout                  |
-| `heartbeatIntervalInSeconds`, `reconnectTimeInSeconds` | 5, 5                                                         | Connection heartbeat and reconnect delay                |
+| Option                                                 | Default                                                      | Meaning                                                                    |
+| ------------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| `prefetch`                                             | 10                                                           | Messages a subscription handles at a time                                  |
+| `retry`                                                | `{ deliveryLimit: 15, minDelayMs: 2000, maxDelayMs: 60000 }` | Redelivery after a failure, see below                                      |
+| `maxQueueLength`                                       | 100000                                                       | Messages a subscription's queue and its `*.dlx` queue each hold, see below |
+| `publishTimeoutMs`                                     | 10000                                                        | How long a publish waits for the broker's confirm                          |
+| `startupTimeoutMs`                                     | 10000                                                        | How long startup waits for the first connection attempt                    |
+| `shutdownTimeoutMs`                                    | 10000                                                        | How long shutdown waits for running handlers                               |
+| `connectTimeoutMs`                                     | 5000                                                         | TCP connect and AMQP handshake timeout                                     |
+| `heartbeatIntervalInSeconds`, `reconnectTimeInSeconds` | 5, 5                                                         | Connection heartbeat and reconnect delay                                   |
 
 Each app opens two connections, named `<app>:publisher` and `<app>:consumer`; the consumer connection opens only when the app subscribes to something. management and event-store, which own the queues, read `maxQueueLength` from `AMQP_MAX_QUEUE_LENGTH`.
 
@@ -25,11 +25,11 @@ An app that publishes also uses the outbox (`@vending-machines/events/outbox`, b
 - its `AppModule` imports `OutboxRelayModule.forRoot()`;
 - its MikroORM CLI config lists `OutboxEntity` in `entities` and `entitiesTs`, and `pnpm --filter <app> migration:generate AddOutbox` creates the `outbox` table.
 
-| Option            | Default | Meaning                                                                             |
-| ----------------- | ------- | ----------------------------------------------------------------------------------- |
-| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                         |
-| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once |
-| `maxRetryDelayMs` | 30000   | Longest wait after a failed batch; the wait doubles from `pollIntervalMs`           |
+| Option            | Default | Meaning                                                                                                         |
+| ----------------- | ------- | --------------------------------------------------------------------------------------------------------------- |
+| `pollIntervalMs`  | 1000    | How often the relay looks for events when no commit woke it                                                     |
+| `batchSize`       | 100     | Events locked and published per batch; a full batch is followed by the next at once                             |
+| `maxRetryDelayMs` | 30000   | How long a refused event waits; also the longest wait after a failed batch, which doubles from `pollIntervalMs` |
 
 ## Publishing
 
@@ -43,17 +43,36 @@ atm.uncommit();
 
 `delete` takes the aggregate for the same reason. `Outbox.persist` goes through the unit of work, so like any repository call it needs a request context or a transaction, and it refuses anything that is not a `DomainEvent`.
 
-The relay publishes the rows after their transaction commits: at once, woken by the commit, and every `pollIntervalMs` otherwise. A batch locks up to `batchSize` rows with `for update skip locked`, so replicas never take the same row, publishes them concurrently, each confirmed by the broker or failed within `publishTimeoutMs`, and deletes the confirmed rows in the same transaction. The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON: `eventId`, `eventType`, `schemaVersion`, `timestamp`, `aggregateId`, `aggregateType` and `payload`.
+The relay publishes the rows after their transaction commits: at once, woken by the commit, and every `pollIntervalMs` otherwise. A batch locks up to `batchSize` rows with `for update skip locked`, so replicas never take the same row, publishes them concurrently, each confirmed by the broker or failed within `publishTimeoutMs`, and deletes the confirmed rows in the same transaction. When the broker refuses an event, its row gets a `retry_at` that is `maxRetryDelayMs` ahead; until then batches skip it, and rows that were never refused go first. Any other failure makes the whole relay back off.
+
+The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON: `eventId`, `eventType`, `schemaVersion`, `timestamp`, `aggregateId`, `aggregateType` and `payload`.
 
 Each event class declares a static `eventType`, `schemaVersion` and zod `payloadSchema`; the constructor refuses a payload the schema rejects.
 
 ### Schema versions
 
-`schemaVersion` is the version of the event type's payload schema. A consumer hands over only messages of its class's version and sends any other version to `<queue>.dlx` at once, so a payload whose meaning changed is never read with the old schema. A message without `schemaVersion` (written before versions existed) counts as version 1.
+`schemaVersion` is the version of the event type's payload schema. A message without it (written before versions existed) counts as version 1.
 
-- Adding an optional field keeps the version. Any other payload change bumps it.
-- A consumer accepts exactly one version, so a bump is a stop-and-drain deploy: stop command traffic, wait until the outboxes and queues are empty, deploy every app, then move dead-lettered events back. Accepting older versions (upcasting) would allow rolling bumps but does not exist yet.
-- `event-schema-versions.spec.ts` snapshots each payload schema under `<eventType>@<schemaVersion>`, so a schema change without a bump fails that test.
+An event class declares an upcaster for each older version: a function that turns that version's payload into the next one's. A consumer runs an older message through them in order, checks the result with `payloadSchema`, and hands its handler an event of the current version:
+
+```ts
+export class SnackBoughtEvent extends DomainEvent<SnackBoughtEventPayload> {
+  static override readonly eventType = EventType.SnackBought;
+  static override readonly schemaVersion = 2;
+  static override readonly payloadSchema = payloadSchema;
+  static override readonly upcasters: Upcasters = {
+    1: (payload) => ({ snackPrice: null, ...payload }),
+  };
+}
+```
+
+This one is an example. It treats version 1 as having no price, so `snackPrice` is `null` (unknown) when the message has none, and a version 1 message that does have a price keeps it.
+
+A message goes to `<queue>.dlx` at once when its version is newer than the class, when an upcaster is missing or throws, or when the schema rejects the result. event-store saves every event in the version it was sent in.
+
+- Adding an optional field keeps the version. Any other payload change bumps it and needs an upcaster.
+- Deploy the apps that handle the event before the ones that publish it. A consumer that gets a version newer than its class dead-letters it; move those messages back once it is deployed.
+- `event-schema-versions.spec.ts` snapshots each payload schema under `<eventType>@<schemaVersion>`, so a schema change without a bump fails that test. A bump without an upcaster fails it too.
 
 ## Handling
 
@@ -72,25 +91,25 @@ Provide the class in a module. It consumes from its own queue, `q.<app>.<eventTy
 
 - **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the inbox (`@vending-machines/events/inbox`) in the handler's transaction.
 - **RabbitMQ down.** Commands still succeed. Their events wait in the outbox and go out once the broker is back; the relay retries at least every `maxRetryDelayMs`.
-- **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: the events wait in the outbox and go out once the consumer catches up, and queues that already received them get them again on each retry, so handlers must dedupe.
+- **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: those events wait in the outbox, retried every `maxRetryDelayMs` until the consumer catches up, and the others go out as usual. Queues that already received a refused event get it again on each retry, so handlers must dedupe.
 - **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.
 - **Retries.** When a handler throws, the broker redelivers the message after `minDelayMs` × attempt, at most `maxDelayMs` (2, 4, 6 … 30 s with the defaults), and moves it to `<queue>.dlx` after `deliveryLimit` retries (16 deliveries, about 4 minutes). A lost connection counts as a failed attempt for the messages in flight.
-- **Invalid events.** A message that is not an event, has another event type or schema version, or a payload its schema rejects goes to `<queue>.dlx` at once.
+- **Invalid events.** A message that is not an event, has another event type, a schema version that cannot be upcast, or a payload its schema rejects goes to `<queue>.dlx` at once.
 - **Shutdown.** The app stops consuming, waits up to `shutdownTimeoutMs` for running handlers, and then closes; anything not acked is redelivered.
 - **Startup.** An app whose queue or exchange arguments the broker refuses does not start, and logs the broker's reason. An app that cannot reach the broker starts anyway and subscribes once the broker is back; event-store reports not ready meanwhile.
 
 ## Topology
 
 - `ex.vending-machines.events` (topic), with the alternate exchange `ex.vending-machines.events.unrouted` (fanout) and its queue `q.unrouted`, which keeps events that no queue is bound for. Its length limit is fixed, because every app declares it.
-- One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `*.dlx` queues have no length limit.
+- One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `<queue>.dlx` queue has the same length limit, but drops its oldest message when it is full, so it never holds back its queue.
 
-The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
+The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. `maxQueueLength` also applies to the `*.dlx` queues, so empty and delete those too. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
 
 ## Operating
 
-- Watch the `*.dlx` queues and `q.unrouted`. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
-- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
-- An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox. Each batch that holds it fails, so the relay backs off to one batch every `maxRetryDelayMs` and the other events wait up to that long. Fix the cause and it goes out on its own; deleting its row drops the event.
+- Watch the `*.dlx` queues and `q.unrouted`. A full `*.dlx` queue loses its oldest message with every new one, and RabbitMQ logs nothing. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
+- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, count(retry_at) as refused, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs the reason. For refused events that is `The broker refused n of m events, retrying them in … ms: <reason>`, at most once every 5 minutes. For anything else it is `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
+- An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox and is published again every `maxRetryDelayMs`. It holds back no other event. Fix the cause and it goes out on its own; deleting its row drops the event.
 - Watch each queue's depth against its limit. A full queue means its consumer is down or too slow; a growing `q.unrouted` means `q.event-store` is missing.
 - management prunes inbox records older than 30 days once a day (`PRUNE_INBOX_CRON`, default `0 3 * * *`) through `Inbox.prune(olderThan)`. Move dead letters back within those 30 days: a redriven duplicate whose record was already pruned would be applied a second time.
 - `GET /api/health/ready` of event-store reports `rabbitmq` down with the reasons: the publisher's state, and each subscription's state or the broker's last refusal. atm, snack-machine and management don't check RabbitMQ.

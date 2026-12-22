@@ -23,12 +23,15 @@ describe('AMQP topology', () => {
     queue: 'q.management.atm.balance-changed.head-office-balance',
     routingKey: 'event.atm.balance-changed',
   };
-  const deadLetterQueueDeclarations = [
+  const deadLetterQueueDeclarations = (maxLength: number) => [
     ['assertExchange', 'ex.vending-machines.events.dlx', 'direct', { durable: true }],
     [
       'assertQueue',
       'q.management.atm.balance-changed.head-office-balance.dlx',
-      { durable: true, arguments: { 'x-queue-type': 'quorum', 'x-overflow': 'drop-head' } },
+      {
+        durable: true,
+        arguments: { 'x-queue-type': 'quorum', 'x-max-length': maxLength, 'x-overflow': 'drop-head' },
+      },
     ],
     [
       'bindQueue',
@@ -78,11 +81,11 @@ describe('AMQP topology', () => {
   });
 
   describe('assertSubscription', () => {
-    it('should declare the dead-letter queue as the previous version did, then the queue with broker-side retry and the default length limit', async () => {
+    it('should declare a dead-letter queue that drops its oldest message when full, then the queue with broker-side retry, both with the default length limit', async () => {
       await assertSubscription(channel, subscription, defaults);
 
       expect(calls).toStrictEqual([
-        ...deadLetterQueueDeclarations,
+        ...deadLetterQueueDeclarations(100_000),
         [
           'assertQueue',
           'q.management.atm.balance-changed.head-office-balance',
@@ -106,14 +109,14 @@ describe('AMQP topology', () => {
       ]);
     });
 
-    it('should give the queue the retry policy and the length limit it is configured with, and the dead-letter queue neither', async () => {
+    it('should give the queue the retry policy and the length limit it is configured with, and the dead-letter queue only the limit', async () => {
       await assertSubscription(channel, subscription, {
         retry: { deliveryLimit: 3, minDelayMs: 100, maxDelayMs: 500 },
         maxQueueLength: 7,
       });
 
       expect(calls).toStrictEqual([
-        ...deadLetterQueueDeclarations,
+        ...deadLetterQueueDeclarations(7),
         [
           'assertQueue',
           'q.management.atm.balance-changed.head-office-balance',

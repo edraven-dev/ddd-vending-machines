@@ -5,7 +5,8 @@ import { EXCHANGE_NAME } from '../constants';
 import { loggingContextOf, openConnection } from './amqp-connection';
 import type { AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
-import { deferred, messageOf, replyCodeOf, settleWithin } from './amqp.util';
+import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
+import { PublishRefusedError } from './publish-refused.error';
 
 export type PublishProperties = Pick<Options.Publish, 'messageId' | 'type' | 'timestamp' | 'headers'>;
 
@@ -81,7 +82,8 @@ export class AmqpPublisher {
     try {
       await publishing;
     } catch (error) {
-      throw new Error(`Publishing ${routingKey} failed: ${messageOf(error)}`, { cause: error });
+      const message = `Publishing ${routingKey} failed: ${messageOf(error)}`;
+      throw isNack(error) ? new PublishRefusedError(message, { cause: error }) : new Error(message, { cause: error });
     } finally {
       this.pending.delete(publishing);
     }

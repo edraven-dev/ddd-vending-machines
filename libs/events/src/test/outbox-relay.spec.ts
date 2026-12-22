@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import type { Mock, MockInstance } from 'vitest';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { type Deferred, deferred } from '../lib/amqp/amqp.util';
+import { PublishRefusedError } from '../lib/amqp/publish-refused.error';
 import { OutboxRelay } from '../lib/outbox/outbox-relay';
 import { OUTBOX_RELAY_OPTIONS, type OutboxRelayOptions } from '../lib/outbox/outbox-relay.options';
 import { OutboxWakeSubscriber } from '../lib/outbox/outbox-wake.subscriber';
@@ -13,6 +14,7 @@ import { anOutboxRow, FakeOutboxTable } from './support/fake-outbox';
 const defaults: OutboxRelayOptions = { pollIntervalMs: 1_000, batchSize: 100, maxRetryDelayMs: 30_000 };
 const context = 'OutboxRelay';
 const connectionLost = 'Connection terminated unexpectedly';
+const aRefusal = () => new PublishRefusedError('Publishing event.atm.created failed: message nacked');
 
 describe('OutboxRelay', () => {
   let table: FakeOutboxTable;
@@ -41,6 +43,18 @@ describe('OutboxRelay', () => {
     amqpService.publish.mockReturnValueOnce(publish.promise);
     return publish;
   };
+
+  const refuse = (...positions: number[]): void => {
+    const refused = positions.map((position) => anOutboxRow(position).eventId);
+    amqpService.publish.mockImplementation(async (_routingKey, _content, properties) => {
+      if (properties?.messageId !== undefined && refused.includes(properties.messageId)) {
+        throw aRefusal();
+      }
+    });
+  };
+
+  const publishedPositions = (): number[] =>
+    amqpService.publish.mock.calls.map(([, , properties]) => Number(properties?.messageId?.slice(-12)));
 
   const wakeSubscriber = (): OutboxWakeSubscriber => {
     const [subscriber] = table.subscribers;
@@ -200,7 +214,7 @@ describe('OutboxRelay', () => {
       table.insert(1, 2, 3);
       amqpService.publish
         .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('Publishing event.atm.created failed: message nacked'))
+        .mockRejectedValueOnce(new Error('Publishing event.atm.created failed: timeout'))
         .mockResolvedValueOnce(undefined);
       const relay = await createRelay();
 
@@ -210,7 +224,7 @@ describe('OutboxRelay', () => {
       expect(table.statements).toStrictEqual(['begin', 'select', 'delete 1, 3', 'commit']);
       expect(table.positions).toStrictEqual([2n]);
       expect(logWarn).toHaveBeenCalledExactlyOnceWith(
-        'Relaying the outbox failed (attempt 1), retrying in 1000 ms: 1 of 3 events were not published: Publishing event.atm.created failed: message nacked',
+        'Relaying the outbox failed (attempt 1), retrying in 1000 ms: 1 of 3 events were not published: Publishing event.atm.created failed: timeout',
         context,
       );
     });
@@ -240,10 +254,14 @@ describe('OutboxRelay', () => {
       await vi.advanceTimersByTimeAsync(1_000);
 
       expect(table.batchStarts).toStrictEqual([0, 0, 0, 1_000]);
-      expect(table.find).toHaveBeenCalledWith(
+      expect(table.find).toHaveBeenLastCalledWith(
         OutboxEntity,
-        {},
-        { orderBy: { position: 'asc' }, limit: 2, lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE },
+        { $or: [{ retryAt: null }, { retryAt: { $lte: new Date(1_000) } }] },
+        {
+          orderBy: [{ retryAt: 'asc nulls first' }, { position: 'asc' }],
+          limit: 2,
+          lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE,
+        },
       );
       expect(table.nativeDelete.mock.calls).toStrictEqual([
         [OutboxEntity, { position: { $in: [1n, 2n] } }],
@@ -265,6 +283,193 @@ describe('OutboxRelay', () => {
       await vi.advanceTimersByTimeAsync(1);
 
       expect(table.batchStarts).toStrictEqual([0, 1_000]);
+    });
+  });
+
+  describe('refused events', () => {
+    it('should set a refused event aside for maxRetryDelayMs, without backing off', async () => {
+      table.insert(1, 2, 3);
+      amqpService.publish.mockRejectedValueOnce(aRefusal());
+      const relay = await createRelay({ maxRetryDelayMs: 5_000 });
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table.statements).toStrictEqual(['begin', 'select', 'delete 2, 3', 'retry 1 at 5000', 'commit']);
+      expect(table.nativeUpdate).toHaveBeenCalledExactlyOnceWith(
+        OutboxEntity,
+        { position: { $in: [1n] } },
+        { retryAt: new Date(5_000) },
+      );
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(table.batchStarts).toStrictEqual([0, 1_000, 2_000, 3_000, 4_000]);
+      expect(publishedPositions()).toStrictEqual([1, 2, 3]);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(publishedPositions()).toStrictEqual([1, 2, 3, 1]);
+      expect(table.positions).toStrictEqual([]);
+      expect(logInfo).not.toHaveBeenCalled();
+    });
+
+    it('should set an event aside again each time it is refused', async () => {
+      table.insert(1);
+      refuse(1);
+      const relay = await createRelay({ maxRetryDelayMs: 5_000 });
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(table.statements.filter((statement) => statement.startsWith('retry'))).toStrictEqual([
+        'retry 1 at 5000',
+        'retry 1 at 10000',
+        'retry 1 at 15000',
+      ]);
+      expect(table.positions).toStrictEqual([1n]);
+    });
+
+    it('should publish the events behind more refused ones than a batch holds at once', async () => {
+      table.insert(1, 2, 3, 4, 5, 6);
+      refuse(1, 2, 3, 4, 5);
+      const relay = await createRelay({ batchSize: 2 });
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(table.batchStarts).toStrictEqual([0, 0, 0, 0]);
+      expect(publishedPositions()).toStrictEqual([1, 2, 3, 4, 5, 6]);
+      expect(table.positions).toStrictEqual([1n, 2n, 3n, 4n, 5n]);
+    });
+
+    it('should publish a new event before refused ones that are due, and those in the order they became due', async () => {
+      const [first, second] = table.insert(1, 2, 3);
+      first.retryAt = new Date(0);
+      second.retryAt = new Date(-1);
+      const relay = await createRelay({ batchSize: 1 });
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(publishedPositions()).toStrictEqual([3, 2, 1]);
+    });
+
+    it('should publish a new event at once when woken while a refused one waits', async () => {
+      table.insert(1);
+      refuse(1);
+      const relay = await createRelay();
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(300);
+      table.insert(2);
+
+      relay.wake();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(publishedPositions()).toStrictEqual([1, 2]);
+      expect(table.batchStarts).toStrictEqual([0, 300]);
+    });
+
+    it('should settle each event by its own result when a batch has confirmed, refused and failed ones', async () => {
+      table.insert(1, 2, 3, 4);
+      amqpService.publish
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(aRefusal())
+        .mockRejectedValueOnce(new Error('Publishing event.atm.created failed: timeout'))
+        .mockResolvedValueOnce(undefined);
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(table.statements).toStrictEqual(['begin', 'select', 'delete 1, 4', 'retry 2 at 30000', 'commit']);
+      expect(table.rows.map(({ position, retryAt }) => [position, retryAt])).toStrictEqual([
+        [2n, new Date(30_000)],
+        [3n, null],
+      ]);
+      expect(logWarn.mock.calls).toStrictEqual([
+        [
+          'The broker refused 1 of 4 events, retrying them in 30000 ms: Publishing event.atm.created failed: message nacked',
+          context,
+        ],
+        [
+          'Relaying the outbox failed (attempt 1), retrying in 1000 ms: 1 of 4 events were not published: Publishing event.atm.created failed: timeout',
+          context,
+        ],
+      ]);
+    });
+
+    it.each(['timeout', 'channel closed', 'the publisher is not open'])(
+      'should back off and set no event aside when publishing fails with "%s"',
+      async (reason) => {
+        table.insert(1, 2);
+        amqpService.publish.mockRejectedValue(new Error(`Publishing event.atm.created failed: ${reason}`));
+        const relay = await createRelay();
+
+        relay.onApplicationBootstrap();
+        await vi.advanceTimersByTimeAsync(3_000);
+
+        expect(table.batchStarts).toStrictEqual([0, 1_000, 3_000]);
+        expect(table.nativeUpdate).not.toHaveBeenCalled();
+        expect(table.rows.map(({ retryAt }) => retryAt)).toStrictEqual([null, null]);
+        expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+          expect.stringMatching(/^Relaying the outbox failed \(attempt 1\)/),
+          context,
+        );
+      },
+    );
+
+    it('should roll the batch back and retry it when setting an event aside fails', async () => {
+      table.insert(1, 2);
+      amqpService.publish.mockRejectedValueOnce(aRefusal());
+      table.nativeUpdate.mockRejectedValueOnce(new Error(connectionLost));
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(table.statements).toStrictEqual(['begin', 'select', 'delete 2', 'rollback']);
+      expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+        `Relaying the outbox failed (attempt 1), retrying in 1000 ms: ${connectionLost}`,
+        context,
+      );
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(table.batchStarts).toStrictEqual([0, 1_000]);
+      expect(table.positions).toStrictEqual([]);
+      expect(logInfo).toHaveBeenCalledExactlyOnceWith(
+        'Relaying the outbox works again after 1 failed attempt',
+        context,
+      );
+    });
+
+    it('should warn about the first refusal at once, and about later ones at most every 5 minutes', async () => {
+      table.insert(1, 2);
+      refuse(1, 2);
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
+      expect(logWarn).toHaveBeenCalledExactlyOnceWith(
+        'The broker refused 2 of 2 events, retrying them in 30000 ms: Publishing event.atm.created failed: message nacked',
+        context,
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(logWarn).toHaveBeenCalledTimes(2);
+      expect(publishedPositions().length).toBeGreaterThan(20);
+    });
+
+    it('should count a batch with nothing but refused events as working again after a failed one', async () => {
+      table.insert(1);
+      amqpService.publish
+        .mockRejectedValueOnce(new Error('Publishing event.atm.created failed: timeout'))
+        .mockRejectedValueOnce(aRefusal());
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(table.batchStarts).toStrictEqual([0, 1_000, 2_000]);
+      expect(logInfo).toHaveBeenCalledExactlyOnceWith(
+        'Relaying the outbox works again after 1 failed attempt',
+        context,
+      );
     });
   });
 
