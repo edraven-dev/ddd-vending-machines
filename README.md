@@ -87,6 +87,7 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 - **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
 - **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
 - **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs.
+- **Schedules:** Redis holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Redis loses its data.
 
 ## CI and Docker
 
