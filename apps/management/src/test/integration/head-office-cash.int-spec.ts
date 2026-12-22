@@ -124,6 +124,10 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
   const secondsAfter = (date: Date, seconds: number): Date => new Date(date.getTime() + seconds * 1_000);
 
+  const updateStoredMove = async (id: string, data: Partial<Pick<StoredMove, 'attempts' | 'lastAttemptAt'>>) => {
+    await expect(orm.em.fork().nativeUpdate(CashMoveEntity, { id }, data)).resolves.toBe(1);
+  };
+
   const lockWaiters = async (): Promise<number> => {
     const [row]: unknown[] = await orm.em
       .getConnection()
@@ -261,7 +265,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
             headOfficeId: headOfficeId.value,
             machineId: atmId.value,
             money: initialCoinsAndNotes,
-            attempts: 0,
+            attempts: 1,
           },
         ],
       ]);
@@ -395,7 +399,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
             headOfficeId: headOfficeId.value,
             machineId: snackMachineId.value,
             money: noCoinsAndNotes,
-            attempts: 0,
+            attempts: 1,
           },
         ],
       ]);
@@ -477,6 +481,31 @@ describe('Head-office cash moves against PostgreSQL', () => {
       const { cash } = await storedHeadOffice();
       expect(cash).toStrictEqual(Money.add(initialCash, Money.FiveDollar));
       await expect(storedMoves()).resolves.toStrictEqual([]);
+    });
+
+    it('should let only one of two runs claim a move, and count one attempt', async () => {
+      const { id } = await cashMoves.startLoadToAtm(headOfficeId, atmId);
+      await updateStoredMove(id.value, { lastAttemptAt: secondsAfter(new Date(), -60) });
+      const before = secondsAfter(new Date(), -30);
+      const saved = deferred();
+      const released = deferred();
+      releases.push(released.resolve);
+      const save = cashMoveRepository.save.bind(cashMoveRepository);
+      vi.spyOn(cashMoveRepository, 'save').mockImplementationOnce(async (move) => {
+        await save(move);
+        saved.resolve();
+        await released.promise;
+      });
+
+      const first = inBackground(cashMoves.claim(id, before));
+      await Promise.race([saved.promise, first]);
+      const second = inBackground(cashMoves.claim(id, before));
+      await waitUntilBlocked(second);
+      released.resolve();
+
+      await expect(first).resolves.toMatchObject({ id, attempts: 2 });
+      await expect(second).resolves.toBeNull();
+      await expect(theOnlyStoredMove()).resolves.toMatchObject({ id: id.value, attempts: 2 });
     });
 
     it('should move the cash once when two loads of one head office start at the same time', async () => {
@@ -602,20 +631,33 @@ describe('Head-office cash moves against PostgreSQL', () => {
   });
 
   describe('retrying', () => {
-    it('should credit an unload once when finishing it failed after the snack machine answered, and it is retried', async () => {
+    it('should count every attempt that fails after the snack machine answered, then credit the unload once', async () => {
       snackMachineClient.unloadMoney.mockImplementation(async () => ({ money: [0, 0, 0, 0, 1, 0] }));
-      vi.spyOn(cashMoveRepository, 'delete').mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
+      const connectionLost = new Error('Connection terminated unexpectedly');
+      vi.spyOn(cashMoveRepository, 'delete')
+        .mockRejectedValueOnce(connectionLost)
+        .mockRejectedValueOnce(connectionLost);
 
-      await expect(unloadCashFromSnackMachine()).rejects.toThrow('Connection terminated unexpectedly');
+      await expect(unloadCashFromSnackMachine()).rejects.toBe(connectionLost);
 
       const pending = await theOnlyStoredMove();
-      expect(pending.attempts).toBe(0);
-      const { cash: cashAfterTheFailure } = await storedHeadOffice();
-      expect(cashAfterTheFailure).toStrictEqual(initialCash);
+      expect(pending.attempts).toBe(1);
+      const firstRetryAt = secondsAfter(pending.lastAttemptAt, 31);
 
-      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+      await retryStaleMovesAt(firstRetryAt);
+
+      await expect(theOnlyStoredMove()).resolves.toStrictEqual({
+        ...pending,
+        attempts: 2,
+        lastAttemptAt: firstRetryAt,
+      });
+      const { cash: cashAfterTheFailures } = await storedHeadOffice();
+      expect(cashAfterTheFailures).toStrictEqual(initialCash);
+
+      await retryStaleMovesAt(secondsAfter(firstRetryAt, 31));
 
       expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([
+        [snackMachineId.value, pending.id],
         [snackMachineId.value, pending.id],
         [snackMachineId.value, pending.id],
       ]);

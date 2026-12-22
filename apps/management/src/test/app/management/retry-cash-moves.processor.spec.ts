@@ -7,6 +7,7 @@ import { RetryCashMovesProcessor } from '../../../app/management/retry-cash-move
 
 describe('RetryCashMovesProcessor', () => {
   const lastAttemptAt = new Date('2026-12-10T11:59:00.000Z');
+  const now = new Date('2026-12-10T12:00:00.000Z');
   const moves = [
     new CashMove(Id.generate(), CashMoveKind.LoadToAtm, Id.generate(), Id.generate(), Money.Dollar, 1, lastAttemptAt),
     new CashMove(
@@ -15,13 +16,18 @@ describe('RetryCashMovesProcessor', () => {
       Id.generate(),
       Id.generate(),
       Money.None,
-      0,
+      1,
       lastAttemptAt,
     ),
     new CashMove(Id.generate(), CashMoveKind.LoadToAtm, Id.generate(), Id.generate(), Money.None, 4, lastAttemptAt),
   ];
+  const claimed = moves.map(
+    ({ id, kind, headOfficeId, machineId, money, attempts }) =>
+      new CashMove(id, kind, headOfficeId, machineId, money, attempts + 1, now),
+  );
   const cashMovesService = {
     findStale: vi.fn<CashMovesService['findStale']>(async () => moves),
+    claim: vi.fn<CashMovesService['claim']>(async (id) => claimed.find((move) => move.id.equals(id)) ?? null),
     run: vi.fn<CashMovesService['run']>(async () => undefined),
   };
   let processor: RetryCashMovesProcessor;
@@ -41,31 +47,51 @@ describe('RetryCashMovesProcessor', () => {
   });
 
   describe('#process', () => {
-    it('should find the moves last attempted more than 30 s ago', async () => {
-      vi.useFakeTimers({ now: new Date('2026-12-10T12:00:00.000Z'), toFake: ['Date'] });
-
-      await processor.process();
-
-      expect(cashMovesService.findStale.mock.calls).toStrictEqual([[new Date('2026-12-10T11:59:30.000Z')]]);
-    });
-
-    it('should run every stale move, one after another, in the order they were found', async () => {
-      const running: string[] = [];
-      cashMovesService.run.mockImplementation(async (move) => {
-        running.push(`start ${move.id.value}`);
-        await Promise.resolve();
-        running.push(`end ${move.id.value}`);
+    it('should find the moves last attempted more than 30 s ago and claim them with the same limit', async () => {
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+      cashMovesService.run.mockImplementation(async () => {
+        vi.advanceTimersByTime(60_000);
       });
 
       await processor.process();
 
-      expect(cashMovesService.run.mock.calls).toStrictEqual(moves.map((move) => [move]));
-      expect(running).toStrictEqual(moves.flatMap((move) => [`start ${move.id.value}`, `end ${move.id.value}`]));
+      const limit = new Date('2026-12-10T11:59:30.000Z');
+      expect(cashMovesService.findStale.mock.calls).toStrictEqual([[limit]]);
+      expect(cashMovesService.claim.mock.calls).toStrictEqual(moves.map(({ id }) => [id, limit]));
+    });
+
+    it('should claim and run every stale move, one after another, in the order they were found', async () => {
+      const steps: string[] = [];
+      cashMovesService.claim.mockImplementation(async (id) => {
+        steps.push(`claim ${id.value}`);
+        return claimed.find((move) => move.id.equals(id)) ?? null;
+      });
+      cashMovesService.run.mockImplementation(async (move) => {
+        steps.push(`start ${move.id.value}`);
+        await Promise.resolve();
+        steps.push(`end ${move.id.value}`);
+      });
+
+      await processor.process();
+
+      expect(cashMovesService.run.mock.calls).toStrictEqual(claimed.map((move) => [move]));
+      expect(steps).toStrictEqual(
+        moves.flatMap(({ id }) => [`claim ${id.value}`, `start ${id.value}`, `end ${id.value}`]),
+      );
+    });
+
+    it('should skip a move that cannot be claimed and still run the next ones', async () => {
+      const [, second, third] = claimed;
+      cashMovesService.claim.mockResolvedValueOnce(null);
+
+      await processor.process();
+
+      expect(cashMovesService.run.mock.calls).toStrictEqual([[second], [third]]);
     });
 
     it('should warn about a move that failed, naming the move and the reason, and still run the next ones', async () => {
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
-      const [timedOut, refused, completed] = moves;
+      const [timedOut, refused, completed] = claimed;
       cashMovesService.run
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockRejectedValueOnce(new NotFoundException(`Snack machine with id ${refused.machineId.value} not found`));
@@ -88,12 +114,21 @@ describe('RetryCashMovesProcessor', () => {
 
       await processor.process();
 
+      expect(cashMovesService.claim).not.toHaveBeenCalled();
       expect(cashMovesService.run).not.toHaveBeenCalled();
       expect(warn).not.toHaveBeenCalled();
     });
 
     it('should reject when the stale moves cannot be found, so that the job fails', async () => {
       cashMovesService.findStale.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
+
+      await expect(processor.process()).rejects.toThrow('Connection terminated unexpectedly');
+
+      expect(cashMovesService.run).not.toHaveBeenCalled();
+    });
+
+    it('should reject when claiming a move fails, so that the job fails', async () => {
+      cashMovesService.claim.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
 
       await expect(processor.process()).rejects.toThrow('Connection terminated unexpectedly');
 

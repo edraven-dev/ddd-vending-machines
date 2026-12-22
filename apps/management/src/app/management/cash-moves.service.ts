@@ -39,7 +39,7 @@ export class CashMovesService {
       headOffice.id,
       atmId,
       headOffice.unloadCash(),
-      0,
+      1,
       new Date(),
     );
     await this.headOfficeRepository.save(headOffice);
@@ -67,7 +67,7 @@ export class CashMovesService {
       headOffice.id,
       snackMachineId,
       Money.None,
-      0,
+      1,
       new Date(),
     );
     await this.cashMoveRepository.save(move);
@@ -78,8 +78,6 @@ export class CashMovesService {
     const unloaded = await this.call(move).catch(async (error: unknown) => {
       if (isDefiniteFailure(error)) {
         await this.abandon(move.id);
-      } else {
-        await this.markAttempted(move.id);
       }
       throw error;
     });
@@ -89,6 +87,19 @@ export class CashMovesService {
   @CreateRequestContext()
   async findStale(before: Date): Promise<CashMove[]> {
     return this.cashMoveRepository.findStale(before);
+  }
+
+  @CreateRequestContext()
+  @Transactional()
+  async claim(id: Id, before: Date): Promise<CashMove | null> {
+    const move = await this.cashMoveRepository.findOne(id, { lock: true });
+    if (!move || move.lastAttemptAt >= before) {
+      return null;
+    }
+
+    move.attempted(new Date());
+    await this.cashMoveRepository.save(move);
+    return move;
   }
 
   private async call(move: CashMove): Promise<CoinsAndNotes> {
@@ -131,18 +142,6 @@ export class CashMovesService {
       await this.creditHeadOffice(move.headOfficeId, move.money);
     }
     await this.cashMoveRepository.delete(move);
-  }
-
-  @CreateRequestContext()
-  @Transactional()
-  private async markAttempted(id: Id): Promise<void> {
-    const move = await this.cashMoveRepository.findOne(id, { lock: true });
-    if (!move) {
-      return;
-    }
-
-    move.attempted(new Date());
-    await this.cashMoveRepository.save(move);
   }
 
   private async creditHeadOffice(headOfficeId: Id, cash: Money): Promise<void> {

@@ -100,10 +100,10 @@ describe('CashMovesService', () => {
   };
 
   const aLoadMove = (): CashMove =>
-    new CashMove(Id.generate(), CashMoveKind.LoadToAtm, headOfficeId, atmId, new Money(1, 2, 3, 4, 5, 6), 0, now);
+    new CashMove(Id.generate(), CashMoveKind.LoadToAtm, headOfficeId, atmId, new Money(1, 2, 3, 4, 5, 6), 1, now);
 
   const anUnloadMove = (): CashMove =>
-    new CashMove(Id.generate(), CashMoveKind.UnloadFromSnackMachine, headOfficeId, snackMachineId, Money.None, 0, now);
+    new CashMove(Id.generate(), CashMoveKind.UnloadFromSnackMachine, headOfficeId, snackMachineId, Money.None, 1, now);
 
   const storedCopyOf = (move: CashMove, attempts = move.attempts): CashMove =>
     new CashMove(move.id, move.kind, move.headOfficeId, move.machineId, move.money, attempts, move.lastAttemptAt);
@@ -157,7 +157,7 @@ describe('CashMovesService', () => {
       expect(move.headOfficeId).toStrictEqual(headOfficeId);
       expect(move.machineId).toStrictEqual(atmId);
       expect(move.money).toStrictEqual(headOfficeCash);
-      expect(move.attempts).toBe(0);
+      expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
       expect(fork).toHaveBeenCalledOnce();
     });
@@ -218,7 +218,7 @@ describe('CashMovesService', () => {
       expect(move.headOfficeId).toStrictEqual(headOfficeId);
       expect(move.machineId).toStrictEqual(snackMachineId);
       expect(move.money).toStrictEqual(Money.None);
-      expect(move.attempts).toBe(0);
+      expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
       expect(fork).toHaveBeenCalledOnce();
     });
@@ -319,25 +319,14 @@ describe('CashMovesService', () => {
         { name: 'GatewayTimeoutException', error: new GatewayTimeoutException() },
         { name: 'ServiceUnavailableException', error: new ServiceUnavailableException() },
         { name: 'any other error', error: new Error('13 INTERNAL: Internal server error') },
-      ])('should count a failed attempt and keep the move for a retry on $name, then rethrow it', async ({ error }) => {
-        vi.useFakeTimers({ now: later, toFake: ['Date'] });
+      ])('should leave the move for a retry on $name and rethrow it', async ({ error }) => {
         const move = aLoadMove();
-        storedMove = storedCopyOf(move, 2);
+        storedMove = storedCopyOf(move);
         theAtmFails(error);
 
         await expect(service.run(move)).rejects.toBe(error);
 
-        expect(calls).toStrictEqual([
-          'load the atm outside a transaction',
-          'find the move with a lock in transaction 1',
-          'save the move in transaction 1',
-        ]);
-        expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
-        expect(cashMoveRepository.save.mock.calls).toStrictEqual([[storedMove]]);
-        expect(savedMoveAttempts).toStrictEqual([{ attempts: 3, lastAttemptAt: later }]);
-        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
-        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
-        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+        expect(calls).toStrictEqual(['load the atm outside a transaction']);
       });
 
       it('should delete the move without a refund when its head office is gone', async () => {
@@ -419,22 +408,14 @@ describe('CashMovesService', () => {
         { name: 'GatewayTimeoutException', error: new GatewayTimeoutException() },
         { name: 'ServiceUnavailableException', error: new ServiceUnavailableException() },
         { name: 'any other error', error: new Error('13 INTERNAL: Internal server error') },
-      ])('should count a failed attempt and keep the move for a retry on $name, then rethrow it', async ({ error }) => {
-        vi.useFakeTimers({ now: later, toFake: ['Date'] });
+      ])('should leave the move for a retry on $name and rethrow it', async ({ error }) => {
         const move = anUnloadMove();
         storedMove = storedCopyOf(move);
         theSnackMachineFails(error);
 
         await expect(service.run(move)).rejects.toBe(error);
 
-        expect(calls).toStrictEqual([
-          'unload the snack machine outside a transaction',
-          'find the move with a lock in transaction 1',
-          'save the move in transaction 1',
-        ]);
-        expect(savedMoveAttempts).toStrictEqual([{ attempts: 1, lastAttemptAt: later }]);
-        expect(cashMoveRepository.delete).not.toHaveBeenCalled();
-        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
+        expect(calls).toStrictEqual(['unload the snack machine outside a transaction']);
       });
 
       it('should delete the move without a credit when its head office is gone', async () => {
@@ -453,7 +434,7 @@ describe('CashMovesService', () => {
         expect(headOfficeRepository.save).not.toHaveBeenCalled();
       });
 
-      it('should keep the move, without counting an attempt, when the snack machine answers with money that is not valid', async () => {
+      it('should leave the move for a retry when the snack machine answers with money that is not valid', async () => {
         const move = anUnloadMove();
         storedMove = storedCopyOf(move);
         snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [-1, 0, 0, 0, 0, 0] }));
@@ -490,19 +471,9 @@ describe('CashMovesService', () => {
         expect(cashMoveRepository.delete).not.toHaveBeenCalled();
         expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
       });
-
-      it('should do nothing but rethrow when the call times out', async () => {
-        const error = new GatewayTimeoutException();
-        theMachineFails(error);
-
-        await expect(service.run(aMove())).rejects.toBe(error);
-
-        expect(calls.slice(1)).toStrictEqual(['find the move with a lock in transaction 1']);
-        expect(cashMoveRepository.save).not.toHaveBeenCalled();
-      });
     });
 
-    it('should reject with the error of the last step, and neither refund nor count an attempt, when deleting the move fails', async () => {
+    it('should reject with the error of the last step, without a refund, when deleting the move fails', async () => {
       const move = aLoadMove();
       storedMove = storedCopyOf(move);
       const error = new Error('Connection terminated unexpectedly');
@@ -514,6 +485,49 @@ describe('CashMovesService', () => {
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
       expect(transactional).toHaveBeenCalledOnce();
     });
+  });
+
+  describe('#claim', () => {
+    const before = new Date('2026-12-10T12:00:12.000Z');
+
+    const aMoveLastAttemptedAt = (lastAttemptAt: Date): CashMove =>
+      new CashMove(Id.generate(), CashMoveKind.LoadToAtm, headOfficeId, atmId, Money.Dollar, 2, lastAttemptAt);
+
+    it('should lock the move, count an attempt made now and return the move, in one transaction', async () => {
+      vi.useFakeTimers({ now: later, toFake: ['Date'] });
+      const move = aMoveLastAttemptedAt(new Date(before.getTime() - 1));
+      storedMove = move;
+
+      await expect(service.claim(move.id, before)).resolves.toBe(move);
+
+      expect(calls).toStrictEqual(['find the move with a lock in transaction 1', 'save the move in transaction 1']);
+      expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
+      expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
+      expect(savedMoveAttempts).toStrictEqual([{ attempts: 3, lastAttemptAt: later }]);
+      expect(fork).toHaveBeenCalledOnce();
+    });
+
+    it('should return null and save nothing when the move is gone', async () => {
+      await expect(service.claim(Id.generate(), before)).resolves.toBeNull();
+
+      expect(calls).toStrictEqual(['find the move with a lock in transaction 1']);
+    });
+
+    it.each([
+      { name: 'at', lastAttemptAt: before },
+      { name: 'after', lastAttemptAt: later },
+    ])(
+      'should return null and save nothing when the move was last attempted $name the given time',
+      async ({ lastAttemptAt }) => {
+        const move = aMoveLastAttemptedAt(lastAttemptAt);
+        storedMove = move;
+
+        await expect(service.claim(move.id, before)).resolves.toBeNull();
+
+        expect(calls).toStrictEqual(['find the move with a lock in transaction 1']);
+        expect(move).toMatchObject({ attempts: 2, lastAttemptAt });
+      },
+    );
   });
 
   describe('#findStale', () => {
