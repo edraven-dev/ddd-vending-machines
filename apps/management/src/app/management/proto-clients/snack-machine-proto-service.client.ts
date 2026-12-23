@@ -11,31 +11,27 @@ export const SNACK_MACHINE_PROTO_SERVICE = Symbol('SNACK_MACHINE_PROTO_SERVICE')
 
 @Injectable()
 export class SnackMachineProtoServiceClient {
-  private readonly deadlineMs: number;
-
   constructor(
     @Inject(SNACK_MACHINE_PROTO_SERVICE) private readonly service: SnackMachineProtoService,
-    config: ConfigService<ManagementEnv, true>,
+    private readonly config: ConfigService<ManagementEnv, true>,
     private readonly logger: Logger,
-  ) {
-    this.deadlineMs = config.get('GRPC_DEADLINE_MS', { infer: true });
-  }
+  ) {}
 
   unloadMoney(id: string, operationId: string): Promise<UnloadMoneyDto> {
     return lastValueFrom(
-      this.service.unloadMoney({ id, operationId }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
+      this.service.unloadMoney({ id, operationId }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
   }
 
   createSnackMachine(id: string): Promise<void> {
     return lastValueFrom(
-      this.service.createSnackMachine({ id }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
+      this.service.createSnackMachine({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
   }
 
   deleteSnackMachine(id: string): Promise<void> {
     return lastValueFrom(
-      this.service.deleteSnackMachine({ id }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
+      this.service.deleteSnackMachine({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
   }
 }

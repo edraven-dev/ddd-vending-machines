@@ -10,31 +10,21 @@ export const ATM_PROTO_SERVICE = Symbol('ATM_PROTO_SERVICE');
 
 @Injectable()
 export class AtmProtoServiceClient {
-  private readonly deadlineMs: number;
-
   constructor(
     @Inject(ATM_PROTO_SERVICE) private readonly service: AtmProtoService,
-    config: ConfigService<ManagementEnv, true>,
+    private readonly config: ConfigService<ManagementEnv, true>,
     private readonly logger: Logger,
-  ) {
-    this.deadlineMs = config.get('GRPC_DEADLINE_MS', { infer: true });
-  }
+  ) {}
 
   loadMoney(request: LoadMoneyRequest): Promise<void> {
-    return lastValueFrom(
-      this.service.loadMoney(request, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
-    );
+    return lastValueFrom(this.service.loadMoney(request, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
   }
 
   createAtm(id: string): Promise<void> {
-    return lastValueFrom(
-      this.service.createAtm({ id }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
-    );
+    return lastValueFrom(this.service.createAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
   }
 
   deleteAtm(id: string): Promise<void> {
-    return lastValueFrom(
-      this.service.deleteAtm({ id }, withDeadline(this.deadlineMs)).pipe(mapGrpcErrors(this.logger)),
-    );
+    return lastValueFrom(this.service.deleteAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
   }
 }

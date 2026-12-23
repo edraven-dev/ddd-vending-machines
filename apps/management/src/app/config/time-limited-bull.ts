@@ -11,6 +11,7 @@ export interface TimeLimitedWorkerOptions extends WorkerOptions {
 
 export interface TimeLimitedQueueOptions extends QueueOptions {
   logger: LoggerService;
+  defaultWorkerOptions?: Omit<TimeLimitedWorkerOptions, 'connection'>;
 }
 
 export class TimeLimitedWorker extends Worker {
@@ -23,8 +24,7 @@ export class TimeLimitedWorker extends Worker {
   }
 
   override close(force?: boolean): Promise<void> {
-    const { drainTimeoutMs, logger } = this.opts;
-    return closeWithin(drainTimeoutMs, super.close(force), `worker of ${this.name}`, logger);
+    return closeWithin(this.opts.drainTimeoutMs, super.close(force), `worker of ${this.name}`, this.opts.logger);
   }
 }
 

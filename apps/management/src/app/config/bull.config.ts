@@ -1,9 +1,9 @@
-import { RegisterQueueOptions, RegisterQueueOptionsFactory, SharedBullConfigurationFactory } from '@nestjs/bullmq';
+import { RegisterQueueOptionsFactory, SharedBullConfigurationFactory } from '@nestjs/bullmq';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import { QueueOptions } from 'bullmq';
 import type { ManagementEnv } from '../../config/management.env';
-import type { TimeLimitedQueueOptions, TimeLimitedWorkerOptions } from './time-limited-bull';
+import type { TimeLimitedQueueOptions } from './time-limited-bull';
 
 export const PRUNE_HEAD_OFFICES_QUEUE_NAME = 'prune-head-offices-queue';
 export const PRUNE_INBOX_QUEUE_NAME = 'prune-inbox-queue';
@@ -25,19 +25,17 @@ export class BullConfig implements SharedBullConfigurationFactory, RegisterQueue
     };
   }
 
-  createRegisterQueueOptions(): RegisterQueueOptions {
-    const queueOptions: Omit<TimeLimitedQueueOptions, 'connection'> = {
+  createRegisterQueueOptions(): Omit<TimeLimitedQueueOptions, 'connection'> {
+    return {
       logger: this.logger,
       defaultJobOptions: {
         removeOnComplete: 1000,
         removeOnFail: 5000,
       },
+      defaultWorkerOptions: {
+        logger: this.logger,
+        drainTimeoutMs: this.config.get('JOB_DRAIN_TIMEOUT_MS', { infer: true }),
+      },
     };
-    const defaultWorkerOptions: Omit<TimeLimitedWorkerOptions, 'connection'> = {
-      logger: this.logger,
-      drainTimeoutMs: this.config.get('JOB_DRAIN_TIMEOUT_MS', { infer: true }),
-    };
-
-    return { ...queueOptions, defaultWorkerOptions };
   }
 }

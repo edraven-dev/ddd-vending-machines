@@ -28,7 +28,7 @@ Pass an error as the second argument instead of putting its stack into the messa
 The provider in `logger.module.ts` is the only place that says `new Logger(…)`. Other code gets its logger from there too:
 
 - **A class with special dependencies:** provide the class itself and only its dependencies with a `useFactory`, like `AtmProtoServiceClient`. A logger injected into a `useFactory` has no scope.
-- **Options for a library:** write a class for `useClass`, like `MikroOrmConfig` and `BullConfig`. It passes its logger on, e.g. to the queues and workers that BullMQ creates, so these log under the name of the config class.
+- **Options for a library:** write a class for `useClass`, like `MikroOrmConfig` and `BullConfig`. It passes its logger on, e.g. to the queues and workers that Nest's `BullModule` creates, so these log under the name of the config class.
 - **A function:** take the logger of the caller as a parameter, like `closeWithin`.
 
 `GracefulExpressAdapter` is the one exception. `main.ts` creates it before Nest starts, so it gets the app's logger from there and passes its own name with the call.
@@ -81,7 +81,7 @@ expect(error).toHaveBeenCalledWith('Restocking snack 1 failed', cause, 'SnackSer
 ```
 
 - Without an error, `logger.error(message)` arrives as `message, undefined, scope`.
-- Pass `Logger` itself to a function that takes a logger. Its calls arrive without a scope.
+- Pass `Logger` itself to a function that takes a `LoggerService`. Its calls arrive without a scope.
 - Nest logs every module it loads. A spec that expects no other `log` call creates its spy after the start, or clears it.
 
 ## Running unit tests
