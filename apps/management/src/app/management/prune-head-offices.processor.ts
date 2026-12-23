@@ -15,6 +15,7 @@ export class PruneHeadOfficesProcessor extends WorkerHost {
     private readonly orm: MikroORM, // MikroORM needed for @CreateRequestContext()
     private readonly commandBus: CommandBus,
     private readonly headOfficeRepository: HeadOfficeRepository,
+    private readonly logger: Logger,
   ) {
     super();
   }
@@ -28,9 +29,8 @@ export class PruneHeadOfficesProcessor extends WorkerHost {
 
     results.forEach((result, index) => {
       if (result.status === 'rejected') {
-        Logger.warn(
+        this.logger.warn(
           `Head office ${headOffices[index].id.value} not pruned, retrying on the next run: ${String(result.reason)}`,
-          this.constructor.name,
         );
       }
     });
@@ -38,15 +38,14 @@ export class PruneHeadOfficesProcessor extends WorkerHost {
 
   @OnWorkerEvent('active')
   onActive(job: Job): void {
-    Logger.debug(`Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)}...`);
+    this.logger.debug(`Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)}...`);
   }
 
   @OnWorkerEvent('failed')
   onFailed(job: Job, error: Error): void {
-    Logger.error(
-      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(
-        job.data,
-      )} failed with error: ${error.message}\n${error.stack}`,
+    this.logger.error(
+      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)} failed with error: ${error.message}`,
+      error,
     );
   }
 }

@@ -1,4 +1,6 @@
 import { DynamicModule, type FactoryProvider, Module } from '@nestjs/common';
+import { AmqpConsumer } from './amqp-consumer';
+import { AmqpPublisher } from './amqp-publisher';
 import { AMQP_OPTIONS, type AmqpModuleOptions, resolveAmqpOptions } from './amqp.options';
 import { AmqpService } from './amqp.service';
 
@@ -16,6 +18,8 @@ export class AmqpModule {
           inject,
           useFactory: async (...args: unknown[]) => resolveAmqpOptions(await useFactory(...args)),
         },
+        AmqpConsumer,
+        AmqpPublisher,
         AmqpService,
       ],
       exports: [AMQP_OPTIONS, AmqpService],

@@ -1,6 +1,7 @@
-import { ChangeSetType, type EventSubscriber } from '@mikro-orm/core';
-import { Logger } from '@nestjs/common';
+import { ChangeSetType, type EventSubscriber, MikroORM } from '@mikro-orm/core';
+import { Injectable, Logger } from '@nestjs/common';
 import { messageOf } from '../amqp/amqp.util';
+import { OutboxRelay } from './outbox-relay';
 import { OutboxEntity } from './outbox.entity';
 
 export interface FlushArgs {
@@ -13,10 +14,17 @@ export interface TransactionArgs {
   readonly transaction?: { readonly savepointName?: string };
 }
 
+@Injectable()
 export class OutboxWakeSubscriber implements EventSubscriber {
   private readonly flushedOutbox = new WeakSet<object>();
 
-  constructor(private readonly wake: () => void) {}
+  constructor(
+    orm: MikroORM,
+    private readonly relay: OutboxRelay,
+    private readonly logger: Logger,
+  ) {
+    orm.em.getEventManager().registerSubscriber(this);
+  }
 
   onFlush({ em, uow }: FlushArgs): void {
     if (
@@ -31,9 +39,9 @@ export class OutboxWakeSubscriber implements EventSubscriber {
       return;
     }
     try {
-      this.wake();
+      this.relay.wake();
     } catch (error) {
-      Logger.error(`Waking the outbox relay failed: ${messageOf(error)}`, OutboxWakeSubscriber.name);
+      this.logger.error(`Waking the outbox relay failed: ${messageOf(error)}`);
     }
   }
 

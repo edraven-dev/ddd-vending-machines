@@ -2,6 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@vending-machines/config';
+import { LoggerModule } from '@vending-machines/logger';
 import type { JobSchedulerJson, Queue } from 'bullmq';
 import type { MockInstance } from 'vitest';
 import {
@@ -63,6 +64,7 @@ describe('ManagementService', () => {
     vi.useFakeTimers();
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     const module: TestingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
         ManagementService,
         { provide: ConfigService, useValue: new ConfigService<ManagementEnv, true>(crons) },

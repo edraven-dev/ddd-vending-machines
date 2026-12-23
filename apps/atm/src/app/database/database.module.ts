@@ -6,7 +6,7 @@ import { ConfigService } from '@vending-machines/config';
 import { OutboxModule } from '@vending-machines/events/outbox';
 import { runMigrations } from '@vending-machines/shared/database';
 import type { AtmEnv } from '../../config/atm.env';
-import ormConfig from '../../database/mikro-orm-app.config';
+import { MikroOrmConfig } from '../../database/mikro-orm-app.config';
 import AtmEntity from './atm/atm.entity';
 import { AtmRepositoryProvider } from './atm/atm.repository';
 import MoneyLoadEntity from './atm/money-load.entity';
@@ -15,11 +15,7 @@ import { MoneyLoadsProvider } from './atm/money-loads';
 @Global()
 @Module({
   imports: [
-    MikroOrmModule.forRootAsync({
-      driver: PostgreSqlDriver,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<AtmEnv, true>) => ({ ...ormConfig(config), autoLoadEntities: true }),
-    }),
+    MikroOrmModule.forRootAsync({ driver: PostgreSqlDriver, useClass: MikroOrmConfig }),
     MikroOrmModule.forFeature([AtmEntity, MoneyLoadEntity]),
     OutboxModule,
   ],

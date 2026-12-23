@@ -75,6 +75,11 @@
         "object": "process",
         "property": "env",
         "message": "Declare the variable in the env schema of the app and read it through ConfigService, see libs/config/README.md."
+      },
+      {
+        "object": "Logger",
+        "allowProperties": ["overrideLogger", "prototype"],
+        "message": "Inject the Logger, see libs/logger/README.md."
       }
     ],
     "no-self-assign": "error",

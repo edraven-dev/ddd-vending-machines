@@ -1,6 +1,7 @@
 import { Inject, Logger, Module, type Provider, Scope, type Type } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import type { MockInstance } from 'vitest';
@@ -83,7 +84,7 @@ describe('EventSubscriber', () => {
 
   const bootstrapWith = async ({ imports = [], providers = [] }: { imports?: Type[]; providers?: Provider[] }) => {
     const module = await Test.createTestingModule({
-      imports: [DiscoveryModule, ...imports],
+      imports: [DiscoveryModule, LoggerModule, ...imports],
       providers: [
         EventSubscriber,
         { provide: AmqpService, useValue: amqpService },

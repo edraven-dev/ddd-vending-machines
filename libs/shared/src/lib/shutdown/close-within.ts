@@ -1,14 +1,14 @@
-import { Logger } from '@nestjs/common';
+import type { LoggerService } from '@nestjs/common';
 
 export const closeWithin = (
   limitMs: number,
   closing: Promise<unknown> | undefined,
   target: string,
-  context: string,
+  logger: LoggerService,
 ): Promise<void> =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      Logger.warn(`The ${target} did not close within ${limitMs} ms; shutting down without it`, context);
+      logger.warn(`The ${target} did not close within ${limitMs} ms; shutting down without it`);
       resolve();
     }, limitMs);
     Promise.resolve(closing)

@@ -3,6 +3,7 @@ import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableE
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { LoggerModule } from '@vending-machines/logger';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money, MoneyDto } from '@vending-machines/shared';
 import type { MockInstance } from 'vitest';
 import { z } from 'zod';
@@ -215,9 +216,8 @@ describe('Head-office cash moves against PostgreSQL', () => {
     unloadCash.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, id));
 
   beforeAll(async () => {
-    silenceLogs();
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), LoggerModule, DatabaseModule],
       providers: [
         CashMovesService,
         LoadCashToAtmHandler,
@@ -230,6 +230,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       ],
     }).compile();
     await module.init();
+    silenceLogs();
     orm = module.get(MikroORM);
     repository = module.get(HeadOfficeRepository);
     cashMoveRepository = module.get(CashMoveRepository);
@@ -786,7 +787,11 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
       const name = `Cash move ${id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value})`;
       expect(logError.mock.calls).toStrictEqual([
-        [`${name} failed on attempt 10: ServiceUnavailableException: Service Unavailable`, 'RetryCashMovesProcessor'],
+        [
+          `${name} failed on attempt 10: ServiceUnavailableException: Service Unavailable`,
+          undefined,
+          'RetryCashMovesProcessor',
+        ],
       ]);
       expect(warn).not.toHaveBeenCalled();
 

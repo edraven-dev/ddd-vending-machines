@@ -11,8 +11,8 @@ describe('Consuming events from RabbitMQ', () => {
   let inspector: Inspector;
   let service: AmqpService | undefined;
 
-  const start = (overrides: ServiceOverrides = {}): AmqpService => {
-    service = startService(vhost.url(), overrides);
+  const start = async (overrides: ServiceOverrides = {}): Promise<AmqpService> => {
+    service = await startService(vhost.url(), overrides);
     return service;
   };
 
@@ -55,7 +55,8 @@ describe('Consuming events from RabbitMQ', () => {
 
   it('should ack a handled message, so that it is gone even after the consumer reconnects', async () => {
     const handled: string[] = [];
-    await start().subscribe(subscriptionTo('q.acked', (content) => void handled.push(content.toString())));
+    const consumer = await start();
+    await consumer.subscribe(subscriptionTo('q.acked', (content) => void handled.push(content.toString())));
 
     await publish('q.acked', 'one');
     await vi.waitFor(() => expect(handled).toStrictEqual(['one']));
@@ -66,7 +67,8 @@ describe('Consuming events from RabbitMQ', () => {
 
   it('should retry a failing message with a growing delay until it succeeds', async () => {
     const attempts: number[] = [];
-    await start().subscribe(
+    const consumer = await start();
+    await consumer.subscribe(
       subscriptionTo('q.retried', () => {
         attempts.push(Date.now());
         if (attempts.length < 3) {
@@ -89,7 +91,8 @@ describe('Consuming events from RabbitMQ', () => {
 
   it('should dead-letter a message that still fails at the delivery limit, keeping its body and properties', async () => {
     let attempts = 0;
-    await start().subscribe(
+    const consumer = await start();
+    await consumer.subscribe(
       subscriptionTo('q.poison', () => {
         attempts++;
         throw new Error('bug');
@@ -108,7 +111,8 @@ describe('Consuming events from RabbitMQ', () => {
 
   it('should dead-letter an invalid event at once', async () => {
     let attempts = 0;
-    await start().subscribe(
+    const consumer = await start();
+    await consumer.subscribe(
       subscriptionTo('q.invalid', () => {
         attempts++;
         throw new InvalidEventError('not an event');
@@ -125,7 +129,8 @@ describe('Consuming events from RabbitMQ', () => {
   it('should hand over the next message while a failed one waits for its retry', async () => {
     const handled: string[] = [];
     let failed = false;
-    await start({ prefetch: 1, retry: { minDelayMs: 300, maxDelayMs: 300 } }).subscribe(
+    const consumer = await start({ prefetch: 1, retry: { minDelayMs: 300, maxDelayMs: 300 } });
+    await consumer.subscribe(
       subscriptionTo('q.delayed', (content) => {
         const body = content.toString();
         handled.push(body);
@@ -147,7 +152,8 @@ describe('Consuming events from RabbitMQ', () => {
     let running = 0;
     let mostRunning = 0;
     let handled = 0;
-    await start({ prefetch: 5 }).subscribe(
+    const consumer = await start({ prefetch: 5 });
+    await consumer.subscribe(
       subscriptionTo('q.bounded', async () => {
         running++;
         mostRunning = Math.max(mostRunning, running);

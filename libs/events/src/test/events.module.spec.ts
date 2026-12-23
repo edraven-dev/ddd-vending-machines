@@ -1,5 +1,6 @@
 import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { AMQP_OPTIONS } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { EventSubscriber } from '../lib/event-subscriber';
@@ -8,7 +9,10 @@ import { EventsModule } from '../lib/events.module';
 describe('EventsModule', () => {
   it('should provide the AMQP service with the app name and URL, completed with the defaults', async () => {
     const module = await Test.createTestingModule({
-      imports: [EventsModule.forRootAsync({ useFactory: () => ({ appName: 'test-app', url: 'amqp://localhost' }) })],
+      imports: [
+        LoggerModule,
+        EventsModule.forRootAsync({ useFactory: () => ({ appName: 'test-app', url: 'amqp://localhost' }) }),
+      ],
     }).compile();
 
     expect(module.get(AMQP_OPTIONS)).toStrictEqual({
@@ -31,6 +35,7 @@ describe('EventsModule', () => {
   it('should let an app override each default, including part of the retry policy', async () => {
     const module = await Test.createTestingModule({
       imports: [
+        LoggerModule,
         EventsModule.forRootAsync({
           useFactory: () => ({
             appName: 'test-app',
@@ -58,6 +63,7 @@ describe('EventsModule', () => {
     const module = await Test.createTestingModule({
       imports: [
         SettingsModule,
+        LoggerModule,
         EventsModule.forRootAsync({
           inject: ['BROKER_URL'],
           useFactory: async (url: string) => ({ appName: 'test-app', url }),

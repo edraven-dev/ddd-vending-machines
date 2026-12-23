@@ -1,6 +1,5 @@
 import {
   BeforeApplicationShutdown,
-  Inject,
   Injectable,
   OnApplicationBootstrap,
   OnApplicationShutdown,
@@ -8,19 +7,15 @@ import {
 } from '@nestjs/common';
 import { AmqpConsumer, type Subscription } from './amqp-consumer';
 import { AmqpPublisher, type PublishProperties } from './amqp-publisher';
-import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 
 @Injectable()
 export class AmqpService
   implements OnModuleInit, OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown
 {
-  private readonly publisher: AmqpPublisher;
-  private readonly consumer: AmqpConsumer;
-
-  constructor(@Inject(AMQP_OPTIONS) options: AmqpOptions) {
-    this.publisher = new AmqpPublisher(options);
-    this.consumer = new AmqpConsumer(options);
-  }
+  constructor(
+    private readonly publisher: AmqpPublisher,
+    private readonly consumer: AmqpConsumer,
+  ) {}
 
   onModuleInit(): void {
     this.publisher.open();

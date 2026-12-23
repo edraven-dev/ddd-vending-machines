@@ -1,7 +1,10 @@
+import { MikroORM } from '@mikro-orm/core';
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
+import { Inbox } from '@vending-machines/events/inbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
 import type { MockInstance } from 'vitest';
@@ -16,6 +19,8 @@ import {
   TimeLimitedWorker,
   type TimeLimitedWorkerOptions,
 } from '../../../app/config/time-limited-bull';
+import { CashMoveRepository } from '../../../app/management/cash-move.repository.interface';
+import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
 import { ManagementModule } from '../../../app/management/management.module';
 import { ManagementService } from '../../../app/management/management.service';
 import { PruneHeadOfficesProcessor } from '../../../app/management/prune-head-offices.processor';
@@ -28,16 +33,20 @@ vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
 }));
 
+const providedByDatabaseModule: unknown[] = [MikroORM, HeadOfficeRepository, CashMoveRepository, Inbox];
+
 const ignore = (): void => undefined;
 
 const runningTimers = (): number => process.getActiveResourcesInfo().filter((type) => type === 'Timeout').length;
 
 describe('Time-limited BullMQ', () => {
   const refused = { host: '127.0.0.1', port: 1, retryStrategy: () => null };
-  const workerOptions: TimeLimitedWorkerOptions = { connection: refused, drainTimeoutMs: 200 };
+  const workerOptions: TimeLimitedWorkerOptions = { connection: refused, drainTimeoutMs: 200, logger: Logger };
   let warn: MockInstance<typeof Logger.warn>;
 
   beforeEach(() => {
+    // BullMQ still reports refused connections after a test has ended
+    Logger.overrideLogger(false);
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
   });
 
@@ -50,19 +59,31 @@ describe('Time-limited BullMQ', () => {
   describe.each([
     {
       name: 'TimeLimitedWorker',
-      create: () => new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore),
+      create: () => new TimeLimitedWorker('jobs', null, workerOptions),
       spyOnClose: () => vi.spyOn(Worker.prototype, 'close'),
       limitMs: workerOptions.drainTimeoutMs,
+      report: 'The worker of jobs reports an error',
       warning: 'The worker of jobs did not close within 200 ms; shutting down without it',
     },
     {
       name: 'TimeLimitedQueue',
-      create: () => new TimeLimitedQueue('jobs', { connection: refused }).on('error', ignore),
+      create: () => new TimeLimitedQueue('jobs', { connection: refused, logger: Logger }),
       spyOnClose: () => vi.spyOn(Queue.prototype, 'close'),
       limitMs: 1_000,
+      report: 'The queue jobs reports an error',
       warning: 'The queue jobs did not close within 1000 ms; shutting down without it',
     },
-  ])('$name', ({ name, create, spyOnClose, limitMs, warning }) => {
+  ])('$name', ({ create, spyOnClose, limitMs, report, warning }) => {
+    it('should log the errors of BullMQ', async () => {
+      const logError = vi.spyOn(Logger, 'error');
+
+      create();
+
+      await vi.waitFor(() =>
+        expect(logError).toHaveBeenCalledWith(report, expect.objectContaining({ code: 'ECONNREFUSED' })),
+      );
+    });
+
     it('should keep the process alive while BullMQ closes, then leave no timer and no warning', async () => {
       let finish: () => void = () => undefined;
       spyOnClose().mockReturnValue(
@@ -94,7 +115,7 @@ describe('Time-limited BullMQ', () => {
       await vi.advanceTimersByTimeAsync(1);
 
       expect(closed).toHaveBeenCalledOnce();
-      expect(warn.mock.calls).toStrictEqual([[warning, name]]);
+      expect(warn.mock.calls).toStrictEqual([[warning]]);
     });
 
     it('should pass on an error of BullMQ within the limit', async () => {
@@ -134,7 +155,7 @@ describe('Time-limited BullMQ', () => {
 
   it('should pass on whether to force a worker to close', async () => {
     const close = vi.spyOn(Worker.prototype, 'close').mockResolvedValue();
-    const worker = new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore);
+    const worker = new TimeLimitedWorker('jobs', null, workerOptions);
 
     await worker.close(true);
 
@@ -175,23 +196,24 @@ describe('Time-limited BullMQ', () => {
       expect(elapsedMs).toBeGreaterThan(workerOptions.drainTimeoutMs - 10);
       expect(elapsedMs).toBeLessThan(workerOptions.drainTimeoutMs + 2_000);
       expect(warn.mock.calls).toStrictEqual([
-        ['The worker of jobs did not close within 200 ms; shutting down without it', 'TimeLimitedWorker'],
+        ['The worker of jobs did not close within 200 ms; shutting down without it'],
       ]);
     });
 
-    it('should limit every queue and worker of the management module', async () => {
+    it('should limit every queue and worker of the management module, and log their errors under the name of their config', async () => {
       vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', '7000');
       vi.stubEnv('GRPC_DEADLINE_MS', undefined);
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const logError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
       vi.spyOn(BullConfig.prototype, 'createSharedConfiguration').mockReturnValue({ connection: unreachable });
       const module = await Test.createTestingModule({
         imports: [
           ConfigModule.forRoot(managementEnv),
+          LoggerModule,
           BullModule.forRootAsync({ useClass: BullConfig }),
           ManagementModule,
         ],
       })
-        .useMocker(() => ({}))
+        .useMocker((token) => (providedByDatabaseModule.includes(token) ? {} : undefined))
         .overrideProvider(ManagementService)
         .useValue({})
         .compile();
@@ -203,6 +225,15 @@ describe('Time-limited BullMQ', () => {
       const workers = [PruneHeadOfficesProcessor, PruneInboxProcessor, RetryCashMovesProcessor].map(
         (processor) => module.get<WorkerHost<TimeLimitedWorker>>(processor).worker,
       );
+      const reports = [
+        ...queues.map(({ name }) => `The queue ${name} reports an error`),
+        ...workers.map(({ name }) => `The worker of ${name} reports an error`),
+      ];
+      await vi.waitFor(() => {
+        for (const report of reports) {
+          expect(logError).toHaveBeenCalledWith(report, expect.any(Error), BullConfig.name);
+        }
+      });
       const closing = module.close();
       reconnectDelayMs = null;
       await closing;

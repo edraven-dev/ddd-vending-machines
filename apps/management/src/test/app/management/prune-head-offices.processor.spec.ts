@@ -2,6 +2,7 @@ import { MikroORM } from '@mikro-orm/core';
 import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { Job } from 'bullmq';
 import { DeleteHeadOfficeCommand } from '../../../app/management/commands/impl/delete-head-office.command';
@@ -21,6 +22,7 @@ describe('PruneHeadOfficesProcessor', () => {
   beforeAll(async () => {
     const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
         PruneHeadOfficesProcessor,
         { provide: CommandBus, useValue: commandBus },
@@ -85,6 +87,7 @@ describe('PruneHeadOfficesProcessor', () => {
 
       expect(loggerDebug).toHaveBeenCalledWith(
         `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)}...`,
+        'PruneHeadOfficesProcessor',
       );
     });
   });
@@ -98,9 +101,9 @@ describe('PruneHeadOfficesProcessor', () => {
       processor.onFailed(job, error);
 
       expect(loggerError).toHaveBeenCalledWith(
-        `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(
-          job.data,
-        )} failed with error: ${error.message}\n${error.stack}`,
+        `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)} failed with error: ${error.message}`,
+        error,
+        'PruneHeadOfficesProcessor',
       );
     });
   });

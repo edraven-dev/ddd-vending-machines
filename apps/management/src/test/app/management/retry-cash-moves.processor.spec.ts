@@ -1,6 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { GatewayTimeoutException, Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';
@@ -42,7 +43,7 @@ describe('RetryCashMovesProcessor', () => {
   beforeEach(async () => {
     BullModule.workerClass = EventEmitter;
     const module: TestingModule = await Test.createTestingModule({
-      imports: [BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
+      imports: [LoggerModule, BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
       providers: [RetryCashMovesProcessor, { provide: CashMovesService, useValue: cashMovesService }],
     }).compile();
     await module.init();
@@ -142,6 +143,7 @@ describe('RetryCashMovesProcessor', () => {
       expect(logged.mock.calls).toStrictEqual([
         [
           `${nameOf(move)} failed on attempt ${attempts}: GatewayTimeoutException: Gateway Timeout`,
+          ...(level === 'error' ? [undefined] : []),
           'RetryCashMovesProcessor',
         ],
       ]);
@@ -214,7 +216,8 @@ describe('RetryCashMovesProcessor', () => {
 
       expect(logError.mock.calls).toStrictEqual([
         [
-          `Processing job 7 of type retry-cash-moves with data null failed with error: Connection terminated unexpectedly\n${error.stack}`,
+          'Processing job 7 of type retry-cash-moves with data null failed with error: Connection terminated unexpectedly',
+          error,
           'RetryCashMovesProcessor',
         ],
       ]);

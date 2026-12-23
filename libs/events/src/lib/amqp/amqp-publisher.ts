@@ -1,15 +1,16 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AmqpConnectionManager, ChannelWrapper } from 'amqp-connection-manager';
 import type { Channel, Options } from 'amqplib';
 import { EXCHANGE_NAME } from '../constants';
-import { closeConnection, loggingContextOf, openConnection } from './amqp-connection';
-import type { AmqpOptions } from './amqp.options';
+import { closeConnection, openConnection } from './amqp-connection';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
 import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
 import { PublishRefusedError } from './publish-refused.error';
 
 export type PublishProperties = Pick<Options.Publish, 'messageId' | 'type' | 'timestamp' | 'headers'>;
 
+@Injectable()
 export class AmqpPublisher {
   private connection: AmqpConnectionManager | undefined;
   private channel: ChannelWrapper | undefined;
@@ -19,17 +20,17 @@ export class AmqpPublisher {
   private closing: Promise<void> | undefined;
   private readonly pending = new Set<Promise<unknown>>();
   private readonly firstAttempt = deferred();
-  private readonly context: string;
 
-  constructor(private readonly options: AmqpOptions) {
-    this.context = loggingContextOf(options, 'publisher');
-  }
+  constructor(
+    @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
+    private readonly logger: Logger,
+  ) {}
 
   open(): void {
     if (this.connection || this.closing) {
       return;
     }
-    const connection = openConnection(this.options, 'publisher');
+    const connection = openConnection(this.options, 'publisher', this.logger);
     connection.on('connectFailed', ({ err }) => {
       this.failure = `connection failed: ${messageOf(err)}`;
       this.firstAttempt.resolve();
@@ -52,7 +53,7 @@ export class AmqpPublisher {
     });
     channel.on('error', (error) => {
       this.failure = `setup failed: ${messageOf(error)}`;
-      Logger.error(`Setting up the publisher failed: ${messageOf(error)}`, this.context);
+      this.logger.error(`Setting up the publisher failed: ${messageOf(error)}`);
       if (replyCodeOf(error) === undefined) {
         this.firstAttempt.resolve();
       } else {
@@ -119,6 +120,6 @@ export class AmqpPublisher {
 
   private async shutDown(): Promise<void> {
     await Promise.allSettled(this.pending);
-    await closeConnection(this.connection, this.context);
+    await closeConnection(this.connection, this.logger);
   }
 }
