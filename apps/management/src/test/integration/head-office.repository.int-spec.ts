@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { EventType, HeadOfficeCreatedEvent, HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { DatabaseModule } from '../../app/database/database.module';
 import { HeadOffice } from '../../app/management/head-office';
@@ -37,7 +38,7 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), LoggerModule, DatabaseModule],
     }).compile();
     await module.init();
     orm = module.get(MikroORM);

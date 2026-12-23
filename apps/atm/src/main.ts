@@ -12,7 +12,7 @@ import { createSwaggerConfig } from './config/swagger.config';
 async function bootstrap() {
   const logger = new PinoLogger();
   logCrashes(logger);
-  const adapter = new GracefulExpressAdapter();
+  const adapter = new GracefulExpressAdapter(logger);
   const app = await NestFactory.create(AppModule, adapter, { logger });
   const config = app.get<ConfigService<AtmEnv, true>>(ConfigService);
   const drainTimeoutMs = config.get('HTTP_DRAIN_TIMEOUT_MS', { infer: true });

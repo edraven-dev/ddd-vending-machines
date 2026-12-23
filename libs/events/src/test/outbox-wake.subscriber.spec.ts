@@ -1,5 +1,8 @@
-import { ChangeSetType } from '@mikro-orm/core';
+import { ChangeSetType, type EventManager, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
+import { OutboxRelay } from '../lib/outbox/outbox-relay';
 import { type FlushArgs, OutboxWakeSubscriber, type TransactionArgs } from '../lib/outbox/outbox-wake.subscriber';
 import { OutboxEntity } from '../lib/outbox/outbox.entity';
 
@@ -11,7 +14,8 @@ interface Change {
 }
 
 describe('OutboxWakeSubscriber', () => {
-  const wake = vi.fn<() => void>();
+  const wake = vi.fn<OutboxRelay['wake']>();
+  const registerSubscriber = vi.fn<EventManager['registerSubscriber']>();
   let subscriber: OutboxWakeSubscriber;
 
   const flushOf = (em: object, ...changeSets: Change[]): FlushArgs => ({
@@ -22,12 +26,24 @@ describe('OutboxWakeSubscriber', () => {
   const savepointOf = (em: object): TransactionArgs => ({ em, transaction: { savepointName: 'trx1' } });
   const outboxRowCreated = (): Change => ({ type: ChangeSetType.CREATE, entity: new OutboxEntity() });
 
-  beforeEach(() => {
-    subscriber = new OutboxWakeSubscriber(wake);
+  beforeEach(async () => {
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule],
+      providers: [
+        OutboxWakeSubscriber,
+        { provide: MikroORM, useValue: { em: { getEventManager: () => ({ registerSubscriber }) } } },
+        { provide: OutboxRelay, useValue: { wake } },
+      ],
+    }).compile();
+    subscriber = module.get(OutboxWakeSubscriber);
   });
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('should register itself with the ORM', () => {
+    expect(registerSubscriber).toHaveBeenCalledExactlyOnceWith(subscriber);
   });
 
   it('should wake the relay once the transaction of a flush that created outbox rows commits, not at the flush', () => {
@@ -124,17 +140,16 @@ describe('OutboxWakeSubscriber', () => {
 
   it('should log a wake that throws instead of failing the transaction that already committed', async () => {
     const logError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
-    const failingWake = vi.fn<() => void>(() => {
+    wake.mockImplementationOnce(() => {
       throw new Error('The relay is gone');
     });
-    const failing = new OutboxWakeSubscriber(failingWake);
     const em = {};
-    failing.onFlush(flushOf(em, outboxRowCreated()));
+    subscriber.onFlush(flushOf(em, outboxRowCreated()));
 
     await expect(
-      Promise.resolve().then(() => failing.afterTransactionCommit(transactionOf(em))),
+      Promise.resolve().then(() => subscriber.afterTransactionCommit(transactionOf(em))),
     ).resolves.toBeUndefined();
-    expect(failingWake).toHaveBeenCalledOnce();
+    expect(wake).toHaveBeenCalledOnce();
     expect(logError).toHaveBeenCalledWith(
       'Waking the outbox relay failed: The relay is gone',
       undefined,

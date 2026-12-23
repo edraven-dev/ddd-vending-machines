@@ -1,4 +1,4 @@
-import { MikroORM } from '@mikro-orm/core';
+import { type EventManager, MikroORM } from '@mikro-orm/core';
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
@@ -6,11 +6,14 @@ import { AmqpService } from '../lib/amqp/amqp.service';
 import { OutboxRelay } from '../lib/outbox/outbox-relay';
 import { OutboxRelayModule } from '../lib/outbox/outbox-relay.module';
 import { OUTBOX_RELAY_OPTIONS, type OutboxRelayOptions } from '../lib/outbox/outbox-relay.options';
+import { OutboxWakeSubscriber } from '../lib/outbox/outbox-wake.subscriber';
+
+const registerSubscriber = vi.fn<EventManager['registerSubscriber']>();
 
 @Global()
 @Module({
   providers: [
-    { provide: MikroORM, useValue: {} },
+    { provide: MikroORM, useValue: { em: { getEventManager: () => ({ registerSubscriber }) } } },
     { provide: AmqpService, useValue: {} },
   ],
   exports: [MikroORM, AmqpService],
@@ -40,6 +43,12 @@ describe('OutboxRelayModule', () => {
       shutdownTimeoutMs: 10_000,
     });
     expect(compiled.get(OutboxRelay)).toBeInstanceOf(OutboxRelay);
+  });
+
+  it("should register the wake subscriber with the app's ORM", async () => {
+    await compile(OutboxRelayModule.forRoot());
+
+    expect(registerSubscriber).toHaveBeenCalledExactlyOnceWith(expect.any(OutboxWakeSubscriber));
   });
 
   it.each([

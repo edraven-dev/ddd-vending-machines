@@ -13,7 +13,7 @@ describe('Publishing events to RabbitMQ', () => {
   let logs: Logs;
 
   const startReady = async (): Promise<AmqpService> => {
-    service = startService(vhost.url({ host: '127.0.0.1', port: proxy.port }));
+    service = await startService(vhost.url({ host: '127.0.0.1', port: proxy.port }));
     await service.onApplicationBootstrap();
     return service;
   };
@@ -197,7 +197,7 @@ describe('Publishing events to RabbitMQ', () => {
   it('should log a failed connection attempt without the password', async () => {
     await proxy.stop();
 
-    service = startService(vhost.url({ host: '127.0.0.1', port: proxy.port, password: 'top-secret-password' }));
+    service = await startService(vhost.url({ host: '127.0.0.1', port: proxy.port, password: 'top-secret-password' }));
     await service.onApplicationBootstrap();
 
     expect(loggedWith(logs.error, `Connecting to amqp://127.0.0.1:${proxy.port}/events-int-publishing failed`)).toBe(

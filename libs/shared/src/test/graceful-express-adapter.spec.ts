@@ -46,8 +46,8 @@ describe('GracefulExpressAdapter', () => {
     let held: Response[];
     let url: string;
 
-    const start = async (...limits: ConstructorParameters<typeof GracefulExpressAdapter>) => {
-      adapter = new GracefulExpressAdapter(...limits);
+    const start = async (drainTimeoutMs?: number, lingerMs?: number) => {
+      adapter = new GracefulExpressAdapter(Logger, drainTimeoutMs, lingerMs);
       app = await NestFactory.create(TestModule, adapter, { logger: false });
       app.use('/ping', (_request: Request, response: Response) => response.send('pong'));
       await app.listen(0, '127.0.0.1');
@@ -333,11 +333,11 @@ describe('GracefulExpressAdapter', () => {
 
   describe('closing an app that never listened', () => {
     it('should resolve without an HTTP server', async () => {
-      await expect(new GracefulExpressAdapter().close()).resolves.toBeUndefined();
+      await expect(new GracefulExpressAdapter(Logger).close()).resolves.toBeUndefined();
     });
 
     it('should resolve with an HTTP server that never listened', async () => {
-      const adapter = new GracefulExpressAdapter();
+      const adapter = new GracefulExpressAdapter(Logger);
       const app = await NestFactory.create(TestModule, adapter, { logger: false });
 
       await expect(app.close()).resolves.toBeUndefined();
@@ -347,7 +347,7 @@ describe('GracefulExpressAdapter', () => {
 
   describe('#isClosing', () => {
     it('should be true once the app has started to close', () => {
-      const adapter = new GracefulExpressAdapter();
+      const adapter = new GracefulExpressAdapter(Logger);
       expect(adapter.isClosing).toBe(false);
 
       adapter.beforeClose();
@@ -356,7 +356,7 @@ describe('GracefulExpressAdapter', () => {
     });
 
     it('should be true once the adapter is closed directly', async () => {
-      const adapter = new GracefulExpressAdapter();
+      const adapter = new GracefulExpressAdapter(Logger);
 
       const closing = adapter.close();
 

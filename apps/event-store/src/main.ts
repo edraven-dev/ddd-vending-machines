@@ -9,7 +9,7 @@ import type { EventStoreEnv } from './config/event-store.env';
 async function bootstrap() {
   const logger = new PinoLogger();
   logCrashes(logger);
-  const adapter = new GracefulExpressAdapter();
+  const adapter = new GracefulExpressAdapter(logger);
   const app = await NestFactory.create(AppModule, adapter, { logger });
   const config = app.get<ConfigService<EventStoreEnv, true>>(ConfigService);
   adapter.drainTimeoutMs = config.get('HTTP_DRAIN_TIMEOUT_MS', { infer: true });

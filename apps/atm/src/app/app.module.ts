@@ -5,6 +5,7 @@ import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
 import { LoggerModule } from '@vending-machines/logger';
 import {
+  GrpcLogger,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -29,7 +30,7 @@ import { DatabaseModule } from './database/database.module';
     AtmModule,
     HealthModule.forRoot([]),
   ],
-  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
+  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider, GrpcLogger],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

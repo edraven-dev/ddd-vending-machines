@@ -1,4 +1,4 @@
-import { Logger, type NestApplicationOptions } from '@nestjs/common';
+import type { LoggerService, NestApplicationOptions } from '@nestjs/common';
 import { ExpressAdapter } from '@nestjs/platform-express';
 import type { Server, ServerResponse } from 'node:http';
 
@@ -15,6 +15,7 @@ export class GracefulExpressAdapter extends ExpressAdapter {
   private closing?: Promise<void>;
 
   constructor(
+    private readonly appLogger: LoggerService,
     public drainTimeoutMs = 10_000,
     private readonly lingerMs = 1_000,
   ) {
@@ -70,8 +71,9 @@ export class GracefulExpressAdapter extends ExpressAdapter {
     const sweep = setInterval(() => server.closeIdleConnections(), checkIntervalMs).unref();
     const cap = setTimeout(() => {
       server.getConnections((_error, count) => {
-        new Logger(GracefulExpressAdapter.name).warn(
+        this.appLogger.warn(
           `${count} connection(s) still open after ${this.drainTimeoutMs} ms; closing them`,
+          GracefulExpressAdapter.name,
         );
         server.closeAllConnections();
       });

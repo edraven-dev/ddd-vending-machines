@@ -6,7 +6,6 @@ import { messageOf } from '../amqp/amqp.util';
 import { PublishRefusedError } from '../amqp/publish-refused.error';
 import { toOutboxMessage } from './outbox-message';
 import { OUTBOX_RELAY_OPTIONS, type OutboxRelayOptions } from './outbox-relay.options';
-import { OutboxWakeSubscriber } from './outbox-wake.subscriber';
 import { OutboxEntity } from './outbox.entity';
 
 const SILENT = { enabled: false };
@@ -45,7 +44,6 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     if (this.running !== undefined || this.stopping) {
       return;
     }
-    this.orm.em.getEventManager().registerSubscriber(new OutboxWakeSubscriber(() => this.wake()));
     this.running = this.run().catch((error: unknown) => {
       this.logger.error(`The outbox relay stopped: ${messageOf(error)}`);
     });

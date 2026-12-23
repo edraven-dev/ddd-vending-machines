@@ -1,9 +1,14 @@
 import { type ServiceError, status } from '@grpc/grpc-js';
-import { GatewayTimeoutException, type Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import {
+  GatewayTimeoutException,
+  type LoggerService,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InvalidOperationException } from '@vending-machines/shared';
 import { catchError, type Observable, throwError } from 'rxjs';
 
-const toException = (error: ServiceError, logger: Logger) => {
+const toException = (error: ServiceError, logger: LoggerService) => {
   switch (error.code) {
     case status.FAILED_PRECONDITION:
       return new InvalidOperationException(error.details);
@@ -21,6 +26,6 @@ const toException = (error: ServiceError, logger: Logger) => {
 };
 
 export const mapGrpcErrors =
-  (logger: Logger) =>
+  (logger: LoggerService) =>
   <T>(source: Observable<T>): Observable<T> =>
     source.pipe(catchError((error: ServiceError) => throwError(() => toException(error, logger))));

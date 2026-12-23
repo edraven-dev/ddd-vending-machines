@@ -1,5 +1,4 @@
-import { experimental, logVerbosity } from '@grpc/grpc-js';
-import { Logger, StandardSchemaValidationPipe } from '@nestjs/common';
+import { StandardSchemaValidationPipe } from '@nestjs/common';
 import { Transport } from '@nestjs/microservices';
 import { connectGrpcMicroservice, type GrpcHybridApp, type GrpcMicroservice } from '../lib/connect-grpc-microservice';
 import { GrpcExceptionFilter } from '../lib/grpc-exception.filter';
@@ -26,15 +25,5 @@ describe('connectGrpcMicroservice', () => {
     expect(connected).toBe(microservice);
     expect(useGlobalPipes).toHaveBeenCalledExactlyOnceWith(expect.any(StandardSchemaValidationPipe));
     expect(useGlobalFilters).toHaveBeenCalledExactlyOnceWith(expect.any(GrpcExceptionFilter));
-  });
-
-  it('should log what grpc-js reports through the logger of Nest', () => {
-    const error = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
-    onTestFinished(() => error.mockRestore());
-    connectGrpcMicroservice(app, options);
-
-    experimental.log(logVerbosity.ERROR, 'Stream error');
-
-    expect(error).toHaveBeenCalledWith('Stream error', undefined, 'gRPC');
   });
 });

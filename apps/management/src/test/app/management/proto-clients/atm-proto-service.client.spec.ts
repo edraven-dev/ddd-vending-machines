@@ -1,11 +1,16 @@
 import { status } from '@grpc/grpc-js';
 import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@vending-machines/config';
+import { LoggerModule } from '@vending-machines/logger';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { CoinsAndNotes, InvalidOperationException } from '@vending-machines/shared';
 import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
-import { AtmProtoServiceClient } from '../../../../app/management/proto-clients/atm-proto-service.client';
+import {
+  ATM_PROTO_SERVICE,
+  AtmProtoServiceClient,
+} from '../../../../app/management/proto-clients/atm-proto-service.client';
 
 describe('AtmProtoServiceClient', () => {
   const deadlineMs = 5_000;
@@ -26,7 +31,12 @@ describe('AtmProtoServiceClient', () => {
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
-      providers: [{ provide: AtmProtoServiceClient, useValue: new AtmProtoServiceClient(service, deadlineMs) }],
+      imports: [LoggerModule],
+      providers: [
+        AtmProtoServiceClient,
+        { provide: ATM_PROTO_SERVICE, useValue: service },
+        { provide: ConfigService, useValue: new ConfigService({ GRPC_DEADLINE_MS: deadlineMs }) },
+      ],
     }).compile();
 
     protoClient = module.get<AtmProtoServiceClient>(AtmProtoServiceClient);

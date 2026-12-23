@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
 import type { Replies } from 'amqplib';
 import { AmqpConsumer, type Subscription } from '../lib/amqp/amqp-consumer';
-import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
+import { AMQP_OPTIONS, type AmqpOptions, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
 import { InvalidEventError } from '../lib/invalid-event.error';
 import {
@@ -50,6 +52,14 @@ describe('AmqpConsumer', () => {
   let logWarn: MockInstance<typeof Logger.warn>;
   let logError: MockInstance<typeof Logger.error>;
 
+  const createConsumer = async (overrides: Partial<AmqpOptions> = {}): Promise<AmqpConsumer> => {
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule],
+      providers: [AmqpConsumer, { provide: AMQP_OPTIONS, useValue: { ...options, ...overrides } }],
+    }).compile();
+    return module.get(AmqpConsumer);
+  };
+
   const connectWith = async (...subscriptions: Subscription[]): Promise<FakeChannel> => {
     const subscribing = Promise.all(subscriptions.map((subscription) => consumer.subscribe(subscription)));
     const channel = await lastConnection().connect();
@@ -65,9 +75,9 @@ describe('AmqpConsumer', () => {
     return call[1];
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     connections.length = 0;
-    consumer = new AmqpConsumer(options);
+    consumer = await createConsumer();
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     logWarn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     logError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
@@ -110,7 +120,7 @@ describe('AmqpConsumer', () => {
     });
 
     it('should limit the length of each queue it declares for a subscription to the configured value', async () => {
-      consumer = new AmqpConsumer({ ...options, maxQueueLength: 7 });
+      consumer = await createConsumer({ maxQueueLength: 7 });
 
       const channel = await connectWith(aSubscription('q.first'));
 

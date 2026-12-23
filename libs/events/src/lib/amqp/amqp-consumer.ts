@@ -1,9 +1,9 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AmqpConnectionManager } from 'amqp-connection-manager';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { InvalidEventError } from '../invalid-event.error';
 import { closeConnection, openConnection } from './amqp-connection';
-import type { AmqpOptions } from './amqp.options';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange, assertSubscription } from './amqp.topology';
 import { type Deferred, deferred, isIllegalOperation, messageOf, replyCodeOf, settleWithin } from './amqp.util';
 
@@ -31,8 +31,8 @@ const describeMessage = (message: ConsumeMessage): string => {
   ].join(', ');
 };
 
+@Injectable()
 export class AmqpConsumer {
-  private readonly logger = new Logger(AmqpConsumer.name);
   private connection: AmqpConnectionManager | undefined;
   private channel: Channel | undefined;
   private channelReady = false;
@@ -43,7 +43,10 @@ export class AmqpConsumer {
   private readonly subscriptions = new Map<string, SubscriptionState>();
   private readonly inFlight = new Set<Promise<void>>();
 
-  constructor(private readonly options: AmqpOptions) {}
+  constructor(
+    @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
+    private readonly logger: Logger,
+  ) {}
 
   async subscribe(subscription: Subscription): Promise<void> {
     if (this.closing) {

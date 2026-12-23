@@ -79,7 +79,7 @@
       {
         "object": "Logger",
         "allowProperties": ["overrideLogger", "prototype"],
-        "message": "Inject the Logger, or make one with new Logger(<class>.name), see libs/logger/README.md."
+        "message": "Inject the Logger, see libs/logger/README.md."
       }
     ],
     "no-self-assign": "error",

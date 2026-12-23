@@ -25,12 +25,15 @@ export class SnackService {
 
 Pass an error as the second argument instead of putting its stack into the message.
 
-Nest injects nothing into code that it doesn't create:
+The provider in `logger.module.ts` is the only place that says `new Logger(…)`. Other code gets its logger from there too:
 
-- A class makes its own logger, e.g. `new Logger(AmqpConsumer.name)`. So does a class that a `useFactory` builds, because an injected logger has no scope there.
-- A function takes the logger of its caller as a parameter, like `closeWithin`.
+- **A class with special dependencies:** provide the class itself and only its dependencies with a `useFactory`, like `AtmProtoServiceClient`. A logger injected into a `useFactory` has no scope.
+- **Options for a library:** write a class for `useClass`, like `MikroOrmConfig` and `BullConfig`. It passes its logger on, e.g. to the queues and workers that BullMQ creates, so these log under the name of the config class.
+- **A function:** take the logger of the caller as a parameter, like `closeWithin`.
 
-Lint refuses static calls such as `Logger.warn(…)`.
+`GracefulExpressAdapter` is the one exception. `main.ts` creates it before Nest starts, so it gets the app's logger from there and passes its own name with the call.
+
+Lint refuses static calls such as `Logger.warn(…)`, but has no rule against `new Logger(…)`.
 
 ## Entries
 
@@ -65,7 +68,7 @@ const app = await NestFactory.create(AppModule, { logger });
 
 `logCrashes` logs an unhandled error as `fatal`, also one that stops the start after `NestFactory.create`, and then exits with code 1. Nest logs an earlier one itself, e.g. a wrong setting, as `error`. If writing to stdout fails, e.g. because the disk is full, the reason goes to stderr. The app needs `pino` and `pino-pretty` in its `dependencies`; the build stops without them.
 
-A library may print its errors itself. BullMQ and grpc-js do, so `time-limited-bull.ts` in management and `connectGrpcMicroservice` pass them to a logger.
+A library may print its errors itself. BullMQ and grpc-js do, so `time-limited-bull.ts` in management and the `GrpcLogger` provider from `@vending-machines/shared` pass them to a logger.
 
 ## Testing a class that logs
 
@@ -78,6 +81,7 @@ expect(error).toHaveBeenCalledWith('Restocking snack 1 failed', cause, 'SnackSer
 ```
 
 - Without an error, `logger.error(message)` arrives as `message, undefined, scope`.
+- Pass `Logger` itself to a function that takes a logger. Its calls arrive without a scope.
 - Nest logs every module it loads. A spec that expects no other `log` call creates its spy after the start, or clears it.
 
 ## Running unit tests

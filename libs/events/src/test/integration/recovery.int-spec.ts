@@ -22,8 +22,8 @@ describe('Recovering from connection loss and broker cancels', () => {
   let service: AmqpService | undefined;
   let logs: Logs;
 
-  const start = (overrides: ServiceOverrides = {}): AmqpService => {
-    service = startService(vhost.url({ host: '127.0.0.1', port: proxy.port }), overrides);
+  const start = async (overrides: ServiceOverrides = {}): Promise<AmqpService> => {
+    service = await startService(vhost.url({ host: '127.0.0.1', port: proxy.port }), overrides);
     return service;
   };
 
@@ -70,7 +70,7 @@ describe('Recovering from connection loss and broker cancels', () => {
 
   it('should consume again after the connection drops', async () => {
     const handled: string[] = [];
-    const running = start();
+    const running = await start();
     await running.subscribe(subscriptionTo('q.reconnect', (content) => void handled.push(content.toString())));
 
     proxy.drop();
@@ -84,7 +84,7 @@ describe('Recovering from connection loss and broker cancels', () => {
     const staleA = deferred();
     const releaseB = deferred();
     const invocations: string[] = [];
-    const running = start();
+    const running = await start();
     await running.subscribe(
       subscriptionTo('q.stale', async (content) => {
         const body = content.toString();
@@ -123,7 +123,8 @@ describe('Recovering from connection loss and broker cancels', () => {
     const handled = new Set<string>();
     let dropped = false;
     let invocations = 0;
-    await start({ prefetch: 2 }).subscribe(
+    const running = await start({ prefetch: 2 });
+    await running.subscribe(
       subscriptionTo('q.budget', async (content) => {
         invocations++;
         if (!dropped) {
@@ -148,7 +149,7 @@ describe('Recovering from connection loss and broker cancels', () => {
 
   it('should consume a queue again after the broker cancels its consumer', async () => {
     const handled: string[] = [];
-    const running = start();
+    const running = await start();
     await running.subscribe(subscriptionTo('q.deleted', (content) => void handled.push(content.toString())));
 
     await inspector.deleteQueue('q.deleted');
@@ -161,7 +162,7 @@ describe('Recovering from connection loss and broker cancels', () => {
   });
 
   it('should consume two cancelled queues again on the same connection', async () => {
-    const running = start();
+    const running = await start();
     await running.subscribe(subscriptionTo('q.deleted-first', () => undefined));
     await running.subscribe(subscriptionTo('q.deleted-second', () => undefined));
 
@@ -187,7 +188,8 @@ describe('Recovering from connection loss and broker cancels', () => {
     await vhost.setPolicy('consumer-timeout', '^q\\.slow$', { 'consumer-timeout': 1_000 });
     const handled: string[] = [];
     let invocations = 0;
-    await start().subscribe(
+    const running = await start();
+    await running.subscribe(
       subscriptionTo('q.slow', async (content) => {
         invocations++;
         if (invocations === 1) {
@@ -215,7 +217,7 @@ describe('Recovering from connection loss and broker cancels', () => {
     await inspector.run(async (channel) => {
       await channel.assertQueue('q.conflict', { durable: true, arguments: { 'x-queue-type': 'quorum' } });
     });
-    const running = start();
+    const running = await start();
 
     await expect(running.subscribe(subscriptionTo('q.conflict', () => undefined))).rejects.toThrow(
       /PRECONDITION_FAILED/,
@@ -231,7 +233,7 @@ describe('Recovering from connection loss and broker cancels', () => {
 
   it('should keep consuming when the broker refuses a publish', async () => {
     const handled: string[] = [];
-    const running = start();
+    const running = await start();
     await running.subscribe(subscriptionTo('q.isolated', (content) => void handled.push(content.toString())));
 
     await inspector.deleteExchange(EXCHANGE_NAME);

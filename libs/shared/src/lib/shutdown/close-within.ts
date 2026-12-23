@@ -1,10 +1,10 @@
-import type { Logger } from '@nestjs/common';
+import type { LoggerService } from '@nestjs/common';
 
 export const closeWithin = (
   limitMs: number,
   closing: Promise<unknown> | undefined,
   target: string,
-  logger: Logger,
+  logger: LoggerService,
 ): Promise<void> =>
   new Promise((resolve, reject) => {
     const timer = setTimeout(() => {

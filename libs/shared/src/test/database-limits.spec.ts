@@ -10,6 +10,7 @@ describe('databaseLimits', () => {
       DB_STATEMENT_TIMEOUT_MS: 300,
       DB_TRANSACTION_TIMEOUT_MS: 400,
     }),
+    Logger,
   );
 
   afterEach(() => {
@@ -53,7 +54,7 @@ describe('databaseLimits', () => {
     expect(closed).toBe(true);
     await closing;
     expect(warn.mock.calls).toStrictEqual([
-      ['The connection to Postgres did not close within 1000 ms; shutting down without it', 'Database'],
+      ['The connection to Postgres did not close within 1000 ms; shutting down without it'],
     ]);
   });
 });

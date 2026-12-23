@@ -1,17 +1,17 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AmqpConnectionManager, ChannelWrapper } from 'amqp-connection-manager';
 import type { Channel, Options } from 'amqplib';
 import { EXCHANGE_NAME } from '../constants';
 import { closeConnection, openConnection } from './amqp-connection';
-import type { AmqpOptions } from './amqp.options';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
 import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
 import { PublishRefusedError } from './publish-refused.error';
 
 export type PublishProperties = Pick<Options.Publish, 'messageId' | 'type' | 'timestamp' | 'headers'>;
 
+@Injectable()
 export class AmqpPublisher {
-  private readonly logger = new Logger(AmqpPublisher.name);
   private connection: AmqpConnectionManager | undefined;
   private channel: ChannelWrapper | undefined;
   private ready = false;
@@ -21,7 +21,10 @@ export class AmqpPublisher {
   private readonly pending = new Set<Promise<unknown>>();
   private readonly firstAttempt = deferred();
 
-  constructor(private readonly options: AmqpOptions) {}
+  constructor(
+    @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
+    private readonly logger: Logger,
+  ) {}
 
   open(): void {
     if (this.connection || this.closing) {

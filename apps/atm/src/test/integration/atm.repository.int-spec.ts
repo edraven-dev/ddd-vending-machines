@@ -3,6 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import type { Atm } from '../../app/atm/atm';
@@ -45,7 +46,9 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    module = await Test.createTestingModule({ imports: [ConfigModule.forRoot(atmEnv), DatabaseModule] }).compile();
+    module = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot(atmEnv), LoggerModule, DatabaseModule],
+    }).compile();
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<AtmRepository>(AtmRepository);

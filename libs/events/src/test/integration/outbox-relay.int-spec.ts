@@ -1,18 +1,25 @@
-import { EntityManager } from '@mikro-orm/core';
+import { EntityManager, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { databaseLimits } from '@vending-machines/shared/database';
 import type { GetMessage } from 'amqplib';
 import { EJSON } from 'bson';
 import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
-import type { AmqpService } from '../../lib/amqp/amqp.service';
+import { AmqpService } from '../../lib/amqp/amqp.service';
 import { assertEventsExchange, assertSubscription, deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
 import { EXCHANGE_NAME } from '../../lib/constants';
 import { EventType } from '../../lib/event-type';
 import { OutboxRelay } from '../../lib/outbox/outbox-relay';
-import { type OutboxRelayModuleOptions, resolveOutboxRelayOptions } from '../../lib/outbox/outbox-relay.options';
+import {
+  OUTBOX_RELAY_OPTIONS,
+  type OutboxRelayModuleOptions,
+  resolveOutboxRelayOptions,
+} from '../../lib/outbox/outbox-relay.options';
+import { OutboxWakeSubscriber } from '../../lib/outbox/outbox-wake.subscriber';
 import { OutboxEntity } from '../../lib/outbox/outbox.entity';
 import { Inspector, TestVhost } from './support/broker';
 import { config, env } from './support/env';
@@ -38,15 +45,20 @@ describe('Relaying the outbox to RabbitMQ', () => {
   };
 
   const startSecondRelay = async (app: OutboxApp, options: OutboxRelayModuleOptions): Promise<AmqpService> => {
-    const service = startService(vhost.url());
+    const service = await startService(vhost.url());
     services.push(service);
     await service.onApplicationBootstrap();
-    const relay = new OutboxRelay(
-      resolveOutboxRelayOptions({ maxRetryDelayMs: 400, ...options }),
-      app.orm,
-      service,
-      new Logger(OutboxRelay.name),
-    );
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule],
+      providers: [
+        OutboxRelay,
+        OutboxWakeSubscriber,
+        { provide: OUTBOX_RELAY_OPTIONS, useValue: resolveOutboxRelayOptions({ maxRetryDelayMs: 400, ...options }) },
+        { provide: MikroORM, useValue: app.orm },
+        { provide: AmqpService, useValue: service },
+      ],
+    }).compile();
+    const relay = module.get(OutboxRelay);
     relays.push(relay);
     relay.onApplicationBootstrap();
     return service;
@@ -639,7 +651,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
     it('should not wait for a Postgres that has stopped answering', async () => {
       const proxy = await startProxy(env.DB_HOST, env.DB_PORT);
       const app = await start({
-        database: { host: '127.0.0.1', port: proxy.port, driverOptions: databaseLimits(config) },
+        database: { host: '127.0.0.1', port: proxy.port, driverOptions: databaseLimits(config, Logger) },
         relay: { shutdownTimeoutMs: 500 },
       });
       proxy.freeze();
@@ -651,7 +663,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
       expect(Date.now() - closingAt).toBeLessThan(2_500);
       expect(logs.warn.mock.calls).toStrictEqual([
         ['The outbox relay did not close within 500 ms; shutting down without it', OutboxRelay.name],
-        ['The connection to Postgres did not close within 1000 ms; shutting down without it', 'Database'],
+        ['The connection to Postgres did not close within 1000 ms; shutting down without it'],
       ]);
     });
   });

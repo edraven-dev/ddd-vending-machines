@@ -1,11 +1,13 @@
 import { Logger } from '@nestjs/common';
-import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
+import { AmqpModule } from '../lib/amqp/amqp.module';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { brokerRefusal, connections, FakeChannel, fakeConnect, lastConnection } from './support/fake-amqp';
 
 vi.mock('amqp-connection-manager', async () => ({ connect: (await import('./support/fake-amqp')).fakeConnect }));
 
-const options = resolveAmqpOptions({ appName: 'test-app', url: 'amqp://localhost', startupTimeoutMs: 1_000 });
+const options = { appName: 'test-app', url: 'amqp://localhost', startupTimeoutMs: 1_000 };
 
 describe('AmqpService', () => {
   let service: AmqpService;
@@ -19,9 +21,12 @@ describe('AmqpService', () => {
     return connection;
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     connections.length = 0;
-    service = new AmqpService(options);
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule, AmqpModule.forRootAsync({ useFactory: () => options })],
+    }).compile();
+    service = module.get(AmqpService);
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     vi.spyOn(Logger, 'error').mockImplementation(() => undefined);

@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import { runMigrations } from '@vending-machines/shared/database';
 import Currency from 'currency.js';
@@ -16,7 +17,7 @@ import { TakeMoneyCommand } from '../../app/atm/commands/impl/take-money.command
 import MoneyLoadEntity from '../../app/database/atm/money-load.entity';
 import { DatabaseModule } from '../../app/database/database.module';
 import { type AtmEnv, atmEnv } from '../../config/atm.env';
-import appConfig from '../../database/mikro-orm-app.config';
+import { MikroOrmConfig } from '../../database/mikro-orm-app.config';
 import defaultConfig from '../../database/mikro-orm-default.config';
 
 const { poolTimeoutMs, lockTimeoutMs, statementTimeoutMs, transactionTimeoutMs } = vi.hoisted(() => {
@@ -150,7 +151,7 @@ describe('Database limits against PostgreSQL', () => {
 
   const ormWith = async (migration: Constructor<Migration>) => {
     const migrating = await MikroORM.init({
-      ...appConfig(config),
+      ...module.get(MikroOrmConfig).createMikroOrmOptions(),
       pool: { max: MIGRATION_POOL_SIZE },
       migrations: { migrationsList: [migration], tableName: MIGRATIONS_TABLE, snapshot: false, silent: true },
     });
@@ -168,7 +169,7 @@ describe('Database limits against PostgreSQL', () => {
 
   beforeAll(async () => {
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(atmEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(atmEnv), LoggerModule, DatabaseModule],
       providers: [TakeMoneyHandler, AtmService],
     }).compile();
     config = module.get(ConfigService);

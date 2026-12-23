@@ -1,11 +1,16 @@
 import { status } from '@grpc/grpc-js';
 import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@vending-machines/config';
+import { LoggerModule } from '@vending-machines/logger';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import { InvalidOperationException, UnloadMoneyDto } from '@vending-machines/shared';
 import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
-import { SnackMachineProtoServiceClient } from '../../../../app/management/proto-clients/snack-machine-proto-service.client';
+import {
+  SNACK_MACHINE_PROTO_SERVICE,
+  SnackMachineProtoServiceClient,
+} from '../../../../app/management/proto-clients/snack-machine-proto-service.client';
 
 describe('SnackMachineProtoServiceClient', () => {
   const deadlineMs = 5_000;
@@ -21,11 +26,11 @@ describe('SnackMachineProtoServiceClient', () => {
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
-        {
-          provide: SnackMachineProtoServiceClient,
-          useValue: new SnackMachineProtoServiceClient(service, deadlineMs),
-        },
+        SnackMachineProtoServiceClient,
+        { provide: SNACK_MACHINE_PROTO_SERVICE, useValue: service },
+        { provide: ConfigService, useValue: new ConfigService({ GRPC_DEADLINE_MS: deadlineMs }) },
       ],
     }).compile();
 
