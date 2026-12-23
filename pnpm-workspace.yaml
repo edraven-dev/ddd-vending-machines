@@ -55,11 +55,6 @@ catalog:
   vitest: 5.1.2
   zod: 4.6.7
 
-# Temporary: pnpm refuses versions younger than a day. The block can go from 2026-12-23 19:50 (UTC+1), when axios
-# is a day old.
-minimumReleaseAgeExclude:
-  - axios@1.23.0
-
 allowBuilds:
   msgpackr-extract: false
   '@nestjs/core': false
