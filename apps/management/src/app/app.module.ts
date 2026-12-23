@@ -2,13 +2,13 @@ import { BullModule } from '@nestjs/bullmq';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
+import { HealthModule } from '@vending-machines/health';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared';
 import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
-import { HealthModule } from '@vending-machines/shared/health';
 import { BullConfig } from './config/bull.config';
 import { DatabaseModule } from './database/database.module';
 import { RedisHealthIndicator } from './health/redis.health';

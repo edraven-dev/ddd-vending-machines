@@ -43,6 +43,7 @@
     "@nestjs/platform-express": "catalog:",
     "@nestjs/terminus": "catalog:",
     "@vending-machines/events": "workspace:*",
+    "@vending-machines/health": "workspace:*",
     "@vending-machines/shared": "workspace:*",
     "amqp-connection-manager": "catalog:",
     "amqplib": "catalog:",

@@ -7,7 +7,6 @@
     ".": "./src/index.ts",
     "./database": "./src/database.ts",
     "./env": "./src/env.ts",
-    "./health": "./src/health.ts",
     "./http": "./src/http.ts",
     "./shutdown": "./src/shutdown.ts",
     "./package.json": "./package.json"
@@ -27,7 +26,6 @@
     "@nestjs/microservices": "catalog:",
     "@nestjs/platform-express": "catalog:",
     "@nestjs/swagger": "catalog:",
-    "@nestjs/terminus": "catalog:",
     "currency.js": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
@@ -35,7 +33,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@nestjs/testing": "catalog:",
     "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@vitest/coverage-v8": "catalog:",

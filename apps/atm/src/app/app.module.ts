@@ -1,12 +1,12 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
+import { HealthModule } from '@vending-machines/health';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared';
-import { HealthModule } from '@vending-machines/shared/health';
 import { AtmModule } from './atm/atm.module';
 import { DatabaseModule } from './database/database.module';
 

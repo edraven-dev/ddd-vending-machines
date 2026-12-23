@@ -6,7 +6,7 @@ import {
   type HealthIndicatorFunction,
   MikroOrmHealthIndicator,
 } from '@nestjs/terminus';
-import { GracefulExpressAdapter } from '../http/graceful-express-adapter';
+import { GracefulExpressAdapter } from '@vending-machines/shared/http';
 import { READINESS_INDICATORS, type ReadinessIndicator } from './readiness-indicator';
 
 @Controller('health')

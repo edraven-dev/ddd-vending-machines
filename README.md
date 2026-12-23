@@ -4,7 +4,7 @@ A pnpm workspace orchestrated by [Turborepo](https://turborepo.com). Everything 
 
 - `apps/atm`, `apps/management`, `apps/snack-machine`, `apps/event-store`: NestJS 12 services, each bundled by [tsdown](https://tsdown.dev) (Rolldown + Oxc) into a single `dist/main.mjs`
 - `apps/frontend`: SvelteKit 3 static app
-- `libs/events`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
+- `libs/events`, `libs/health`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
 
 Relative imports don't use `.js` suffixes: tsdown and Vitest resolve them, and TypeScript uses `moduleResolution: "bundler"`.
 
