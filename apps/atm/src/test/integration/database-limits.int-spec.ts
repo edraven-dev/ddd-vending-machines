@@ -1,6 +1,7 @@
 import { Migration } from '@mikro-orm/migrations';
 import { type Constructor, type EntityManager, MikroORM, RequestContext } from '@mikro-orm/postgresql';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
@@ -14,6 +15,7 @@ import { TakeMoneyHandler } from '../../app/atm/commands/handlers/take-money.han
 import { TakeMoneyCommand } from '../../app/atm/commands/impl/take-money.command';
 import MoneyLoadEntity from '../../app/database/atm/money-load.entity';
 import { DatabaseModule } from '../../app/database/database.module';
+import { type AtmEnv, atmEnv } from '../../config/atm.env';
 import appConfig from '../../database/mikro-orm-app.config';
 import defaultConfig from '../../database/mikro-orm-default.config';
 
@@ -99,6 +101,7 @@ const expectAbout = (elapsedMs: number, limitMs: number): void => {
 
 describe('Database limits against PostgreSQL', () => {
   let module: TestingModule;
+  let config: ConfigService<AtmEnv, true>;
   let orm: MikroORM;
   let repository: AtmRepository;
   let takeMoney: TakeMoneyHandler;
@@ -147,7 +150,7 @@ describe('Database limits against PostgreSQL', () => {
 
   const ormWith = async (migration: Constructor<Migration>) => {
     const migrating = await MikroORM.init({
-      ...appConfig,
+      ...appConfig(config),
       pool: { max: MIGRATION_POOL_SIZE },
       migrations: { migrationsList: [migration], tableName: MIGRATIONS_TABLE, snapshot: false, silent: true },
     });
@@ -164,12 +167,13 @@ describe('Database limits against PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    unlimited = await MikroORM.init({ ...defaultConfig, discovery: { warnWhenNoEntities: false } });
-    await unlimited.schema.ensureDatabase();
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(atmEnv), DatabaseModule],
       providers: [TakeMoneyHandler, AtmService],
     }).compile();
+    config = module.get(ConfigService);
+    unlimited = await MikroORM.init({ ...defaultConfig(config), discovery: { warnWhenNoEntities: false } });
+    await unlimited.schema.ensureDatabase();
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<AtmRepository>(AtmRepository);

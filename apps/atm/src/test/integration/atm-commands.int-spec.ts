@@ -1,6 +1,7 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, Money, MoneyDto } from '@vending-machines/shared';
@@ -20,6 +21,7 @@ import { GetAtmQuery } from '../../app/atm/queries/impl/get-atm.query';
 import AtmEntity from '../../app/database/atm/atm.entity';
 import MoneyLoadEntity from '../../app/database/atm/money-load.entity';
 import { DatabaseModule } from '../../app/database/database.module';
+import { atmEnv } from '../../config/atm.env';
 
 const deferred = () => {
   let resolve: () => void = () => undefined;
@@ -106,7 +108,7 @@ describe('ATM commands against PostgreSQL', () => {
 
   beforeAll(async () => {
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(atmEnv), DatabaseModule],
       providers: [TakeMoneyHandler, DeleteAtmHandler, AtmService, GetAtmHandler],
     }).compile();
     await module.init();

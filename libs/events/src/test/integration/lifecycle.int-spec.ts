@@ -67,7 +67,7 @@ describe('Starting and stopping against RabbitMQ', () => {
       await previousInspector.run((channel) => channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true }));
       await previousInspector.close();
       const module = await Test.createTestingModule({
-        imports: [AmqpModule.forRoot(fastModuleOptions(previous.url()))],
+        imports: [AmqpModule.forRootAsync({ useFactory: () => fastModuleOptions(previous.url()) })],
       }).compile();
 
       await expect(module.init()).rejects.toThrow(/PRECONDITION_FAILED.*alternate-exchange/);

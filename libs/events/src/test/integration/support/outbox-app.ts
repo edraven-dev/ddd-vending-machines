@@ -62,7 +62,7 @@ export const startOutboxApp = async ({
     imports: [
       MikroOrmModule.forRoot(databaseOptions({ entities: OUTBOX_TEST_ENTITIES, ...database })),
       OutboxModule,
-      EventsModule.forRoot(fastModuleOptions(amqpUrl, amqp)),
+      EventsModule.forRootAsync({ useFactory: () => fastModuleOptions(amqpUrl, amqp) }),
       ...(relay === false ? [] : [OutboxRelayModule.forRoot({ pollIntervalMs: 100, maxRetryDelayMs: 400, ...relay })]),
     ],
   }).compile();

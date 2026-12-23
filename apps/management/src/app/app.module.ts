@@ -1,14 +1,15 @@
 import { BullModule } from '@nestjs/bullmq';
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
+import { HealthModule } from '@vending-machines/health';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared';
-import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
-import { HealthModule } from '@vending-machines/shared/health';
+import { type ManagementEnv, managementEnv } from '../config/management.env';
 import { BullConfig } from './config/bull.config';
 import { DatabaseModule } from './database/database.module';
 import { RedisHealthIndicator } from './health/redis.health';
@@ -16,12 +17,16 @@ import { ManagementModule } from './management/management.module';
 
 @Module({
   imports: [
+    ConfigModule.forRoot(managementEnv),
     BullModule.forRootAsync({ useClass: BullConfig }),
     DatabaseModule,
-    EventsModule.forRoot({
-      appName: 'management',
-      url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
-      maxQueueLength: positiveIntegerFromEnv('AMQP_MAX_QUEUE_LENGTH', 100_000),
+    EventsModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<ManagementEnv, true>) => ({
+        appName: 'management',
+        url: config.get('RABBITMQ_URL', { infer: true }),
+        maxQueueLength: config.get('AMQP_MAX_QUEUE_LENGTH', { infer: true }),
+      }),
     }),
     OutboxRelayModule.forRoot(),
     ManagementModule,

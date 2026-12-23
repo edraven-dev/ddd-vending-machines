@@ -1,6 +1,7 @@
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
 import type { MockInstance } from 'vitest';
@@ -10,18 +11,17 @@ import {
   PRUNE_INBOX_QUEUE_NAME,
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../../../app/config/bull.config';
-import { TimeLimitedQueue, TimeLimitedWorker } from '../../../app/config/time-limited-bull';
+import {
+  TimeLimitedQueue,
+  TimeLimitedWorker,
+  type TimeLimitedWorkerOptions,
+} from '../../../app/config/time-limited-bull';
 import { ManagementModule } from '../../../app/management/management.module';
 import { ManagementService } from '../../../app/management/management.service';
 import { PruneHeadOfficesProcessor } from '../../../app/management/prune-head-offices.processor';
 import { PruneInboxProcessor } from '../../../app/management/prune-inbox.processor';
 import { RetryCashMovesProcessor } from '../../../app/management/retry-cash-moves.processor';
-
-const jobDrainTimeoutMs = vi.hoisted(() => {
-  const timeoutMs = 200;
-  vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', `${timeoutMs}`);
-  return timeoutMs;
-});
+import { managementEnv } from '../../../config/management.env';
 
 vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -34,6 +34,7 @@ const runningTimers = (): number => process.getActiveResourcesInfo().filter((typ
 
 describe('Time-limited BullMQ', () => {
   const refused = { host: '127.0.0.1', port: 1, retryStrategy: () => null };
+  const workerOptions: TimeLimitedWorkerOptions = { connection: refused, drainTimeoutMs: 200 };
   let warn: MockInstance<typeof Logger.warn>;
 
   beforeEach(() => {
@@ -49,9 +50,9 @@ describe('Time-limited BullMQ', () => {
   describe.each([
     {
       name: 'TimeLimitedWorker',
-      create: () => new TimeLimitedWorker('jobs', null, { connection: refused }).on('error', ignore),
+      create: () => new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore),
       spyOnClose: () => vi.spyOn(Worker.prototype, 'close'),
-      limitMs: jobDrainTimeoutMs,
+      limitMs: workerOptions.drainTimeoutMs,
       warning: 'The worker of jobs did not close within 200 ms; shutting down without it',
     },
     {
@@ -133,38 +134,11 @@ describe('Time-limited BullMQ', () => {
 
   it('should pass on whether to force a worker to close', async () => {
     const close = vi.spyOn(Worker.prototype, 'close').mockResolvedValue();
-    const worker = new TimeLimitedWorker('jobs', null, { connection: refused }).on('error', ignore);
+    const worker = new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore);
 
     await worker.close(true);
 
     expect(close.mock.calls).toStrictEqual([[true]]);
-  });
-
-  it('should wait 10 s for a worker by default', async () => {
-    vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', undefined);
-    vi.resetModules();
-    const { TimeLimitedWorker: DefaultWorker } = await import('../../../app/config/time-limited-bull');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    vi.spyOn(Worker.prototype, 'close').mockReturnValue(new Promise(() => undefined));
-    const worker = new DefaultWorker('jobs', null, { connection: refused }).on('error', ignore);
-
-    void worker.close();
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(warn).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-
-    expect(warn.mock.calls).toStrictEqual([
-      ['The worker of jobs did not close within 10000 ms; shutting down without it', 'TimeLimitedWorker'],
-    ]);
-  });
-
-  it('should refuse an invalid JOB_DRAIN_TIMEOUT_MS', async () => {
-    vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', '0');
-    vi.resetModules();
-
-    await expect(import('../../../app/config/time-limited-bull')).rejects.toThrow(
-      'JOB_DRAIN_TIMEOUT_MS must be a positive integer, got "0"',
-    );
   });
 
   describe('while Redis is unreachable', () => {
@@ -180,7 +154,10 @@ describe('Time-limited BullMQ', () => {
     });
 
     it('should give up on a worker at the limit, while the worker of BullMQ still waits', async () => {
-      const limited = new TimeLimitedWorker('jobs', async () => undefined, { connection: unreachable });
+      const limited = new TimeLimitedWorker('jobs', async () => undefined, {
+        ...workerOptions,
+        connection: unreachable,
+      });
       const plain = new Worker('jobs', async () => undefined, { connection: unreachable });
       onTestFinished(async () => {
         await limited.closing;
@@ -195,18 +172,24 @@ describe('Time-limited BullMQ', () => {
       const elapsedMs = performance.now() - startedAt;
 
       expect(plainClosed).not.toHaveBeenCalled();
-      expect(elapsedMs).toBeGreaterThan(jobDrainTimeoutMs - 10);
-      expect(elapsedMs).toBeLessThan(jobDrainTimeoutMs + 2_000);
+      expect(elapsedMs).toBeGreaterThan(workerOptions.drainTimeoutMs - 10);
+      expect(elapsedMs).toBeLessThan(workerOptions.drainTimeoutMs + 2_000);
       expect(warn.mock.calls).toStrictEqual([
         ['The worker of jobs did not close within 200 ms; shutting down without it', 'TimeLimitedWorker'],
       ]);
     });
 
     it('should limit every queue and worker of the management module', async () => {
+      vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', '7000');
+      vi.stubEnv('GRPC_DEADLINE_MS', undefined);
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
       vi.spyOn(BullConfig.prototype, 'createSharedConfiguration').mockReturnValue({ connection: unreachable });
       const module = await Test.createTestingModule({
-        imports: [BullModule.forRootAsync({ useClass: BullConfig }), ManagementModule],
+        imports: [
+          ConfigModule.forRoot(managementEnv),
+          BullModule.forRootAsync({ useClass: BullConfig }),
+          ManagementModule,
+        ],
       })
         .useMocker(() => ({}))
         .overrideProvider(ManagementService)
@@ -218,7 +201,7 @@ describe('Time-limited BullMQ', () => {
         module.get<Queue>(getQueueToken(name)),
       );
       const workers = [PruneHeadOfficesProcessor, PruneInboxProcessor, RetryCashMovesProcessor].map(
-        (processor) => module.get<WorkerHost>(processor).worker,
+        (processor) => module.get<WorkerHost<TimeLimitedWorker>>(processor).worker,
       );
       const closing = module.close();
       reconnectDelayMs = null;
@@ -226,6 +209,7 @@ describe('Time-limited BullMQ', () => {
 
       expect(queues.map((queue) => queue.constructor)).toStrictEqual(queues.map(() => TimeLimitedQueue));
       expect(workers.map((worker) => worker.constructor)).toStrictEqual(workers.map(() => TimeLimitedWorker));
+      expect(workers.map((worker) => worker.opts.drainTimeoutMs)).toStrictEqual(workers.map(() => 7_000));
     });
   });
 });

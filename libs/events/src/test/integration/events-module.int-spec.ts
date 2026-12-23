@@ -71,7 +71,7 @@ describe('EventsModule against RabbitMQ', () => {
 
   const compile = (...providers: Provider[]) =>
     Test.createTestingModule({
-      imports: [EventsModule.forRoot(fastModuleOptions(vhost.url()))],
+      imports: [EventsModule.forRootAsync({ useFactory: () => fastModuleOptions(vhost.url()) })],
       providers,
     }).compile();
 

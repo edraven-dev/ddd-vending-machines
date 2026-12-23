@@ -15,7 +15,7 @@ export class GracefulExpressAdapter extends ExpressAdapter {
   private closing?: Promise<void>;
 
   constructor(
-    private readonly drainTimeoutMs = 10_000,
+    public drainTimeoutMs = 10_000,
     private readonly lingerMs = 1_000,
   ) {
     super();

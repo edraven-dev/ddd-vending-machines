@@ -2,10 +2,10 @@ import { type Connection, MikroORM } from '@mikro-orm/core';
 import { type INestApplication, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { Test, TestingModule } from '@nestjs/testing';
-import { HealthController } from '../lib/health/health.controller';
-import { HealthModule } from '../lib/health/health.module';
-import type { ReadinessIndicator } from '../lib/health/readiness-indicator';
-import { GracefulExpressAdapter } from '../lib/http/graceful-express-adapter';
+import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+import { HealthController } from '../lib/health.controller';
+import { HealthModule } from '../lib/health.module';
+import type { ReadinessIndicator } from '../lib/readiness-indicator';
 
 const isFakeUp = vi.fn<() => boolean>(() => true);
 

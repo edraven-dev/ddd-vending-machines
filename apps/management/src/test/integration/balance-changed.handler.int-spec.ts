@@ -1,6 +1,7 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { Inbox } from '@vending-machines/events/inbox';
 import { Id } from '@vending-machines/shared';
@@ -9,6 +10,7 @@ import { DatabaseModule } from '../../app/database/database.module';
 import { BalanceChangedHandler } from '../../app/management/balance-changed.handler';
 import { HeadOffice } from '../../app/management/head-office';
 import { HeadOfficeRepository } from '../../app/management/head-office.repository.interface';
+import { managementEnv } from '../../config/management.env';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -34,7 +36,7 @@ describe('BalanceChangedHandler against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
       providers: [BalanceChangedHandler],
     }).compile();
     await module.init();

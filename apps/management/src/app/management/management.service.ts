@@ -1,6 +1,8 @@
 import { InjectQueue } from '@nestjs/bullmq';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@vending-machines/config';
 import { Queue } from 'bullmq';
+import type { ManagementEnv } from '../../config/management.env';
 import {
   PRUNE_HEAD_OFFICES_QUEUE_NAME,
   PRUNE_INBOX_QUEUE_NAME,
@@ -26,6 +28,7 @@ export class ManagementService implements OnModuleInit, OnModuleDestroy {
     @InjectQueue(PRUNE_HEAD_OFFICES_QUEUE_NAME) private readonly pruneHeadOfficesQueue: Queue,
     @InjectQueue(PRUNE_INBOX_QUEUE_NAME) private readonly pruneInboxQueue: Queue,
     @InjectQueue(RETRY_CASH_MOVES_QUEUE_NAME) private readonly retryCashMovesQueue: Queue,
+    private readonly config: ConfigService<ManagementEnv, true>,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -45,17 +48,17 @@ export class ManagementService implements OnModuleInit, OnModuleDestroy {
       {
         queue: this.pruneHeadOfficesQueue,
         name: 'prune-head-offices',
-        pattern: process.env.PRUNE_HEAD_OFFICES_CRON || '0 * * * *',
+        pattern: this.config.get('PRUNE_HEAD_OFFICES_CRON', { infer: true }),
       },
       {
         queue: this.pruneInboxQueue,
         name: 'prune-inbox',
-        pattern: process.env.PRUNE_INBOX_CRON || '0 3 * * *',
+        pattern: this.config.get('PRUNE_INBOX_CRON', { infer: true }),
       },
       {
         queue: this.retryCashMovesQueue,
         name: 'retry-cash-moves',
-        pattern: process.env.RETRY_CASH_MOVES_CRON || '* * * * *',
+        pattern: this.config.get('RETRY_CASH_MOVES_CRON', { infer: true }),
       },
     ];
   }

@@ -1,4 +1,4 @@
-import { positiveIntegerFromEnv } from '../env/positive-integer-from-env';
+import type { ConfigService, SharedEnv } from '@vending-machines/config';
 import { closeWithin } from '../shutdown/close-within';
 
 const CLOSE_TIMEOUT_MS = 1_000;
@@ -19,11 +19,11 @@ const limitClosing = (pool: ConnectionPool): void => {
   pool.end = () => closeWithin(CLOSE_TIMEOUT_MS, end(), 'connection to Postgres', 'Database');
 };
 
-export const databaseLimitsFromEnv = (): DatabaseLimits => {
-  const poolTimeoutMs = positiveIntegerFromEnv('DB_POOL_TIMEOUT_MS', 3_000);
-  const lockTimeoutMs = positiveIntegerFromEnv('DB_LOCK_TIMEOUT_MS', 3_000);
-  const statementTimeoutMs = positiveIntegerFromEnv('DB_STATEMENT_TIMEOUT_MS', 5_000);
-  const transactionTimeoutMs = positiveIntegerFromEnv('DB_TRANSACTION_TIMEOUT_MS', 6_000);
+export const databaseLimits = (config: ConfigService<SharedEnv, true>): DatabaseLimits => {
+  const poolTimeoutMs = config.get('DB_POOL_TIMEOUT_MS', { infer: true });
+  const lockTimeoutMs = config.get('DB_LOCK_TIMEOUT_MS', { infer: true });
+  const statementTimeoutMs = config.get('DB_STATEMENT_TIMEOUT_MS', { infer: true });
+  const transactionTimeoutMs = config.get('DB_TRANSACTION_TIMEOUT_MS', { infer: true });
 
   return {
     connectionTimeoutMillis: poolTimeoutMs,

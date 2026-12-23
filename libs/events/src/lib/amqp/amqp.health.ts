@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { HealthIndicatorService } from '@nestjs/terminus';
-import type { ReadinessIndicator } from '@vending-machines/shared/health';
+import type { ReadinessIndicator } from '@vending-machines/health';
 import { AmqpService } from './amqp.service';
 
 @Injectable()

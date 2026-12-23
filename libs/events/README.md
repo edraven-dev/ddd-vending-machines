@@ -4,7 +4,7 @@ Domain events between the apps: staged in a transactional outbox, carried by Rab
 
 ## Configuring
 
-An app imports `EventsModule.forRoot({ appName, url })`. event-store, which only consumes, imports `AmqpModule.forRoot({ appName, url })` from `@vending-machines/events/amqp`. The other options have defaults:
+An app imports `EventsModule.forRootAsync({ inject, useFactory })`, where the factory returns the options. event-store, which only consumes, imports `AmqpModule.forRootAsync` from `@vending-machines/events/amqp` instead. `appName` and `url` are required; the other options have defaults:
 
 | Option                                                 | Default                                                      | Meaning                                                                    |
 | ------------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------- |

@@ -1,6 +1,7 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money, MoneyDto } from '@vending-machines/shared';
 import type { MockInstance } from 'vitest';
@@ -21,6 +22,7 @@ import { SnackMachineProtoServiceClient } from '../../app/management/proto-clien
 import { GetHeadOfficeHandler } from '../../app/management/queries/handlers/get-head-office.handler';
 import { GetHeadOfficeQuery } from '../../app/management/queries/impl/get-head-office.query';
 import { RetryCashMovesProcessor } from '../../app/management/retry-cash-moves.processor';
+import { managementEnv } from '../../config/management.env';
 
 type StoredMove = {
   id: string;
@@ -215,7 +217,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
   beforeAll(async () => {
     silenceLogs();
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
       providers: [
         CashMovesService,
         LoadCashToAtmHandler,

@@ -1,3 +1,4 @@
+import { Global, Module } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AMQP_OPTIONS } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
@@ -7,7 +8,7 @@ import { EventsModule } from '../lib/events.module';
 describe('EventsModule', () => {
   it('should provide the AMQP service with the app name and URL, completed with the defaults', async () => {
     const module = await Test.createTestingModule({
-      imports: [EventsModule.forRoot({ appName: 'test-app', url: 'amqp://localhost' })],
+      imports: [EventsModule.forRootAsync({ useFactory: () => ({ appName: 'test-app', url: 'amqp://localhost' }) })],
     }).compile();
 
     expect(module.get(AMQP_OPTIONS)).toStrictEqual({
@@ -30,12 +31,14 @@ describe('EventsModule', () => {
   it('should let an app override each default, including part of the retry policy', async () => {
     const module = await Test.createTestingModule({
       imports: [
-        EventsModule.forRoot({
-          appName: 'test-app',
-          url: 'amqp://localhost',
-          prefetch: 2,
-          retry: { deliveryLimit: 3 },
-          maxQueueLength: 500,
+        EventsModule.forRootAsync({
+          useFactory: () => ({
+            appName: 'test-app',
+            url: 'amqp://localhost',
+            prefetch: 2,
+            retry: { deliveryLimit: 3 },
+            maxQueueLength: 500,
+          }),
         }),
       ],
     }).compile();
@@ -45,5 +48,23 @@ describe('EventsModule', () => {
       retry: { deliveryLimit: 3, minDelayMs: 2_000, maxDelayMs: 60_000 },
       maxQueueLength: 500,
     });
+  });
+
+  it('should build the options from what the app injects', async () => {
+    @Module({ providers: [{ provide: 'BROKER_URL', useValue: 'amqp://broker' }], exports: ['BROKER_URL'] })
+    @Global()
+    class SettingsModule {}
+
+    const module = await Test.createTestingModule({
+      imports: [
+        SettingsModule,
+        EventsModule.forRootAsync({
+          inject: ['BROKER_URL'],
+          useFactory: async (url: string) => ({ appName: 'test-app', url }),
+        }),
+      ],
+    }).compile();
+
+    expect(module.get(AMQP_OPTIONS)).toMatchObject({ appName: 'test-app', url: 'amqp://broker' });
   });
 });

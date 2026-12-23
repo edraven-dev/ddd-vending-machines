@@ -2,7 +2,7 @@ import { getQueueToken } from '@nestjs/bullmq';
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { HealthIndicatorService } from '@nestjs/terminus';
-import type { ReadinessIndicator } from '@vending-machines/shared/health';
+import type { ReadinessIndicator } from '@vending-machines/health';
 import type { Queue } from 'bullmq';
 import { PRUNE_HEAD_OFFICES_QUEUE_NAME } from '../config/bull.config';
 

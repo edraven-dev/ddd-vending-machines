@@ -1,6 +1,7 @@
 import { isRaw, MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { Logger, NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
@@ -29,6 +30,7 @@ import { SnackMachineRepository } from '../../app/snack-machine/snack-machine.re
 import { SnackMachineService } from '../../app/snack-machine/snack-machine.service';
 import { SnackPile } from '../../app/snack-machine/snack-pile';
 import { Snack } from '../../app/snack/snack';
+import { snackMachineEnv } from '../../config/snack-machine.env';
 
 interface Deferred {
   readonly promise: Promise<void>;
@@ -197,7 +199,7 @@ describe('Snack machine commands against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(snackMachineEnv), DatabaseModule],
       providers: [
         BuySnackHandler,
         DeleteSnackMachineHandler,

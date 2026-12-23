@@ -1,15 +1,14 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
-import { AmqpModule } from './amqp/amqp.module';
-import type { AmqpModuleOptions } from './amqp/amqp.options';
+import { AmqpModule, type AmqpModuleAsyncOptions } from './amqp/amqp.module';
 import { EventSubscriber } from './event-subscriber';
 
 @Module({})
 export class EventsModule {
-  static forRoot(options: AmqpModuleOptions): DynamicModule {
+  static forRootAsync(options: AmqpModuleAsyncOptions): DynamicModule {
     return {
       module: EventsModule,
-      imports: [AmqpModule.forRoot(options), DiscoveryModule],
+      imports: [AmqpModule.forRootAsync(options), DiscoveryModule],
       providers: [EventSubscriber],
     };
   }

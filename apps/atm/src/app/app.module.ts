@@ -1,21 +1,27 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
+import { HealthModule } from '@vending-machines/health';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared';
-import { HealthModule } from '@vending-machines/shared/health';
+import { type AtmEnv, atmEnv } from '../config/atm.env';
 import { AtmModule } from './atm/atm.module';
 import { DatabaseModule } from './database/database.module';
 
 @Module({
   imports: [
+    ConfigModule.forRoot(atmEnv),
     DatabaseModule,
-    EventsModule.forRoot({
-      appName: 'atm',
-      url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
+    EventsModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<AtmEnv, true>) => ({
+        appName: 'atm',
+        url: config.get('RABBITMQ_URL', { infer: true }),
+      }),
     }),
     OutboxRelayModule.forRoot(),
     AtmModule,

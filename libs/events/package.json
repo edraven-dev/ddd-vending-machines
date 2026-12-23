@@ -25,6 +25,7 @@
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/terminus": "catalog:",
+    "@vending-machines/health": "workspace:*",
     "@vending-machines/shared": "workspace:*",
     "amqp-connection-manager": "catalog:",
     "amqplib": "catalog:",
@@ -36,6 +37,7 @@
   "devDependencies": {
     "@nestjs/testing": "catalog:",
     "@types/node": "catalog:",
+    "@vending-machines/config": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",
