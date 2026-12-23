@@ -1,13 +1,17 @@
-import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
 import { closeWithin } from '@vending-machines/shared/shutdown';
-import { Queue, Worker } from 'bullmq';
+import { Queue, Worker, type WorkerOptions } from 'bullmq';
 
-const jobDrainTimeoutMs = positiveIntegerFromEnv('JOB_DRAIN_TIMEOUT_MS', 10_000);
 const QUEUE_CLOSE_TIMEOUT_MS = 1_000;
 
+export interface TimeLimitedWorkerOptions extends WorkerOptions {
+  drainTimeoutMs: number;
+}
+
 export class TimeLimitedWorker extends Worker {
+  declare readonly opts: TimeLimitedWorkerOptions;
+
   override close(force?: boolean): Promise<void> {
-    return closeWithin(jobDrainTimeoutMs, super.close(force), `worker of ${this.name}`, TimeLimitedWorker.name);
+    return closeWithin(this.opts.drainTimeoutMs, super.close(force), `worker of ${this.name}`, TimeLimitedWorker.name);
   }
 }
 

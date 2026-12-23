@@ -1,5 +1,6 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
@@ -9,6 +10,7 @@ import { AtmFactory } from '../../app/atm/atm.factory';
 import { AtmRepository } from '../../app/atm/atm.repository.interface';
 import AtmEntity from '../../app/database/atm/atm.entity';
 import { DatabaseModule } from '../../app/database/database.module';
+import { atmEnv } from '../../config/atm.env';
 
 describe('MikroOrmAtmRepository against PostgreSQL', () => {
   let module: TestingModule;
@@ -43,7 +45,7 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   };
 
   beforeAll(async () => {
-    module = await Test.createTestingModule({ imports: [DatabaseModule] }).compile();
+    module = await Test.createTestingModule({ imports: [ConfigModule.forRoot(atmEnv), DatabaseModule] }).compile();
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<AtmRepository>(AtmRepository);

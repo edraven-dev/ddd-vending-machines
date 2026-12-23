@@ -2,9 +2,10 @@ import { BullModule } from '@nestjs/bullmq';
 import { Module } from '@nestjs/common';
 import { CqrsModule } from '@nestjs/cqrs';
 import { ClientProxyFactory, Transport } from '@nestjs/microservices';
+import { ConfigService } from '@vending-machines/config';
 import type { AtmProtoService, SnackMachineProtoService } from '@vending-machines/proto';
-import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
 import { join } from 'node:path';
+import type { ManagementEnv } from '../../config/management.env';
 import {
   BullConfig,
   PRUNE_HEAD_OFFICES_QUEUE_NAME,
@@ -24,8 +25,6 @@ import { PruneHeadOfficesProcessor } from './prune-head-offices.processor';
 import { PruneInboxProcessor } from './prune-inbox.processor';
 import { QueryHandlers } from './queries/handlers';
 import { RetryCashMovesProcessor } from './retry-cash-moves.processor';
-
-const grpcDeadlineMs = positiveIntegerFromEnv('GRPC_DEADLINE_MS', 5_000);
 
 BullModule.workerClass = TimeLimitedWorker;
 BullModule.queueClass = TimeLimitedQueue;
@@ -52,31 +51,35 @@ BullModule.queueClass = TimeLimitedQueue;
     BalanceChangedHandler,
     {
       provide: AtmProtoServiceClient,
-      useValue: new AtmProtoServiceClient(
-        ClientProxyFactory.create({
-          transport: Transport.GRPC,
-          options: {
-            package: 'atm',
-            protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
-            url: process.env.ATM_GRPC_URL || 'localhost:40051',
-          },
-        }).getService<AtmProtoService>('AtmProtoService'),
-        grpcDeadlineMs,
-      ),
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<ManagementEnv, true>) =>
+        new AtmProtoServiceClient(
+          ClientProxyFactory.create({
+            transport: Transport.GRPC,
+            options: {
+              package: 'atm',
+              protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
+              url: config.get('ATM_GRPC_URL', { infer: true }),
+            },
+          }).getService<AtmProtoService>('AtmProtoService'),
+          config.get('GRPC_DEADLINE_MS', { infer: true }),
+        ),
     },
     {
       provide: SnackMachineProtoServiceClient,
-      useValue: new SnackMachineProtoServiceClient(
-        ClientProxyFactory.create({
-          transport: Transport.GRPC,
-          options: {
-            package: 'snack_machine',
-            protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
-            url: process.env.SNACK_MACHINE_GRPC_URL || 'localhost:40052',
-          },
-        }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
-        grpcDeadlineMs,
-      ),
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<ManagementEnv, true>) =>
+        new SnackMachineProtoServiceClient(
+          ClientProxyFactory.create({
+            transport: Transport.GRPC,
+            options: {
+              package: 'snack_machine',
+              protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
+              url: config.get('SNACK_MACHINE_GRPC_URL', { infer: true }),
+            },
+          }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
+          config.get('GRPC_DEADLINE_MS', { infer: true }),
+        ),
     },
   ],
 })

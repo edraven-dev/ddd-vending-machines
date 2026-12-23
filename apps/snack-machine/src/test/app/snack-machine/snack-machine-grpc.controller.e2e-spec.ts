@@ -3,6 +3,7 @@ import { ConflictException, INestApplication, NotFoundException } from '@nestjs/
 import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import { connectGrpcMicroservice, Id, InvalidOperationException } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
@@ -13,16 +14,12 @@ import { CreateSnackMachineCommand } from '../../../app/snack-machine/commands/i
 import { DeleteSnackMachineCommand } from '../../../app/snack-machine/commands/impl/delete-snack-machine.command';
 import { SnackMachineGrpcController } from '../../../app/snack-machine/snack-machine-grpc.controller';
 import { SnackMachineService } from '../../../app/snack-machine/snack-machine.service';
+import { type SnackMachineEnv, snackMachineEnv } from '../../../config/snack-machine.env';
 
 describe('SnackMachineGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const snackMachineServiceMock = { unloadMoney: vi.fn<SnackMachineService['unloadMoney']>() };
   const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
-  const grpcOptions = {
-    package: 'snack_machine',
-    protoPath: join(protoDir, 'src/lib/snack-machine/snack-machine.proto'),
-    url: 'localhost:40152',
-  };
 
   let app: INestApplication;
   let grpcClient: ClientGrpcProxy;
@@ -30,6 +27,7 @@ describe('SnackMachineGrpcController - e2e', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot(snackMachineEnv)],
       controllers: [SnackMachineGrpcController],
       providers: [
         { provide: CommandBus, useValue: commandBusMock },
@@ -38,6 +36,11 @@ describe('SnackMachineGrpcController - e2e', () => {
     }).compile();
 
     app = module.createNestApplication();
+    const grpcOptions = {
+      package: 'snack_machine',
+      protoPath: join(protoDir, 'src/lib/snack-machine/snack-machine.proto'),
+      url: app.get<ConfigService<SnackMachineEnv, true>>(ConfigService).get('GRPC_URL', { infer: true }),
+    };
     connectGrpcMicroservice(app, grpcOptions);
     await app.init();
     await app.startAllMicroservices();

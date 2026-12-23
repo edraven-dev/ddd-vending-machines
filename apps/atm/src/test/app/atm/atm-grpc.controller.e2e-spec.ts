@@ -3,6 +3,7 @@ import { ConflictException, INestApplication, NotFoundException } from '@nestjs/
 import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { connectGrpcMicroservice, Id, Money } from '@vending-machines/shared';
 import { randomUUID } from 'node:crypto';
@@ -14,9 +15,15 @@ import { AtmGrpcController } from '../../../app/atm/atm-grpc.controller';
 import { AtmService } from '../../../app/atm/atm.service';
 import { CreateAtmCommand } from '../../../app/atm/commands/impl/create-atm.command';
 import { DeleteAtmCommand } from '../../../app/atm/commands/impl/delete-atm.command';
+import { type AtmEnv, atmEnv } from '../../../config/atm.env';
 
 const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
-const protoPath = join(protoDir, 'src/lib/atm/atm.proto');
+
+const grpcOptionsOf = (app: INestApplication) => ({
+  package: 'atm',
+  protoPath: join(protoDir, 'src/lib/atm/atm.proto'),
+  url: app.get<ConfigService<AtmEnv, true>>(ConfigService).get('GRPC_URL', { infer: true }),
+});
 
 const deferred = () => {
   let resolve: () => void = () => undefined;
@@ -29,7 +36,6 @@ const deferred = () => {
 describe('AtmGrpcController - e2e', () => {
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const atmServiceMock = { loadMoney: vi.fn<AtmService['loadMoney']>() };
-  const grpcOptions = { package: 'atm', protoPath, url: 'localhost:40151' };
 
   let app: INestApplication;
   let grpcClient: ClientGrpcProxy;
@@ -37,6 +43,7 @@ describe('AtmGrpcController - e2e', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot(atmEnv)],
       controllers: [AtmGrpcController],
       providers: [
         { provide: CommandBus, useValue: commandBusMock },
@@ -45,6 +52,7 @@ describe('AtmGrpcController - e2e', () => {
     }).compile();
 
     app = module.createNestApplication();
+    const grpcOptions = grpcOptionsOf(app);
     connectGrpcMicroservice(app, grpcOptions);
     await app.init();
     await app.startAllMicroservices();
@@ -187,7 +195,6 @@ describe('AtmGrpcController - e2e', () => {
 
 describe('AtmGrpcController - e2e - closing the app', () => {
   const atmServiceMock = { loadMoney: vi.fn<AtmService['loadMoney']>() };
-  const grpcOptions = { package: 'atm', protoPath, url: 'localhost:40153' };
   const request: LoadMoneyRequest = {
     id: Id.generate().value,
     money: [1, 1, 1, 1, 1, 1],
@@ -200,6 +207,7 @@ describe('AtmGrpcController - e2e - closing the app', () => {
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot(atmEnv)],
       controllers: [AtmGrpcController],
       providers: [
         { provide: CommandBus, useValue: { execute: vi.fn<CommandBus['execute']>() } },
@@ -208,6 +216,7 @@ describe('AtmGrpcController - e2e - closing the app', () => {
     }).compile();
 
     app = module.createNestApplication();
+    const grpcOptions = grpcOptionsOf(app);
     connectGrpcMicroservice(app, grpcOptions);
     await app.init();
     await app.startAllMicroservices();

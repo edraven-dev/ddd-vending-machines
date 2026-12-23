@@ -1,16 +1,21 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { AmqpHealthIndicator, AmqpModule } from '@vending-machines/events/amqp';
 import { HealthModule } from '@vending-machines/health';
-import { positiveIntegerFromEnv } from '@vending-machines/shared/env';
+import { type EventStoreEnv, eventStoreEnv } from '../config/event-store.env';
 import { DatabaseModule } from './database/database.module';
 import { EventStoreModule } from './event-store/event-store.module';
 
 @Module({
   imports: [
-    AmqpModule.forRoot({
-      appName: 'event-store',
-      url: process.env.RABBITMQ_URL || 'amqp://rabbitmq:rabbitmq@localhost:5672',
-      maxQueueLength: positiveIntegerFromEnv('AMQP_MAX_QUEUE_LENGTH', 100_000),
+    ConfigModule.forRoot(eventStoreEnv),
+    AmqpModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<EventStoreEnv, true>) => ({
+        appName: 'event-store',
+        url: config.get('RABBITMQ_URL', { infer: true }),
+        maxQueueLength: config.get('AMQP_MAX_QUEUE_LENGTH', { infer: true }),
+      }),
     }),
     DatabaseModule,
     EventStoreModule,

@@ -4,7 +4,7 @@ A pnpm workspace orchestrated by [Turborepo](https://turborepo.com). Everything 
 
 - `apps/atm`, `apps/management`, `apps/snack-machine`, `apps/event-store`: NestJS 12 services, each bundled by [tsdown](https://tsdown.dev) (Rolldown + Oxc) into a single `dist/main.mjs`
 - `apps/frontend`: SvelteKit 3 static app
-- `libs/events`, `libs/health`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
+- `libs/config`, `libs/events`, `libs/health`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
 
 Relative imports don't use `.js` suffixes: tsdown and Vitest resolve them, and TypeScript uses `moduleResolution: "bundler"`.
 
@@ -19,7 +19,7 @@ docker compose up -d   # database (Postgres), job-store (Valkey), broker (Rabbit
 
 Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/...`), so no short-name registry setup is needed.
 
-Each service reads its settings from `apps/<app>/.env` (see `.env.example`).
+Each service reads its settings from `apps/<app>/.env` (see `.env.example`). Unset ones have defaults. A service with an invalid setting doesn't start and logs what is wrong; [libs/config](libs/config/README.md) describes how to add and read one.
 
 Shared dependency versions live in the `catalog` of `pnpm-workspace.yaml`; packages reference them as `"catalog:"`, so bump a version there to update every app at once.
 
@@ -41,7 +41,7 @@ pnpm turbo run test --filter=atm   # any task for one package
 
 ## Database migrations
 
-Each NestJS app has its own MikroORM migrations. The CLI reads the app's `.env` itself and loads TypeScript through `@oxc-node/core`:
+Each NestJS app has its own MikroORM migrations. The CLI reads the app's `.env` itself, with the same checks as the app, and loads TypeScript through `@oxc-node/core`:
 
 ```sh
 pnpm --filter atm migration:generate <Name>   # create a migration from entity changes
@@ -66,8 +66,8 @@ The apps limit how long they wait for Postgres, so a stuck query fails and rolls
 | `DB_TRANSACTION_TIMEOUT_MS` | 6000         | a whole transaction; Postgres closes the connection        |
 
 - A request that hits a limit gets a 500, or `UNKNOWN` over gRPC, like any other database error.
-- Keep lock < statement < transaction. Otherwise the shorter limit always comes first and the longer one never applies.
-- Keep pool + transaction at least 1 s below `HTTP_DRAIN_TIMEOUT_MS`. A request can still arrive during the first second of that time, and it should roll back before its connection is cut.
+- An app starts only if lock < statement < transaction. Otherwise the shorter limit would always come first and the longer one would never apply.
+- It also starts only if pool + transaction is at least 1 s below `HTTP_DRAIN_TIMEOUT_MS`. A request can still arrive during the first second of that time, and it should roll back before its connection is cut. The defaults leave exactly that second, so raise `HTTP_DRAIN_TIMEOUT_MS` together with either limit.
 - The outbox relay has no transaction limit, because its transaction stays open while RabbitMQ confirms a batch. The MikroORM CLI has none of the limits.
 - The transaction limit needs Postgres 17 or newer. An older server refuses the connection.
 
@@ -85,7 +85,7 @@ event-store listens on `PORT` for these routes only. The request logger skips bo
 On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
 
 - both health checks answer 503 at once, and every response says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
-- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. Keep this limit well above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
+- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. The app starts only if this limit is at least 1 s above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
 - the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each). If RabbitMQ has stopped answering, stopping the consumers also takes until its heartbeat times out, at most 15 s after it went silent
 - HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
 - atm and snack-machine refuse new gRPC calls as soon as the outbox relay is done and let the calls in flight finish, for at most `HTTP_DRAIN_TIMEOUT_MS`; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)

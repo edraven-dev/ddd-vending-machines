@@ -1,6 +1,7 @@
 import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, EventType } from '@vending-machines/events';
 import { AmqpService } from '@vending-machines/events/amqp';
 import { EJSON } from 'bson';
@@ -8,6 +9,7 @@ import { randomUUIDv7 } from 'node:crypto';
 import { DatabaseModule } from '../../app/database/database.module';
 import EventStoreEntity from '../../app/database/event-store/event-store.entity';
 import { EventStoreService } from '../../app/event-store/event-store.service';
+import { eventStoreEnv } from '../../config/event-store.env';
 
 describe('EventStoreService against PostgreSQL', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>(async () => undefined) };
@@ -43,7 +45,7 @@ describe('EventStoreService against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(eventStoreEnv), DatabaseModule],
       providers: [EventStoreService, { provide: AmqpService, useValue: amqpService }],
     }).compile();
     await module.init();

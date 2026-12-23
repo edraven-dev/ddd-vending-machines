@@ -1,11 +1,13 @@
 import './load-env';
 import { defineConfig } from '@mikro-orm/postgresql';
+import { ConfigService } from '@vending-machines/config';
 import { InboxEntity } from '@vending-machines/events/inbox';
 import { OutboxEntity } from '@vending-machines/events/outbox';
+import { type ManagementEnv, managementEnv } from '../config/management.env';
 import defaultConfig from './mikro-orm-default.config';
 
 export default defineConfig({
-  ...defaultConfig,
+  ...defaultConfig(new ConfigService<ManagementEnv, true>(managementEnv.parse(process.env))),
   debug: true,
   baseDir: import.meta.dirname,
   discovery: { warnWhenNoEntities: false },

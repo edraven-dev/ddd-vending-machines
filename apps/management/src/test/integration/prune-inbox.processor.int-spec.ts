@@ -1,11 +1,13 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { Inbox, InboxEntity } from '@vending-machines/events/inbox';
 import { randomUUIDv7 } from 'node:crypto';
 import type { MockInstance } from 'vitest';
 import { DatabaseModule } from '../../app/database/database.module';
 import { PruneInboxProcessor } from '../../app/management/prune-inbox.processor';
+import { managementEnv } from '../../config/management.env';
 
 type InboxRecord = { consumer: string; eventId: string; processedAt: Date };
 
@@ -46,7 +48,7 @@ describe('PruneInboxProcessor against PostgreSQL', () => {
   beforeAll(async () => {
     logInfo = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
       providers: [PruneInboxProcessor],
     }).compile();
     await module.init();

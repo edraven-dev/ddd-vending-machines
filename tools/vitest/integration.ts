@@ -6,6 +6,9 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['src/**/*.int-spec.ts'],
+    // The specs empty their database. From the shell, NODE_ENV could make it the one of the app, and DB_NAME the same
+    // one for all apps
+    env: { NODE_ENV: 'test', DB_NAME: '' },
     fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,

@@ -1,10 +1,12 @@
 import './load-env';
 import { defineConfig } from '@mikro-orm/postgresql';
+import { ConfigService } from '@vending-machines/config';
 import { OutboxEntity } from '@vending-machines/events/outbox';
+import { type SnackMachineEnv, snackMachineEnv } from '../config/snack-machine.env';
 import defaultConfig from './mikro-orm-default.config';
 
 export default defineConfig({
-  ...defaultConfig,
+  ...defaultConfig(new ConfigService<SnackMachineEnv, true>(snackMachineEnv.parse(process.env))),
   debug: true,
   baseDir: import.meta.dirname,
   discovery: { warnWhenNoEntities: false },

@@ -1,7 +1,8 @@
 import amqplib, { type ChannelModel, type ConfirmChannel, type GetMessage, type Options } from 'amqplib';
+import { env } from './env';
 
-const amqpUrl = new URL(process.env['RABBITMQ_URL'] ?? 'amqp://rabbitmq:rabbitmq@localhost:5672');
-const managementUrl = new URL(process.env['RABBITMQ_MANAGEMENT_URL'] ?? 'http://rabbitmq:rabbitmq@localhost:15672');
+const amqpUrl = new URL(env.RABBITMQ_URL);
+const managementUrl = new URL(env.RABBITMQ_MANAGEMENT_URL);
 
 export const broker = {
   host: amqpUrl.hostname,

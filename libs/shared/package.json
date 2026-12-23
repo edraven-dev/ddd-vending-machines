@@ -6,7 +6,6 @@
   "exports": {
     ".": "./src/index.ts",
     "./database": "./src/database.ts",
-    "./env": "./src/env.ts",
     "./http": "./src/http.ts",
     "./shutdown": "./src/shutdown.ts",
     "./package.json": "./package.json"
@@ -26,6 +25,7 @@
     "@nestjs/microservices": "catalog:",
     "@nestjs/platform-express": "catalog:",
     "@nestjs/swagger": "catalog:",
+    "@vending-machines/config": "workspace:*",
     "currency.js": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",

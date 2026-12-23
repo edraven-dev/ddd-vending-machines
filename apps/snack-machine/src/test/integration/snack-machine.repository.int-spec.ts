@@ -1,6 +1,7 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
@@ -14,6 +15,7 @@ import { SnackMachineFactory } from '../../app/snack-machine/snack-machine.facto
 import { SnackMachineRepository } from '../../app/snack-machine/snack-machine.repository.interface';
 import { SnackPile } from '../../app/snack-machine/snack-pile';
 import { Snack } from '../../app/snack/snack';
+import { snackMachineEnv } from '../../config/snack-machine.env';
 
 interface StagedRecord {
   readonly eventId: string;
@@ -52,7 +54,9 @@ describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
 
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
-    module = await Test.createTestingModule({ imports: [DatabaseModule] }).compile();
+    module = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot(snackMachineEnv), DatabaseModule],
+    }).compile();
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<SnackMachineRepository>(SnackMachineRepository);

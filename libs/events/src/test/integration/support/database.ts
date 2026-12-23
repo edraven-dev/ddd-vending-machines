@@ -1,21 +1,14 @@
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { defineConfig, MikroORM, type Options } from '@mikro-orm/postgresql';
+import { databaseConnection } from '@vending-machines/shared/database';
+import { config } from './env';
 
-export const database = {
-  host: process.env['DB_HOST'] || 'localhost',
-  port: Number(process.env['DB_PORT'] || '5432'),
-  user: process.env['DB_USER'] || 'postgres',
-  password: process.env['DB_PASSWORD'] || 'postgres',
-};
-
-export const TEST_DATABASE = 'vending_machines_events_test';
+// Not from NODE_ENV like in the apps: Vitest's global setup, which creates the database, doesn't see `test.env`
+const TEST_DATABASE = 'vending_machines_events_test';
 
 export const databaseOptions = (overrides: Options = {}): Options =>
   defineConfig({
-    host: database.host,
-    port: database.port,
-    user: database.user,
-    password: database.password,
+    ...databaseConnection(config),
     dbName: TEST_DATABASE,
     metadataProvider: ReflectMetadataProvider,
     ...overrides,

@@ -1,6 +1,6 @@
 import { EntityManager } from '@mikro-orm/core';
 import { Id } from '@vending-machines/shared';
-import { databaseLimitsFromEnv } from '@vending-machines/shared/database';
+import { databaseLimits } from '@vending-machines/shared/database';
 import type { GetMessage } from 'amqplib';
 import { EJSON } from 'bson';
 import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
@@ -14,7 +14,7 @@ import { OutboxRelay } from '../../lib/outbox/outbox-relay';
 import { type OutboxRelayModuleOptions, resolveOutboxRelayOptions } from '../../lib/outbox/outbox-relay.options';
 import { OutboxEntity } from '../../lib/outbox/outbox.entity';
 import { Inspector, TestVhost } from './support/broker';
-import { database } from './support/database';
+import { config, env } from './support/env';
 import { type OutboxApp, type OutboxAppOptions, resetDatabase, startOutboxApp } from './support/outbox-app';
 import { loggedWith, type Logs, muteLogs, sleep, startService, stopService } from './support/service';
 import { TcpProxy } from './support/tcp-proxy';
@@ -484,7 +484,7 @@ describe('Relaying the outbox to RabbitMQ', () => {
     });
 
     it('should back off while Postgres is unreachable, and publish the pending rows once it is back', async () => {
-      const databaseProxy = await startProxy(database.host, database.port);
+      const databaseProxy = await startProxy(env.DB_HOST, env.DB_PORT);
       const brokerProxy = await stoppedProxy();
       const app = await start({
         amqpUrl: through(brokerProxy),
@@ -631,9 +631,9 @@ describe('Relaying the outbox to RabbitMQ', () => {
     });
 
     it('should not wait for a Postgres that has stopped answering', async () => {
-      const proxy = await startProxy(database.host, database.port);
+      const proxy = await startProxy(env.DB_HOST, env.DB_PORT);
       const app = await start({
-        database: { host: '127.0.0.1', port: proxy.port, driverOptions: databaseLimitsFromEnv() },
+        database: { host: '127.0.0.1', port: proxy.port, driverOptions: databaseLimits(config) },
         relay: { shutdownTimeoutMs: 500 },
       });
       proxy.freeze();

@@ -57,6 +57,26 @@
     "no-prototype-builtins": "error",
     "no-redeclare": "error",
     "no-regex-spaces": "error",
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "regex": "^(node:)?process$",
+            "importNames": ["env"],
+            "message": "Declare the variable in the env schema of the app and read it through ConfigService, see libs/config/README.md."
+          }
+        ]
+      }
+    ],
+    "no-restricted-properties": [
+      "error",
+      {
+        "object": "process",
+        "property": "env",
+        "message": "Declare the variable in the env schema of the app and read it through ConfigService, see libs/config/README.md."
+      }
+    ],
     "no-self-assign": "error",
     "no-setter-return": "error",
     "no-shadow-restricted-names": "error",
@@ -166,6 +186,17 @@
       "files": ["apps/frontend/**"],
       "env": {
         "browser": true
+      }
+    },
+    {
+      "files": [
+        "apps/*/src/database/mikro-orm-cli.config.ts",
+        "apps/frontend/vite.config.ts",
+        "libs/events/src/test/integration/support/env.ts",
+        "tools/**"
+      ],
+      "rules": {
+        "no-restricted-properties": "off"
       }
     }
   ]

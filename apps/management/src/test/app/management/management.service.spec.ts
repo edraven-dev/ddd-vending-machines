@@ -1,6 +1,7 @@
 import { getQueueToken } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { ConfigService } from '@vending-machines/config';
 import type { JobSchedulerJson, Queue } from 'bullmq';
 import type { MockInstance } from 'vitest';
 import {
@@ -9,6 +10,7 @@ import {
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../../../app/config/bull.config';
 import { ManagementService } from '../../../app/management/management.service';
+import type { ManagementEnv } from '../../../config/management.env';
 
 const CHECK_INTERVAL_MS = 60_000;
 
@@ -30,23 +32,24 @@ describe('ManagementService', () => {
       queueName: PRUNE_HEAD_OFFICES_QUEUE_NAME,
       queue: aQueue(),
       variable: 'PRUNE_HEAD_OFFICES_CRON',
-      defaultPattern: '0 * * * *',
+      pattern: '1 * * * *',
     },
     {
       name: 'prune-inbox',
       queueName: PRUNE_INBOX_QUEUE_NAME,
       queue: aQueue(),
       variable: 'PRUNE_INBOX_CRON',
-      defaultPattern: '0 3 * * *',
+      pattern: '2 * * * *',
     },
     {
       name: 'retry-cash-moves',
       queueName: RETRY_CASH_MOVES_QUEUE_NAME,
       queue: aQueue(),
       variable: 'RETRY_CASH_MOVES_CRON',
-      defaultPattern: '* * * * *',
+      pattern: '3 * * * *',
     },
   ];
+  const crons = Object.fromEntries(jobs.map(({ variable, pattern }) => [variable, pattern]));
   const schedulerIds = jobs.map(({ name }) => `${name}-job`);
   const [first, ...others] = jobs;
   let service: ManagementService;
@@ -59,12 +62,10 @@ describe('ManagementService', () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
-    for (const { variable } of jobs) {
-      vi.stubEnv(variable, undefined);
-    }
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ManagementService,
+        { provide: ConfigService, useValue: new ConfigService<ManagementEnv, true>(crons) },
         ...jobs.map(({ queueName, queue }) => ({ provide: getQueueToken(queueName), useValue: queue })),
       ],
     }).compile();
@@ -76,38 +77,18 @@ describe('ManagementService', () => {
     redis.clear();
     vi.resetAllMocks();
     vi.restoreAllMocks();
-    vi.unstubAllEnvs();
     vi.useRealTimers();
   });
 
   describe('#onModuleInit', () => {
-    it.each(
-      jobs.flatMap((job) => [
-        { ...job, state: 'not set', value: undefined },
-        { ...job, state: 'empty', value: '' },
-      ]),
-    )(
-      'should schedule the $name job once, on its own queue, at its default times when $variable is $state',
-      async ({ name, queue, variable, value, defaultPattern }) => {
-        vi.stubEnv(variable, value);
-
+    it.each(jobs)(
+      'should schedule the $name job once, on its own queue, at the times in $variable',
+      async ({ name, queue, pattern }) => {
         await service.onModuleInit();
 
-        expect(queue.upsertJobScheduler.mock.calls).toStrictEqual([
-          [`${name}-job`, { pattern: defaultPattern }, { name, data: null }],
-        ]);
+        expect(queue.upsertJobScheduler.mock.calls).toStrictEqual([[`${name}-job`, { pattern }, { name, data: null }]]);
       },
     );
-
-    it.each(jobs)('should schedule the $name job at the times in $variable', async ({ name, queue, variable }) => {
-      vi.stubEnv(variable, '*/5 1 2 * *');
-
-      await service.onModuleInit();
-
-      expect(queue.upsertJobScheduler.mock.calls).toStrictEqual([
-        [`${name}-job`, { pattern: '*/5 1 2 * *' }, { name, data: null }],
-      ]);
-    });
 
     it('should reject when a job cannot be scheduled, and start no checks', async () => {
       const error = new Error('Connection is closed.');
