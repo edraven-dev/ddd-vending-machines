@@ -1,7 +1,9 @@
+import { MikroORM } from '@mikro-orm/core';
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
+import { Inbox } from '@vending-machines/events/inbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
@@ -17,6 +19,8 @@ import {
   TimeLimitedWorker,
   type TimeLimitedWorkerOptions,
 } from '../../../app/config/time-limited-bull';
+import { CashMoveRepository } from '../../../app/management/cash-move.repository.interface';
+import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
 import { ManagementModule } from '../../../app/management/management.module';
 import { ManagementService } from '../../../app/management/management.service';
 import { PruneHeadOfficesProcessor } from '../../../app/management/prune-head-offices.processor';
@@ -28,6 +32,8 @@ vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
 }));
+
+const providedByDatabaseModule: unknown[] = [MikroORM, HeadOfficeRepository, CashMoveRepository, Inbox];
 
 const ignore = (): void => undefined;
 
@@ -207,7 +213,7 @@ describe('Time-limited BullMQ', () => {
           ManagementModule,
         ],
       })
-        .useMocker(() => ({}))
+        .useMocker((token) => (providedByDatabaseModule.includes(token) ? {} : undefined))
         .overrideProvider(ManagementService)
         .useValue({})
         .compile();
