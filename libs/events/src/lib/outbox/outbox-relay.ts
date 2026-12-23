@@ -38,6 +38,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     @Inject(OUTBOX_RELAY_OPTIONS) private readonly options: OutboxRelayOptions,
     private readonly orm: MikroORM,
     private readonly amqpService: AmqpService,
+    private readonly logger: Logger,
   ) {}
 
   onApplicationBootstrap(): void {
@@ -46,14 +47,14 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     }
     this.orm.em.getEventManager().registerSubscriber(new OutboxWakeSubscriber(() => this.wake()));
     this.running = this.run().catch((error: unknown) => {
-      Logger.error(`The outbox relay stopped: ${messageOf(error)}`, OutboxRelay.name);
+      this.logger.error(`The outbox relay stopped: ${messageOf(error)}`);
     });
   }
 
   async beforeApplicationShutdown(): Promise<void> {
     this.stopping = true;
     this.sleep?.end();
-    await closeWithin(this.options.shutdownTimeoutMs, this.running, 'outbox relay', OutboxRelay.name);
+    await closeWithin(this.options.shutdownTimeoutMs, this.running, 'outbox relay', this.logger);
   }
 
   wake(): void {
@@ -139,15 +140,14 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
       return;
     }
     this.nextRefusalWarningAt = Date.now() + REFUSAL_WARNING_INTERVAL_MS;
-    Logger.warn(refusal, OutboxRelay.name);
+    this.logger.warn(refusal);
   }
 
   private report(failure: string | undefined): void {
     if (failure === undefined) {
       if (this.failures > 0) {
-        Logger.log(
+        this.logger.log(
           `Relaying the outbox works again after ${this.failures} failed ${this.failures === 1 ? 'attempt' : 'attempts'}`,
-          OutboxRelay.name,
         );
       }
       this.failures = 0;
@@ -155,9 +155,8 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
     }
     this.failures += 1;
     if (this.failures === 1 || this.failures % 10 === 0) {
-      Logger.warn(
+      this.logger.warn(
         `Relaying the outbox failed (attempt ${this.failures}), retrying in ${this.retryDelayMs()} ms: ${failure}`,
-        OutboxRelay.name,
       );
     }
   }

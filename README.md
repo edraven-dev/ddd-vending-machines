@@ -4,7 +4,7 @@ A pnpm workspace orchestrated by [Turborepo](https://turborepo.com). Everything 
 
 - `apps/atm`, `apps/management`, `apps/snack-machine`, `apps/event-store`: NestJS 12 services, each bundled by [tsdown](https://tsdown.dev) (Rolldown + Oxc) into a single `dist/main.mjs`
 - `apps/frontend`: SvelteKit 3 static app
-- `libs/config`, `libs/events`, `libs/health`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
+- `libs/config`, `libs/events`, `libs/health`, `libs/logger`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
 
 Relative imports don't use `.js` suffixes: tsdown and Vitest resolve them, and TypeScript uses `moduleResolution: "bundler"`.
 
@@ -79,6 +79,14 @@ Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) 
 - `GET /api/health/ready` pings Postgres (management also checks Valkey, reported as `redis`; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
 
 event-store listens on `PORT` for these routes only. The request logger skips both routes.
+
+## Logging
+
+The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. with `pnpm dev`, the lines are readable instead. `context` names the class that logged, and `err` is the error with its stack.
+
+`NEST_LOG_LEVEL` sets the lowest level to log: `verbose`, `debug`, `log`, `warn`, `error` or `fatal`. Unset, the apps log everything. Nest reads this variable itself, so unlike an invalid setting of ours a wrong value doesn't stop the app: Nest warns about it and logs everything.
+
+[libs/logger](libs/logger/README.md) describes how a class logs and how to test it.
 
 ## Shutdown
 

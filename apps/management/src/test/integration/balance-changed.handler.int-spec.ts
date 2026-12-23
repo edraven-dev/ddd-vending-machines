@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { Inbox } from '@vending-machines/events/inbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { randomUUIDv7 } from 'node:crypto';
 import { DatabaseModule } from '../../app/database/database.module';
@@ -36,7 +37,7 @@ describe('BalanceChangedHandler against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), LoggerModule, DatabaseModule],
       providers: [BalanceChangedHandler],
     }).compile();
     await module.init();

@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import type { ConfigService, SharedEnv } from '@vending-machines/config';
 import { closeWithin } from '../shutdown/close-within';
 
@@ -16,7 +17,7 @@ interface DatabaseLimits {
 // The pool waits for its running queries, and those never end once Postgres has stopped answering
 const limitClosing = (pool: ConnectionPool): void => {
   const end = pool.end.bind(pool);
-  pool.end = () => closeWithin(CLOSE_TIMEOUT_MS, end(), 'connection to Postgres', 'Database');
+  pool.end = () => closeWithin(CLOSE_TIMEOUT_MS, end(), 'connection to Postgres', new Logger('Database'));
 };
 
 export const databaseLimits = (config: ConfigService<SharedEnv, true>): DatabaseLimits => {

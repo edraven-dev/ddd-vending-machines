@@ -69,10 +69,12 @@ describe('AtmProtoServiceClient', () => {
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {
-      vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.loadMoney.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
       await expect(protoClient.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+
+      expect(warn).toHaveBeenCalledWith('DEADLINE_EXCEEDED: Deadline exceeded after 5.001s', 'AtmProtoServiceClient');
     });
 
     it('should rethrow FAILED_PRECONDITION as InvalidOperationException', async () => {

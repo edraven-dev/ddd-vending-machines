@@ -135,6 +135,10 @@ describe('OutboxWakeSubscriber', () => {
       Promise.resolve().then(() => failing.afterTransactionCommit(transactionOf(em))),
     ).resolves.toBeUndefined();
     expect(failingWake).toHaveBeenCalledOnce();
-    expect(logError).toHaveBeenCalledWith('Waking the outbox relay failed: The relay is gone', 'OutboxWakeSubscriber');
+    expect(logError).toHaveBeenCalledWith(
+      'Waking the outbox relay failed: The relay is gone',
+      undefined,
+      'OutboxWakeSubscriber',
+    );
   });
 });

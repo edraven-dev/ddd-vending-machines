@@ -1,4 +1,5 @@
 import { EntityManager } from '@mikro-orm/core';
+import { Logger } from '@nestjs/common';
 import { Id } from '@vending-machines/shared';
 import { databaseLimits } from '@vending-machines/shared/database';
 import type { GetMessage } from 'amqplib';
@@ -40,7 +41,12 @@ describe('Relaying the outbox to RabbitMQ', () => {
     const service = startService(vhost.url());
     services.push(service);
     await service.onApplicationBootstrap();
-    const relay = new OutboxRelay(resolveOutboxRelayOptions({ maxRetryDelayMs: 400, ...options }), app.orm, service);
+    const relay = new OutboxRelay(
+      resolveOutboxRelayOptions({ maxRetryDelayMs: 400, ...options }),
+      app.orm,
+      service,
+      new Logger(OutboxRelay.name),
+    );
     relays.push(relay);
     relay.onApplicationBootstrap();
     return service;

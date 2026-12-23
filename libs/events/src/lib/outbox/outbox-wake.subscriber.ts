@@ -15,6 +15,7 @@ export interface TransactionArgs {
 
 export class OutboxWakeSubscriber implements EventSubscriber {
   private readonly flushedOutbox = new WeakSet<object>();
+  private readonly logger = new Logger(OutboxWakeSubscriber.name);
 
   constructor(private readonly wake: () => void) {}
 
@@ -33,7 +34,7 @@ export class OutboxWakeSubscriber implements EventSubscriber {
     try {
       this.wake();
     } catch (error) {
-      Logger.error(`Waking the outbox relay failed: ${messageOf(error)}`, OutboxWakeSubscriber.name);
+      this.logger.error(`Waking the outbox relay failed: ${messageOf(error)}`);
     }
   }
 

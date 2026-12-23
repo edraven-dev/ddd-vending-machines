@@ -38,6 +38,8 @@ describe('Time-limited BullMQ', () => {
   let warn: MockInstance<typeof Logger.warn>;
 
   beforeEach(() => {
+    // BullMQ still reports refused connections after a test has ended
+    Logger.overrideLogger(false);
     warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
   });
 
@@ -50,19 +52,31 @@ describe('Time-limited BullMQ', () => {
   describe.each([
     {
       name: 'TimeLimitedWorker',
-      create: () => new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore),
+      create: () => new TimeLimitedWorker('jobs', null, workerOptions),
       spyOnClose: () => vi.spyOn(Worker.prototype, 'close'),
       limitMs: workerOptions.drainTimeoutMs,
+      report: 'The worker of jobs reports an error',
       warning: 'The worker of jobs did not close within 200 ms; shutting down without it',
     },
     {
       name: 'TimeLimitedQueue',
-      create: () => new TimeLimitedQueue('jobs', { connection: refused }).on('error', ignore),
+      create: () => new TimeLimitedQueue('jobs', { connection: refused }),
       spyOnClose: () => vi.spyOn(Queue.prototype, 'close'),
       limitMs: 1_000,
+      report: 'The queue jobs reports an error',
       warning: 'The queue jobs did not close within 1000 ms; shutting down without it',
     },
-  ])('$name', ({ name, create, spyOnClose, limitMs, warning }) => {
+  ])('$name', ({ name, create, spyOnClose, limitMs, report, warning }) => {
+    it('should log the errors of BullMQ', async () => {
+      const logError = vi.spyOn(Logger, 'error');
+
+      create();
+
+      await vi.waitFor(() =>
+        expect(logError).toHaveBeenCalledWith(report, expect.objectContaining({ code: 'ECONNREFUSED' }), name),
+      );
+    });
+
     it('should keep the process alive while BullMQ closes, then leave no timer and no warning', async () => {
       let finish: () => void = () => undefined;
       spyOnClose().mockReturnValue(
@@ -134,7 +148,7 @@ describe('Time-limited BullMQ', () => {
 
   it('should pass on whether to force a worker to close', async () => {
     const close = vi.spyOn(Worker.prototype, 'close').mockResolvedValue();
-    const worker = new TimeLimitedWorker('jobs', null, workerOptions).on('error', ignore);
+    const worker = new TimeLimitedWorker('jobs', null, workerOptions);
 
     await worker.close(true);
 
@@ -182,7 +196,7 @@ describe('Time-limited BullMQ', () => {
     it('should limit every queue and worker of the management module', async () => {
       vi.stubEnv('JOB_DRAIN_TIMEOUT_MS', '7000');
       vi.stubEnv('GRPC_DEADLINE_MS', undefined);
-      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
       vi.spyOn(BullConfig.prototype, 'createSharedConfiguration').mockReturnValue({ connection: unreachable });
       const module = await Test.createTestingModule({
         imports: [

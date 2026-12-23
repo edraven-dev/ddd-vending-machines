@@ -11,7 +11,10 @@ const BATCH_SIZE = 10_000;
 export class PruneInboxProcessor extends WorkerHost {
   private closing = false;
 
-  constructor(@Inject(Inbox) private readonly inbox: Inbox) {
+  constructor(
+    @Inject(Inbox) private readonly inbox: Inbox,
+    private readonly logger: Logger,
+  ) {
     super();
   }
 
@@ -24,7 +27,7 @@ export class PruneInboxProcessor extends WorkerHost {
       deleted += batch;
     } while (batch === BATCH_SIZE && !this.closing);
 
-    Logger.log(`Pruned ${deleted} inbox records processed before ${cutoff.toISOString()}`, this.constructor.name);
+    this.logger.log(`Pruned ${deleted} inbox records processed before ${cutoff.toISOString()}`);
   }
 
   @OnWorkerEvent('closing')
@@ -34,11 +37,9 @@ export class PruneInboxProcessor extends WorkerHost {
 
   @OnWorkerEvent('failed')
   onFailed(job: Pick<Job, 'id' | 'name' | 'data'>, error: Error): void {
-    Logger.error(
-      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(
-        job.data,
-      )} failed with error: ${error.message}\n${error.stack}`,
-      this.constructor.name,
+    this.logger.error(
+      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)} failed with error: ${error.message}`,
+      error,
     );
   }
 }

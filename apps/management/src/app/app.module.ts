@@ -4,6 +4,7 @@ import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
+import { LoggerModule } from '@vending-machines/logger';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
@@ -18,6 +19,7 @@ import { ManagementModule } from './management/management.module';
 @Module({
   imports: [
     ConfigModule.forRoot(managementEnv),
+    LoggerModule,
     BullModule.forRootAsync({ useClass: BullConfig }),
     DatabaseModule,
     EventsModule.forRootAsync({

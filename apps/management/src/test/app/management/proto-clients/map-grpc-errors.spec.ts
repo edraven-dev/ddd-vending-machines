@@ -11,15 +11,16 @@ import { lastValueFrom, of, throwError } from 'rxjs';
 import { mapGrpcErrors } from '../../../../app/management/proto-clients/map-grpc-errors';
 
 describe('mapGrpcErrors', () => {
+  const logger = new Logger('Test');
   const fail = (code: status, details: string) =>
-    lastValueFrom(throwError(() => ({ code, details })).pipe(mapGrpcErrors));
+    lastValueFrom(throwError(() => ({ code, details })).pipe(mapGrpcErrors(logger)));
 
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('should pass values through', async () => {
-    await expect(lastValueFrom(of('value').pipe(mapGrpcErrors))).resolves.toBe('value');
+    await expect(lastValueFrom(of('value').pipe(mapGrpcErrors(logger)))).resolves.toBe('value');
   });
 
   it('should map FAILED_PRECONDITION to InvalidOperationException', async () => {
@@ -53,7 +54,7 @@ describe('mapGrpcErrors', () => {
       expect(error).toBeInstanceOf(exception);
       expect(error.getStatus()).toBe(httpStatus);
       expect(JSON.stringify(error.getResponse())).not.toContain('ECONNREFUSED');
-      expect(warn).toHaveBeenCalledWith(`${name}: ${details}`, 'mapGrpcErrors');
+      expect(warn).toHaveBeenCalledWith(`${name}: ${details}`, 'Test');
     },
   );
 
@@ -64,6 +65,6 @@ describe('mapGrpcErrors', () => {
   ])('should rethrow %s unchanged as a server error', async (_name, code) => {
     const error = { code, details: 'details' };
 
-    await expect(lastValueFrom(throwError(() => error).pipe(mapGrpcErrors))).rejects.toBe(error);
+    await expect(lastValueFrom(throwError(() => error).pipe(mapGrpcErrors(logger)))).rejects.toBe(error);
   });
 });

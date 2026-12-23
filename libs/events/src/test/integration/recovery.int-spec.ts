@@ -38,9 +38,7 @@ describe('Recovering from connection loss and broker cancels', () => {
   const consumerDisconnects = () =>
     logs.warn.mock.calls.filter(
       ([message, context]) =>
-        context === 'AmqpService|int-test:consumer' &&
-        typeof message === 'string' &&
-        message.startsWith('Disconnected'),
+        context === 'AmqpConsumer' && typeof message === 'string' && message.startsWith('Disconnected'),
     );
 
   const waitForReconnect = async (running: AmqpService) => {

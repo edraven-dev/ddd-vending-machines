@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
+import { LoggerModule } from '@vending-machines/logger';
 import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
@@ -15,6 +16,7 @@ import { DatabaseModule } from './database/database.module';
 @Module({
   imports: [
     ConfigModule.forRoot(atmEnv),
+    LoggerModule,
     DatabaseModule,
     EventsModule.forRootAsync({
       inject: [ConfigService],

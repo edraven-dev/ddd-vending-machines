@@ -29,6 +29,7 @@ export class ManagementService implements OnModuleInit, OnModuleDestroy {
     @InjectQueue(PRUNE_INBOX_QUEUE_NAME) private readonly pruneInboxQueue: Queue,
     @InjectQueue(RETRY_CASH_MOVES_QUEUE_NAME) private readonly retryCashMovesQueue: Queue,
     private readonly config: ConfigService<ManagementEnv, true>,
+    private readonly logger: Logger,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -86,13 +87,10 @@ export class ManagementService implements OnModuleInit, OnModuleDestroy {
         return;
       }
       await this.schedule(job);
-      Logger.warn(
-        `The schedule of the ${job.name} job was missing in Redis and was created again`,
-        ManagementService.name,
-      );
+      this.logger.warn(`The schedule of the ${job.name} job was missing in Redis and was created again`);
     } catch (error) {
       if (!this.stopped) {
-        Logger.warn(`Checking the schedule of the ${job.name} job failed: ${String(error)}`, ManagementService.name);
+        this.logger.warn(`Checking the schedule of the ${job.name} job failed: ${String(error)}`);
       }
     }
   }

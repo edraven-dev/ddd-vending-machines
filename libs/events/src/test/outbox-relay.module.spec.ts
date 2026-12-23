@@ -1,6 +1,7 @@
 import { MikroORM } from '@mikro-orm/core';
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { OutboxRelay } from '../lib/outbox/outbox-relay';
 import { OutboxRelayModule } from '../lib/outbox/outbox-relay.module';
@@ -20,7 +21,7 @@ describe('OutboxRelayModule', () => {
   let module: TestingModule | undefined;
 
   const compile = async (relayModule: DynamicModule): Promise<TestingModule> => {
-    module = await Test.createTestingModule({ imports: [AppGlobalsModule, relayModule] }).compile();
+    module = await Test.createTestingModule({ imports: [AppGlobalsModule, LoggerModule, relayModule] }).compile();
     return module;
   };
 

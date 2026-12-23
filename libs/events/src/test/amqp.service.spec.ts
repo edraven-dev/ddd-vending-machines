@@ -144,8 +144,8 @@ describe('AmqpService', () => {
       await closing;
       const warning = 'The connection to RabbitMQ did not close within 1000 ms; shutting down without it';
       expect(warn.mock.calls).toStrictEqual([
-        [warning, 'AmqpService|test-app:consumer'],
-        [warning, 'AmqpService|test-app:publisher'],
+        [warning, 'AmqpConsumer'],
+        [warning, 'AmqpPublisher'],
       ]);
     } finally {
       vi.useRealTimers();

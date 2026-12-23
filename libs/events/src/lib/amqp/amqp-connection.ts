@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import type { Logger } from '@nestjs/common';
 import { closeWithin } from '@vending-machines/shared/shutdown';
 import { type AmqpConnectionManager, connect } from 'amqp-connection-manager';
 import type { AmqpOptions } from './amqp.options';
@@ -17,11 +17,7 @@ export const describeUrl = (url: string): string => {
   }
 };
 
-export const loggingContextOf = (options: AmqpOptions, role: ConnectionRole): string =>
-  `AmqpService|${options.appName}:${role}`;
-
-export const openConnection = (options: AmqpOptions, role: ConnectionRole): AmqpConnectionManager => {
-  const context = loggingContextOf(options, role);
+export const openConnection = (options: AmqpOptions, role: ConnectionRole, logger: Logger): AmqpConnectionManager => {
   const target = describeUrl(options.url);
   const connection = connect(options.url, {
     heartbeatIntervalInSeconds: options.heartbeatIntervalInSeconds,
@@ -31,18 +27,16 @@ export const openConnection = (options: AmqpOptions, role: ConnectionRole): Amqp
       clientProperties: { connection_name: `${options.appName}:${role}` },
     },
   });
-  connection.on('connect', () => Logger.log(`Connected to ${target}`, context));
-  connection.on('connectFailed', ({ err }) =>
-    Logger.error(`Connecting to ${target} failed: ${messageOf(err)}`, context),
-  );
+  connection.on('connect', () => logger.log(`Connected to ${target}`));
+  connection.on('connectFailed', ({ err }) => logger.error(`Connecting to ${target} failed: ${messageOf(err)}`));
   connection.on('disconnect', ({ err }) =>
-    Logger.warn(`Disconnected from ${target}: ${err ? messageOf(err) : 'closed'}`, context),
+    logger.warn(`Disconnected from ${target}: ${err ? messageOf(err) : 'closed'}`),
   );
-  connection.on('blocked', ({ reason }) => Logger.warn(`The broker blocked the connection: ${reason}`, context));
-  connection.on('unblocked', () => Logger.log('The broker unblocked the connection', context));
+  connection.on('blocked', ({ reason }) => logger.warn(`The broker blocked the connection: ${reason}`));
+  connection.on('unblocked', () => logger.log('The broker unblocked the connection'));
   return connection;
 };
 
 // Closing waits for a running attempt to reconnect, and then for the pause before the next one
-export const closeConnection = (connection: AmqpConnectionManager | undefined, context: string): Promise<void> =>
-  closeWithin(CLOSE_TIMEOUT_MS, connection?.close(), 'connection to RabbitMQ', context);
+export const closeConnection = (connection: AmqpConnectionManager | undefined, logger: Logger): Promise<void> =>
+  closeWithin(CLOSE_TIMEOUT_MS, connection?.close(), 'connection to RabbitMQ', logger);

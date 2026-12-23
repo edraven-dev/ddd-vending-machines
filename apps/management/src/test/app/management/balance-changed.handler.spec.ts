@@ -2,6 +2,7 @@ import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, BalanceChangedEvent, subscriptionOf } from '@vending-machines/events';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../app/management/balance-changed.handler';
@@ -30,6 +31,7 @@ describe('BalanceChangedHandler', () => {
   beforeAll(async () => {
     const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
         BalanceChangedHandler,
         { provide: HeadOfficeRepository, useValue: repository },

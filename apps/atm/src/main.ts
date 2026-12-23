@@ -1,6 +1,6 @@
-import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@vending-machines/config';
+import { logCrashes, PinoLogger } from '@vending-machines/logger';
 import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared';
 import { GracefulExpressAdapter } from '@vending-machines/shared/http';
 import { join } from 'node:path';
@@ -10,8 +10,10 @@ import type { AtmEnv } from './config/atm.env';
 import { createSwaggerConfig } from './config/swagger.config';
 
 async function bootstrap() {
+  const logger = new PinoLogger();
+  logCrashes(logger);
   const adapter = new GracefulExpressAdapter();
-  const app = await NestFactory.create(AppModule, adapter);
+  const app = await NestFactory.create(AppModule, adapter, { logger });
   const config = app.get<ConfigService<AtmEnv, true>>(ConfigService);
   const drainTimeoutMs = config.get('HTTP_DRAIN_TIMEOUT_MS', { infer: true });
   adapter.drainTimeoutMs = drainTimeoutMs;
@@ -31,7 +33,7 @@ async function bootstrap() {
   });
   const port = config.get('PORT', { infer: true });
   await startHybridApp(app, port);
-  Logger.log(`🚀 Application is running on: http://localhost:${port}/${globalPrefix}`);
+  logger.log(`🚀 Application is running on: http://localhost:${port}/${globalPrefix}`);
 }
 
 await bootstrap();

@@ -70,9 +70,8 @@ export class GracefulExpressAdapter extends ExpressAdapter {
     const sweep = setInterval(() => server.closeIdleConnections(), checkIntervalMs).unref();
     const cap = setTimeout(() => {
       server.getConnections((_error, count) => {
-        Logger.warn(
+        new Logger(GracefulExpressAdapter.name).warn(
           `${count} connection(s) still open after ${this.drainTimeoutMs} ms; closing them`,
-          GracefulExpressAdapter.name,
         );
         server.closeAllConnections();
       });

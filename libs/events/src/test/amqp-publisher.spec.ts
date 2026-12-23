@@ -21,7 +21,7 @@ const options = resolveAmqpOptions({
   url: 'amqp://user:secret@localhost:5672/vhost',
   startupTimeoutMs: 1_000,
 });
-const context = 'AmqpService|test-app:publisher';
+const context = 'AmqpPublisher';
 const refusedOnEveryAddress = (): AggregateError =>
   new AggregateError([new Error('connect ECONNREFUSED ::1:5672'), new Error('connect ECONNREFUSED 127.0.0.1:5672')]);
 const exchangeDeclarations = [
@@ -276,6 +276,7 @@ describe('AmqpPublisher', () => {
       );
       expect(logError).toHaveBeenCalledWith(
         "Setting up the publisher failed: PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'",
+        undefined,
         context,
       );
     });
@@ -331,6 +332,7 @@ describe('AmqpPublisher', () => {
 
       expect(logError).toHaveBeenCalledWith(
         'Connecting to amqp://localhost:5672/vhost failed: connect ECONNREFUSED 127.0.0.1:5672',
+        undefined,
         context,
       );
       expect(JSON.stringify(logError.mock.calls)).not.toContain('secret');
@@ -343,6 +345,7 @@ describe('AmqpPublisher', () => {
 
       expect(logError).toHaveBeenCalledWith(
         'Connecting to amqp://localhost:5672/vhost failed: connect ECONNREFUSED ::1:5672, connect ECONNREFUSED 127.0.0.1:5672',
+        undefined,
         context,
       );
     });

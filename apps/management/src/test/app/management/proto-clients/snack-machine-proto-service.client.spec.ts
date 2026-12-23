@@ -73,11 +73,16 @@ describe('SnackMachineProtoServiceClient', () => {
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {
-      vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
+      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.unloadMoney.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
       await expect(protoClient.unloadMoney(randomUUID(), randomUUIDv7())).rejects.toBeInstanceOf(
         GatewayTimeoutException,
+      );
+
+      expect(warn).toHaveBeenCalledWith(
+        'DEADLINE_EXCEEDED: Deadline exceeded after 5.001s',
+        'SnackMachineProtoServiceClient',
       );
     });
 

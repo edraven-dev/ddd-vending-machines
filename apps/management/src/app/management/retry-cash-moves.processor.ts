@@ -12,7 +12,10 @@ const ATTEMPTS_PER_ERROR = 10;
 export class RetryCashMovesProcessor extends WorkerHost {
   private closing = false;
 
-  constructor(private readonly cashMovesService: CashMovesService) {
+  constructor(
+    private readonly cashMovesService: CashMovesService,
+    private readonly logger: Logger,
+  ) {
     super();
   }
 
@@ -37,11 +40,9 @@ export class RetryCashMovesProcessor extends WorkerHost {
 
   @OnWorkerEvent('failed')
   onFailed(job: Pick<Job, 'id' | 'name' | 'data'>, error: Error): void {
-    Logger.error(
-      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(
-        job.data,
-      )} failed with error: ${error.message}\n${error.stack}`,
-      this.constructor.name,
+    this.logger.error(
+      `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)} failed with error: ${error.message}`,
+      error,
     );
   }
 
@@ -51,14 +52,14 @@ export class RetryCashMovesProcessor extends WorkerHost {
 
     try {
       await this.cashMovesService.run(move);
-      Logger.log(`${name} finished on attempt ${attempts}`, this.constructor.name);
+      this.logger.log(`${name} finished on attempt ${attempts}`);
     } catch (error) {
       const outcome = error instanceof NotFoundException ? 'abandoned' : 'failed';
       const message = `${name} ${outcome} on attempt ${attempts}: ${String(error)}`;
       if (attempts % ATTEMPTS_PER_ERROR === 0) {
-        Logger.error(message, this.constructor.name);
+        this.logger.error(message);
       } else {
-        Logger.warn(message, this.constructor.name);
+        this.logger.warn(message);
       }
     }
   }

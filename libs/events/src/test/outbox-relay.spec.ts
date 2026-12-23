@@ -1,6 +1,7 @@
 import { ChangeSetType, LockMode, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import type { Mock, MockInstance } from 'vitest';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { type Deferred, deferred } from '../lib/amqp/amqp.util';
@@ -32,6 +33,7 @@ describe('OutboxRelay', () => {
 
   const createRelay = async (options: Partial<OutboxRelayOptions> = {}): Promise<OutboxRelay> => {
     testingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
         OutboxRelay,
         { provide: OUTBOX_RELAY_OPTIONS, useValue: { ...defaults, ...options } },
@@ -39,6 +41,8 @@ describe('OutboxRelay', () => {
         { provide: AmqpService, useValue: amqpService },
       ],
     }).compile();
+    // Nest has logged every module it loaded
+    logInfo.mockClear();
     return testingModule.get(OutboxRelay);
   };
 

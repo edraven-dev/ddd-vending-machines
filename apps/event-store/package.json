@@ -46,10 +46,13 @@
     "@vending-machines/config": "workspace:*",
     "@vending-machines/events": "workspace:*",
     "@vending-machines/health": "workspace:*",
+    "@vending-machines/logger": "workspace:*",
     "@vending-machines/shared": "workspace:*",
     "amqp-connection-manager": "catalog:",
     "amqplib": "catalog:",
     "bson": "catalog:",
+    "pino": "catalog:",
+    "pino-pretty": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:",
     "zod": "catalog:"

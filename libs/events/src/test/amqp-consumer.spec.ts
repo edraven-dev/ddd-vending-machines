@@ -24,7 +24,7 @@ const options = resolveAmqpOptions({
   startupTimeoutMs: 1_000,
   shutdownTimeoutMs: 1_000,
 });
-const context = 'AmqpService|test-app:consumer';
+const context = 'AmqpConsumer';
 
 const aSubscription = (queue: string, handler: Subscription['handler'] = async () => undefined): Subscription => ({
   queue,
@@ -301,7 +301,7 @@ describe('AmqpConsumer', () => {
       await vi.waitFor(() =>
         expect(logError).toHaveBeenCalledWith(
           'Handling a message from q.first failed (messageId event-1, type atm.balance-changed, delivery count 3): database unavailable',
-          expect.stringContaining('Error: database unavailable'),
+          new Error('database unavailable'),
           context,
         ),
       );
@@ -316,7 +316,7 @@ describe('AmqpConsumer', () => {
       channel.deliver('q.first');
 
       await vi.waitFor(() =>
-        expect(logError).toHaveBeenCalledWith('Settling a message failed: write after end', context),
+        expect(logError).toHaveBeenCalledWith('Settling a message failed: write after end', undefined, context),
       );
       expect(channel.reject).not.toHaveBeenCalled();
     });
@@ -382,7 +382,11 @@ describe('AmqpConsumer', () => {
       channel.cancelByBroker('q.first');
 
       await vi.waitFor(() =>
-        expect(logError).toHaveBeenCalledWith('Resubscribing to q.first failed: NOT_FOUND - no queue', context),
+        expect(logError).toHaveBeenCalledWith(
+          'Resubscribing to q.first failed: NOT_FOUND - no queue',
+          undefined,
+          context,
+        ),
       );
       expect(consumer.readiness()).toStrictEqual(['q.first: NOT_FOUND - no queue']);
     });
@@ -419,6 +423,7 @@ describe('AmqpConsumer', () => {
       ]);
       expect(logError).toHaveBeenCalledWith(
         "Setting up the consumer failed: PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'",
+        undefined,
         context,
       );
     });

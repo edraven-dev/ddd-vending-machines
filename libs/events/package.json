@@ -38,6 +38,7 @@
     "@nestjs/testing": "catalog:",
     "@types/node": "catalog:",
     "@vending-machines/config": "workspace:*",
+    "@vending-machines/logger": "workspace:*",
     "@vitest/coverage-v8": "catalog:",
     "oxlint": "catalog:",
     "oxlint-tsgolint": "catalog:",

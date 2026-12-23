@@ -7,6 +7,7 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
+    setupFiles: [`${import.meta.dirname}/logger.setup.ts`],
     include: ['src/**/*.spec.ts', 'src/**/*.e2e-spec.ts'],
     passWithNoTests: true,
     coverage: {
