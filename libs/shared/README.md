@@ -2,7 +2,7 @@
 
 ## Entry points
 
-- `@vending-machines/shared`: the domain building blocks (`Entity`, `AggregateRoot`, `Id`, `Money`) and the Nest helpers (`connectGrpcMicroservice`, `startHybridApp`, the exception filters, `LoggerMiddleware` and `GrpcLogger`). `LoggerMiddleware` and `GrpcLogger` need the `LoggerModule` from `@vending-machines/logger`. An app that serves gRPC has `GrpcLogger` in its providers; without it, grpc-js prints its errors with `console.error`.
+- `@vending-machines/shared`: the domain building blocks (`Entity`, `AggregateRoot`, `Id`, `Money`) and the Nest helpers (`connectGrpcMicroservice`, `startHybridApp`, the exception filters, `LoggerMiddleware` and `GrpcLogger`). `LoggerMiddleware` and `GrpcLogger` need the `LoggerModule` from `@vending-machines/logger`. An app that uses gRPC has `GrpcLogger` in its providers; without it, grpc-js prints its errors with `console.error`.
 - `@vending-machines/shared/database`: the MikroORM options that every app has, and its migrations at startup.
   - `databaseConnection(config)`: the server, the user and the database. With `NODE_ENV=test` that is `<DB_NAME>_test`, because the integration tests empty it.
   - `databaseLimits(config, logger)`: the Postgres time limits for `driverOptions`, including 1 s for closing the connection pool. The logger warns when closing takes longer.
