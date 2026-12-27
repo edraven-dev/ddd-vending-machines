@@ -70,6 +70,8 @@ const app = await NestFactory.create(AppModule, { logger });
 
 A library may print its errors itself. BullMQ and grpc-js do, so `time-limited-bull.ts` in management and the `GrpcLogger` provider from `@vending-machines/shared` pass them to a logger.
 
+Each app has a `main.int-spec.ts`, which builds the app and runs it with settings that stop its start. The spec fails if somebody removes `logCrashes`, the `logger` option, `LoggerModule` or `GrpcLogger`.
+
 ## Testing a class that logs
 
 Import `LoggerModule` in the testing module and spy on the static methods. `tools/vitest/logger.setup.ts` sends the calls of every logger there, with the scope last:
