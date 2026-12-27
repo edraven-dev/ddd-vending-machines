@@ -36,6 +36,20 @@ describe('logCrashes', () => {
     });
   });
 
+  it('should log a text that is thrown instead of an error as err too', () => {
+    const [[, handle]] = onProcess.mock.calls;
+
+    expect(() => handle('no change left')).toThrow('stopped');
+    expect(lines.map((line) => JSON.parse(line))).toMatchObject([
+      {
+        level: 'fatal',
+        context: 'logCrashes',
+        msg: 'Stopping because of an unhandled error',
+        err: { stack: 'no change left' },
+      },
+    ]);
+  });
+
   it('should print an error of stdout to stderr, then stop the process with code 1', () => {
     const error = new Error('ENOSPC: no space left on device, write');
     const print = vi.spyOn(console, 'error').mockReturnValue();

@@ -109,6 +109,20 @@ describe('PinoLogger', () => {
       ]);
     });
 
+    it('should write a frozen error with its cause and its errors, although pino cannot serialize it', () => {
+      const refused = Object.freeze(new Error('refused'));
+      const error = Object.freeze(new AggregateError([refused], 'No machine answers', { cause: refused }));
+      const written = { name: 'Error', message: 'refused', stack: refused.stack };
+
+      new PinoLogger({ write }).error('Moving the cash failed', error);
+      new PinoLogger({ write }).log('Retrying', { reason: refused });
+
+      expect(entries()).toMatchObject([
+        { err: { message: 'No machine answers', stack: error.stack, cause: written, errors: [written] } },
+        { params: { reason: written } },
+      ]);
+    });
+
     it('should write each message of a call as an entry, in the form that Nest gives it', () => {
       new PinoLogger({ write }).log('Restocked', ['cola']);
 

@@ -31,7 +31,7 @@ The provider in `logger.module.ts` is the only place that says `new Logger(…)`
 - **Options for a library:** write a class for `useClass`, like `MikroOrmConfig` and `BullConfig`. It passes its logger on, e.g. to the queues and workers that Nest's `BullModule` creates, so these log under the name of the config class.
 - **A function:** take the logger of the caller as a parameter, like `closeWithin`.
 
-`GracefulExpressAdapter` is the one exception. `main.ts` creates it before Nest starts, so it gets the app's logger from there and passes its own name with the call.
+`GracefulExpressAdapter` and `logCrashes` are the exceptions. `main.ts` uses them before Nest starts, so they get the app's logger from there and pass their own name with the call.
 
 Lint refuses static calls such as `Logger.warn(…)`, but has no rule against `new Logger(…)`.
 

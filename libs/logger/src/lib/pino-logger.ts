@@ -30,6 +30,14 @@ export class PinoLogger extends ConsoleLogger {
       // Without a function, pino-pretty breaks the colours in a message, e.g. those of MikroORM's SQL
       messageFormat: ({ msg }) => String(msg),
     });
+    const serializeError = (error: Error) => {
+      try {
+        return pino.stdSerializers.err(error);
+      } catch {
+        // It writes to the error, which a frozen one refuses. Nest's only reads it
+        return this.serializeError(error);
+      }
+    };
     this.pino = pino(
       {
         // Nest has already left out the levels below NEST_LOG_LEVEL
@@ -37,11 +45,12 @@ export class PinoLogger extends ConsoleLogger {
         timestamp: pino.stdTimeFunctions.isoTime,
         formatters: { level: (level) => ({ level }) },
         serializers: {
+          err: serializeError,
           params: (params: Record<string, unknown>) =>
             Object.fromEntries(
               Object.entries(params).map(([key, value]) => [
                 key,
-                value instanceof Error ? pino.stdSerializers.err(value) : value,
+                value instanceof Error ? serializeError(value) : value,
               ]),
             ),
         },
