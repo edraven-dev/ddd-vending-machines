@@ -1,4 +1,4 @@
-import type { Logger } from '@nestjs/common';
+import type { LoggerService } from '@nestjs/common';
 import { closeWithin } from '@vending-machines/shared/shutdown';
 import { type AmqpConnectionManager, connect } from 'amqp-connection-manager';
 import type { AmqpOptions } from './amqp.options';
@@ -17,7 +17,11 @@ export const describeUrl = (url: string): string => {
   }
 };
 
-export const openConnection = (options: AmqpOptions, role: ConnectionRole, logger: Logger): AmqpConnectionManager => {
+export const openConnection = (
+  options: AmqpOptions,
+  role: ConnectionRole,
+  logger: LoggerService,
+): AmqpConnectionManager => {
   const target = describeUrl(options.url);
   const connection = connect(options.url, {
     heartbeatIntervalInSeconds: options.heartbeatIntervalInSeconds,
@@ -38,5 +42,5 @@ export const openConnection = (options: AmqpOptions, role: ConnectionRole, logge
 };
 
 // Closing waits for a running attempt to reconnect, and then for the pause before the next one
-export const closeConnection = (connection: AmqpConnectionManager | undefined, logger: Logger): Promise<void> =>
+export const closeConnection = (connection: AmqpConnectionManager | undefined, logger: LoggerService): Promise<void> =>
   closeWithin(CLOSE_TIMEOUT_MS, connection?.close(), 'connection to RabbitMQ', logger);
