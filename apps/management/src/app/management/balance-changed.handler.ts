@@ -15,6 +15,7 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
     private readonly orm: MikroORM, // MikroORM needed for @CreateRequestContext() and @Transactional()
     private readonly headOfficeRepository: HeadOfficeRepository,
     private readonly inbox: Inbox,
+    private readonly logger: Logger,
   ) {}
 
   @CreateRequestContext()
@@ -27,7 +28,7 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
     const headOffice = await this.headOfficeRepository.findByAtmId(Id.from(event.aggregateId));
 
     if (!headOffice) {
-      Logger.warn(`Head office for ATM ${event.aggregateId} not found`, this.constructor.name);
+      this.logger.warn(`Head office for ATM ${event.aggregateId} not found`);
       return;
     }
 

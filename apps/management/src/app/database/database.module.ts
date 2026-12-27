@@ -7,7 +7,7 @@ import { InboxModule } from '@vending-machines/events/inbox';
 import { OutboxModule } from '@vending-machines/events/outbox';
 import { runMigrations } from '@vending-machines/shared/database';
 import type { ManagementEnv } from '../../config/management.env';
-import ormConfig from '../../database/mikro-orm-app.config';
+import { MikroOrmConfig } from '../../database/mikro-orm-app.config';
 import CashMoveEntity from './management/cash-move.entity';
 import { CashMoveRepositoryProvider } from './management/cash-move.repository';
 import HeadOfficeEntity from './management/head-office.entity';
@@ -16,11 +16,7 @@ import { HeadOfficeRepositoryProvider } from './management/head-office.repositor
 @Global()
 @Module({
   imports: [
-    MikroOrmModule.forRootAsync({
-      driver: PostgreSqlDriver,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<ManagementEnv, true>) => ({ ...ormConfig(config), autoLoadEntities: true }),
-    }),
+    MikroOrmModule.forRootAsync({ driver: PostgreSqlDriver, useClass: MikroOrmConfig }),
     MikroOrmModule.forFeature([HeadOfficeEntity, CashMoveEntity]),
     InboxModule,
     OutboxModule,

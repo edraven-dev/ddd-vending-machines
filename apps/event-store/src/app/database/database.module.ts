@@ -5,18 +5,14 @@ import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import { runMigrations } from '@vending-machines/shared/database';
 import type { EventStoreEnv } from '../../config/event-store.env';
-import ormConfig from '../../database/mikro-orm-app.config';
+import { MikroOrmConfig } from '../../database/mikro-orm-app.config';
 import EventStoreEntity from './event-store/event-store.entity';
 import { EventStoreRepositoryProvider } from './event-store/event-store.repository';
 
 @Global()
 @Module({
   imports: [
-    MikroOrmModule.forRootAsync({
-      driver: PostgreSqlDriver,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService<EventStoreEnv, true>) => ({ ...ormConfig(config), autoLoadEntities: true }),
-    }),
+    MikroOrmModule.forRootAsync({ driver: PostgreSqlDriver, useClass: MikroOrmConfig }),
     MikroOrmModule.forFeature([EventStoreEntity]),
   ],
   providers: [EventStoreRepositoryProvider],

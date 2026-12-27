@@ -3,6 +3,7 @@ import { Entity, PrimaryKey } from '@mikro-orm/decorators/legacy';
 import { MikroOrmModule } from '@mikro-orm/nestjs';
 import type { Options } from '@mikro-orm/postgresql';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { randomUUIDv7 } from 'node:crypto';
 import { AmqpService } from '../../../lib/amqp/amqp.service';
 import { EventsModule } from '../../../lib/events.module';
@@ -61,6 +62,7 @@ export const startOutboxApp = async ({
   const module = await Test.createTestingModule({
     imports: [
       MikroOrmModule.forRoot(databaseOptions({ entities: OUTBOX_TEST_ENTITIES, ...database })),
+      LoggerModule,
       OutboxModule,
       EventsModule.forRootAsync({ useFactory: () => fastModuleOptions(amqpUrl, amqp) }),
       ...(relay === false ? [] : [OutboxRelayModule.forRoot({ pollIntervalMs: 100, maxRetryDelayMs: 400, ...relay })]),

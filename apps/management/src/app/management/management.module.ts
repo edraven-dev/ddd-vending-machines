@@ -19,8 +19,11 @@ import { CommandHandlers } from './commands/handlers';
 import { HeadOfficeFactory } from './head-office.factory';
 import { ManagementController } from './management.controller';
 import { ManagementService } from './management.service';
-import { AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from './proto-clients/snack-machine-proto-service.client';
+import { ATM_PROTO_SERVICE, AtmProtoServiceClient } from './proto-clients/atm-proto-service.client';
+import {
+  SNACK_MACHINE_PROTO_SERVICE,
+  SnackMachineProtoServiceClient,
+} from './proto-clients/snack-machine-proto-service.client';
 import { PruneHeadOfficesProcessor } from './prune-head-offices.processor';
 import { PruneInboxProcessor } from './prune-inbox.processor';
 import { QueryHandlers } from './queries/handlers';
@@ -49,37 +52,33 @@ BullModule.queueClass = TimeLimitedQueue;
     PruneInboxProcessor,
     RetryCashMovesProcessor,
     BalanceChangedHandler,
+    AtmProtoServiceClient,
+    SnackMachineProtoServiceClient,
     {
-      provide: AtmProtoServiceClient,
+      provide: ATM_PROTO_SERVICE,
       inject: [ConfigService],
       useFactory: (config: ConfigService<ManagementEnv, true>) =>
-        new AtmProtoServiceClient(
-          ClientProxyFactory.create({
-            transport: Transport.GRPC,
-            options: {
-              package: 'atm',
-              protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
-              url: config.get('ATM_GRPC_URL', { infer: true }),
-            },
-          }).getService<AtmProtoService>('AtmProtoService'),
-          config.get('GRPC_DEADLINE_MS', { infer: true }),
-        ),
+        ClientProxyFactory.create({
+          transport: Transport.GRPC,
+          options: {
+            package: 'atm',
+            protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
+            url: config.get('ATM_GRPC_URL', { infer: true }),
+          },
+        }).getService<AtmProtoService>('AtmProtoService'),
     },
     {
-      provide: SnackMachineProtoServiceClient,
+      provide: SNACK_MACHINE_PROTO_SERVICE,
       inject: [ConfigService],
       useFactory: (config: ConfigService<ManagementEnv, true>) =>
-        new SnackMachineProtoServiceClient(
-          ClientProxyFactory.create({
-            transport: Transport.GRPC,
-            options: {
-              package: 'snack_machine',
-              protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
-              url: config.get('SNACK_MACHINE_GRPC_URL', { infer: true }),
-            },
-          }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
-          config.get('GRPC_DEADLINE_MS', { infer: true }),
-        ),
+        ClientProxyFactory.create({
+          transport: Transport.GRPC,
+          options: {
+            package: 'snack_machine',
+            protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
+            url: config.get('SNACK_MACHINE_GRPC_URL', { infer: true }),
+          },
+        }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
     },
   ],
 })

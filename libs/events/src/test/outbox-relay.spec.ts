@@ -1,6 +1,7 @@
 import { ChangeSetType, LockMode, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import type { Mock, MockInstance } from 'vitest';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { type Deferred, deferred } from '../lib/amqp/amqp.util';
@@ -32,13 +33,17 @@ describe('OutboxRelay', () => {
 
   const createRelay = async (options: Partial<OutboxRelayOptions> = {}): Promise<OutboxRelay> => {
     testingModule = await Test.createTestingModule({
+      imports: [LoggerModule],
       providers: [
         OutboxRelay,
+        OutboxWakeSubscriber,
         { provide: OUTBOX_RELAY_OPTIONS, useValue: { ...defaults, ...options } },
         { provide: MikroORM, useValue: table.orm },
         { provide: AmqpService, useValue: amqpService },
       ],
     }).compile();
+    // Nest has logged every module it loaded
+    logInfo.mockClear();
     return testingModule.get(OutboxRelay);
   };
 
@@ -64,7 +69,7 @@ describe('OutboxRelay', () => {
   const wakeSubscriber = (): OutboxWakeSubscriber => {
     const [subscriber] = table.subscribers;
     if (!(subscriber instanceof OutboxWakeSubscriber)) {
-      throw new Error('The relay registered no wake subscriber');
+      throw new Error('No wake subscriber is registered');
     }
     return subscriber;
   };
@@ -106,15 +111,7 @@ describe('OutboxRelay', () => {
       expect(table.statements).toStrictEqual(['begin', 'select', 'delete 1, 2', 'commit']);
     });
 
-    it('should register one wake subscriber', async () => {
-      const relay = await createRelay();
-
-      relay.onApplicationBootstrap();
-
-      expect(table.subscribers).toStrictEqual([expect.any(OutboxWakeSubscriber)]);
-    });
-
-    it('should be woken by its subscriber when a commit staged events', async () => {
+    it('should be woken when a commit staged events', async () => {
       const relay = await createRelay();
       relay.onApplicationBootstrap();
       await vi.advanceTimersByTimeAsync(600);
@@ -132,14 +129,13 @@ describe('OutboxRelay', () => {
       expect(amqpService.publish).toHaveBeenCalledOnce();
     });
 
-    it('should start one loop and register one subscriber when bootstrapped twice', async () => {
+    it('should start one loop when bootstrapped twice', async () => {
       const relay = await createRelay();
 
       relay.onApplicationBootstrap();
       relay.onApplicationBootstrap();
       await vi.advanceTimersByTimeAsync(1_000);
 
-      expect(table.subscribers).toHaveLength(1);
       expect(table.batchStarts).toStrictEqual([0, 1_000]);
     });
   });
@@ -828,7 +824,6 @@ describe('OutboxRelay', () => {
       await vi.advanceTimersByTimeAsync(10_000);
 
       expect(table.batchStarts).toStrictEqual([]);
-      expect(table.subscribers).toStrictEqual([]);
       expect(amqpService.publish).not.toHaveBeenCalled();
     });
   });

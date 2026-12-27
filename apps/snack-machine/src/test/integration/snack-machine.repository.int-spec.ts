@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { DatabaseModule } from '../../app/database/database.module';
@@ -55,7 +56,7 @@ describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(snackMachineEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(snackMachineEnv), LoggerModule, DatabaseModule],
     }).compile();
     await module.init();
     orm = module.get(MikroORM);

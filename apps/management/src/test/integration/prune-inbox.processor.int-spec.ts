@@ -3,6 +3,7 @@ import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { Inbox, InboxEntity } from '@vending-machines/events/inbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { randomUUIDv7 } from 'node:crypto';
 import type { MockInstance } from 'vitest';
 import { DatabaseModule } from '../../app/database/database.module';
@@ -48,7 +49,7 @@ describe('PruneInboxProcessor against PostgreSQL', () => {
   beforeAll(async () => {
     logInfo = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(managementEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(managementEnv), LoggerModule, DatabaseModule],
       providers: [PruneInboxProcessor],
     }).compile();
     await module.init();

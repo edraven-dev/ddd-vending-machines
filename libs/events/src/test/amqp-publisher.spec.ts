@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
 import { AmqpPublisher } from '../lib/amqp/amqp-publisher';
-import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
+import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
 import { PublishRefusedError } from '../lib/amqp/publish-refused.error';
 import {
@@ -21,7 +23,7 @@ const options = resolveAmqpOptions({
   url: 'amqp://user:secret@localhost:5672/vhost',
   startupTimeoutMs: 1_000,
 });
-const context = 'AmqpService|test-app:publisher';
+const context = 'AmqpPublisher';
 const refusedOnEveryAddress = (): AggregateError =>
   new AggregateError([new Error('connect ECONNREFUSED ::1:5672'), new Error('connect ECONNREFUSED 127.0.0.1:5672')]);
 const exchangeDeclarations = [
@@ -42,9 +44,13 @@ describe('AmqpPublisher', () => {
     return lastConnection().connect(channel);
   };
 
-  beforeEach(() => {
+  beforeEach(async () => {
     connections.length = 0;
-    publisher = new AmqpPublisher(options);
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule],
+      providers: [AmqpPublisher, { provide: AMQP_OPTIONS, useValue: options }],
+    }).compile();
+    publisher = module.get(AmqpPublisher);
     logInfo = vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     logWarn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
     logError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
@@ -276,6 +282,7 @@ describe('AmqpPublisher', () => {
       );
       expect(logError).toHaveBeenCalledWith(
         "Setting up the publisher failed: PRECONDITION_FAILED - inequivalent arg 'x-delivery-limit'",
+        undefined,
         context,
       );
     });
@@ -331,6 +338,7 @@ describe('AmqpPublisher', () => {
 
       expect(logError).toHaveBeenCalledWith(
         'Connecting to amqp://localhost:5672/vhost failed: connect ECONNREFUSED 127.0.0.1:5672',
+        undefined,
         context,
       );
       expect(JSON.stringify(logError.mock.calls)).not.toContain('secret');
@@ -343,6 +351,7 @@ describe('AmqpPublisher', () => {
 
       expect(logError).toHaveBeenCalledWith(
         'Connecting to amqp://localhost:5672/vhost failed: connect ECONNREFUSED ::1:5672, connect ECONNREFUSED 127.0.0.1:5672',
+        undefined,
         context,
       );
     });

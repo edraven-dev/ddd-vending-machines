@@ -2,12 +2,18 @@ import { type sendUnaryData, Server, ServerCredentials, type ServerUnaryCall } f
 import { type AnyDefinition, loadSync, type ServiceDefinition } from '@grpc/proto-loader';
 import { GatewayTimeoutException, Logger } from '@nestjs/common';
 import { type ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
+import { Test } from '@nestjs/testing';
+import { ConfigService } from '@vending-machines/config';
+import { LoggerModule } from '@vending-machines/logger';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { Id } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
-import { AtmProtoServiceClient } from '../../../../app/management/proto-clients/atm-proto-service.client';
+import {
+  ATM_PROTO_SERVICE,
+  AtmProtoServiceClient,
+} from '../../../../app/management/proto-clients/atm-proto-service.client';
 
 const isServiceDefinition = (definition: AnyDefinition | undefined): definition is ServiceDefinition =>
   definition !== undefined && !('format' in definition);
@@ -21,7 +27,6 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   const deadlinesSeenByServer: number[] = [];
   const loadsSeenByServer: unknown[] = [];
   let grpcClient: ClientGrpcProxy;
-  let service: AtmProtoService;
   let client: AtmProtoServiceClient;
 
   const recordDeadline = (call: ServerUnaryCall<unknown, unknown>): void => {
@@ -58,14 +63,22 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
       transport: Transport.GRPC,
       options: { package: 'atm', protoPath, url: `127.0.0.1:${port}` },
     });
-    service = grpcClient.getService<AtmProtoService>('AtmProtoService');
+    const service = grpcClient.getService<AtmProtoService>('AtmProtoService');
     await lastValueFrom(service.createAtm({ id: Id.generate().value }));
+    const module = await Test.createTestingModule({
+      imports: [LoggerModule],
+      providers: [
+        AtmProtoServiceClient,
+        { provide: ATM_PROTO_SERVICE, useValue: service },
+        { provide: ConfigService, useValue: new ConfigService({ GRPC_DEADLINE_MS: deadlineMs }) },
+      ],
+    }).compile();
+    client = module.get(AtmProtoServiceClient);
   });
 
   beforeEach(() => {
     deadlinesSeenByServer.length = 0;
     loadsSeenByServer.length = 0;
-    client = new AtmProtoServiceClient(service, deadlineMs);
   });
 
   afterAll(() => {

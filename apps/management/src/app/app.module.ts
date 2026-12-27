@@ -4,7 +4,9 @@ import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
+import { LoggerModule } from '@vending-machines/logger';
 import {
+  GrpcLogger,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -18,6 +20,7 @@ import { ManagementModule } from './management/management.module';
 @Module({
   imports: [
     ConfigModule.forRoot(managementEnv),
+    LoggerModule,
     BullModule.forRootAsync({ useClass: BullConfig }),
     DatabaseModule,
     EventsModule.forRootAsync({
@@ -32,7 +35,7 @@ import { ManagementModule } from './management/management.module';
     ManagementModule,
     HealthModule.forRoot([RedisHealthIndicator]),
   ],
-  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
+  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider, GrpcLogger],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

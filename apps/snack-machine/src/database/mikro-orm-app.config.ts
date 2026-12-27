@@ -1,7 +1,8 @@
 import { LoadStrategy, type MigrationObject } from '@mikro-orm/core';
-import { defineConfig } from '@mikro-orm/postgresql';
+import type { MikroOrmModuleOptions, MikroOrmOptionsFactory } from '@mikro-orm/nestjs';
 import { SqlHighlighter } from '@mikro-orm/sql-highlighter';
-import type { ConfigService } from '@vending-machines/config';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@vending-machines/config';
 import { databaseLimits } from '@vending-machines/shared/database';
 import { basename } from 'node:path';
 import type { SnackMachineEnv } from '../config/snack-machine.env';
@@ -14,15 +15,23 @@ const migrationsList: MigrationObject[] = Object.keys(migrations)
   .sort()
   .map((path) => ({ name: basename(path, '.ts'), class: Object.values(migrations[path])[0] }));
 
-const appConfig = (config: ConfigService<SnackMachineEnv, true>) =>
-  defineConfig({
-    ...defaultConfig(config),
-    debug: config.get('NODE_ENV', { infer: true }) === 'development',
-    discovery: { warnWhenNoEntities: false },
-    driverOptions: databaseLimits(config),
-    loadStrategy: LoadStrategy.JOINED,
-    highlighter: new SqlHighlighter(),
-    migrations: { migrationsList, snapshot: false },
-  });
+@Injectable()
+export class MikroOrmConfig implements MikroOrmOptionsFactory {
+  constructor(
+    private readonly config: ConfigService<SnackMachineEnv, true>,
+    private readonly logger: Logger,
+  ) {}
 
-export default appConfig;
+  createMikroOrmOptions(): MikroOrmModuleOptions {
+    return {
+      ...defaultConfig(this.config),
+      autoLoadEntities: true,
+      debug: this.config.get('NODE_ENV', { infer: true }) === 'development',
+      discovery: { warnWhenNoEntities: false },
+      driverOptions: databaseLimits(this.config, this.logger),
+      loadStrategy: LoadStrategy.JOINED,
+      highlighter: new SqlHighlighter(),
+      migrations: { migrationsList, snapshot: false },
+    };
+  }
+}

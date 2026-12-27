@@ -1,7 +1,10 @@
 import { Logger } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
 import type { Subscription } from '../../../lib/amqp/amqp-consumer';
-import { type AmqpModuleOptions, type AmqpRetryOptions, resolveAmqpOptions } from '../../../lib/amqp/amqp.options';
+import { AmqpModule } from '../../../lib/amqp/amqp.module';
+import type { AmqpModuleOptions, AmqpRetryOptions } from '../../../lib/amqp/amqp.options';
 import { AmqpService } from '../../../lib/amqp/amqp.service';
 import { toOutboxMessage, toOutboxRecord } from '../../../lib/outbox/outbox-message';
 
@@ -21,8 +24,11 @@ export const fastModuleOptions = (url: string, { retry, ...overrides }: ServiceO
   retry: { deliveryLimit: 2, minDelayMs: 100, maxDelayMs: 300, ...retry },
 });
 
-export const startService = (url: string, overrides: ServiceOverrides = {}): AmqpService => {
-  const service = new AmqpService(resolveAmqpOptions(fastModuleOptions(url, overrides)));
+export const startService = async (url: string, overrides: ServiceOverrides = {}): Promise<AmqpService> => {
+  const module = await Test.createTestingModule({
+    imports: [LoggerModule, AmqpModule.forRootAsync({ useFactory: () => fastModuleOptions(url, overrides) })],
+  }).compile();
+  const service = module.get(AmqpService);
   service.onModuleInit();
   return service;
 };

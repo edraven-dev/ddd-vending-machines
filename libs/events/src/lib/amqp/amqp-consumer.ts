@@ -1,9 +1,9 @@
-import { Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AmqpConnectionManager } from 'amqp-connection-manager';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { InvalidEventError } from '../invalid-event.error';
-import { closeConnection, loggingContextOf, openConnection } from './amqp-connection';
-import type { AmqpOptions } from './amqp.options';
+import { closeConnection, openConnection } from './amqp-connection';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange, assertSubscription } from './amqp.topology';
 import { type Deferred, deferred, isIllegalOperation, messageOf, replyCodeOf, settleWithin } from './amqp.util';
 
@@ -31,6 +31,7 @@ const describeMessage = (message: ConsumeMessage): string => {
   ].join(', ');
 };
 
+@Injectable()
 export class AmqpConsumer {
   private connection: AmqpConnectionManager | undefined;
   private channel: Channel | undefined;
@@ -41,11 +42,11 @@ export class AmqpConsumer {
   private readonly firstConnectionFailed = deferred();
   private readonly subscriptions = new Map<string, SubscriptionState>();
   private readonly inFlight = new Set<Promise<void>>();
-  private readonly context: string;
 
-  constructor(private readonly options: AmqpOptions) {
-    this.context = loggingContextOf(options, 'consumer');
-  }
+  constructor(
+    @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
+    private readonly logger: Logger,
+  ) {}
 
   async subscribe(subscription: Subscription): Promise<void> {
     if (this.closing) {
@@ -98,21 +99,20 @@ export class AmqpConsumer {
       try {
         await channel.cancel(consumerTag);
       } catch (error) {
-        Logger.warn(`Cancelling the consumer of ${subscription.queue} failed: ${messageOf(error)}`, this.context);
+        this.logger.warn(`Cancelling the consumer of ${subscription.queue} failed: ${messageOf(error)}`);
       }
     }
     const finished = await settleWithin(Promise.allSettled(this.inFlight), this.options.shutdownTimeoutMs);
     if (finished === undefined) {
-      Logger.warn(
+      this.logger.warn(
         `${this.inFlight.size} handler(s) still running after ${this.options.shutdownTimeoutMs} ms; their messages will be redelivered`,
-        this.context,
       );
     }
   }
 
   close(): Promise<void> {
     this.closing = true;
-    this.closed ??= closeConnection(this.connection, this.context);
+    this.closed ??= closeConnection(this.connection, this.logger);
     return this.closed;
   }
 
@@ -120,7 +120,7 @@ export class AmqpConsumer {
     if (this.connection) {
       return;
     }
-    const connection = openConnection(this.options, 'consumer');
+    const connection = openConnection(this.options, 'consumer', this.logger);
     connection.on('connectFailed', () => this.firstConnectionFailed.resolve());
     connection.on('disconnect', () => this.forgetChannel());
     const wrapper = connection.createChannel({
@@ -128,7 +128,7 @@ export class AmqpConsumer {
       confirm: false,
       setup: (channel: Channel) => this.setUp(channel),
     });
-    wrapper.on('error', (error) => Logger.error(`Setting up the consumer failed: ${messageOf(error)}`, this.context));
+    wrapper.on('error', (error) => this.logger.error(`Setting up the consumer failed: ${messageOf(error)}`));
     this.connection = connection;
   }
 
@@ -203,10 +203,9 @@ export class AmqpConsumer {
     try {
       await subscription.handler(message.content);
     } catch (error) {
-      Logger.error(
+      this.logger.error(
         `Handling a message from ${subscription.queue} failed (${describeMessage(message)}): ${messageOf(error)}`,
-        error instanceof Error ? error.stack : undefined,
-        this.context,
+        error,
       );
       this.settle(() => channel.reject(message, !(error instanceof InvalidEventError)));
       return;
@@ -219,7 +218,7 @@ export class AmqpConsumer {
       settle();
     } catch (error) {
       if (!isIllegalOperation(error)) {
-        Logger.error(`Settling a message failed: ${messageOf(error)}`, this.context);
+        this.logger.error(`Settling a message failed: ${messageOf(error)}`);
       }
     }
   }
@@ -228,14 +227,14 @@ export class AmqpConsumer {
     if (subscription.channel === channel) {
       subscription.consumerTag = undefined;
     }
-    Logger.warn(`The broker cancelled the consumer of ${subscription.queue}`, this.context);
+    this.logger.warn(`The broker cancelled the consumer of ${subscription.queue}`);
     if (this.closing || this.channel !== channel || subscription.resubscribing) {
       return;
     }
     subscription.resubscribing = true;
     void this.setUpSubscription(channel, subscription)
       .catch((error: unknown) =>
-        Logger.error(`Resubscribing to ${subscription.queue} failed: ${messageOf(error)}`, this.context),
+        this.logger.error(`Resubscribing to ${subscription.queue} failed: ${messageOf(error)}`),
       )
       .finally(() => {
         subscription.resubscribing = false;

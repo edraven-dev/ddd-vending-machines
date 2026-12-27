@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money, MoneyDto } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -108,7 +109,7 @@ describe('ATM commands against PostgreSQL', () => {
 
   beforeAll(async () => {
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(atmEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(atmEnv), LoggerModule, DatabaseModule],
       providers: [TakeMoneyHandler, DeleteAtmHandler, AtmService, GetAtmHandler],
     }).compile();
     await module.init();

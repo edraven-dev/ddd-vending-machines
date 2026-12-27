@@ -1,4 +1,5 @@
 import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { AmqpModule } from '../../lib/amqp/amqp.module';
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deferred } from '../../lib/amqp/amqp.util';
@@ -21,8 +22,8 @@ describe('Starting and stopping against RabbitMQ', () => {
   let inspector: Inspector;
   let service: AmqpService | undefined;
 
-  const start = (overrides: ServiceOverrides = {}): AmqpService => {
-    service = startService(vhost.url({ host: '127.0.0.1', port: proxy.port }), overrides);
+  const start = async (overrides: ServiceOverrides = {}): Promise<AmqpService> => {
+    service = await startService(vhost.url({ host: '127.0.0.1', port: proxy.port }), overrides);
     return service;
   };
 
@@ -67,7 +68,7 @@ describe('Starting and stopping against RabbitMQ', () => {
       await previousInspector.run((channel) => channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true }));
       await previousInspector.close();
       const module = await Test.createTestingModule({
-        imports: [AmqpModule.forRootAsync({ useFactory: () => fastModuleOptions(previous.url()) })],
+        imports: [LoggerModule, AmqpModule.forRootAsync({ useFactory: () => fastModuleOptions(previous.url()) })],
       }).compile();
 
       await expect(module.init()).rejects.toThrow(/PRECONDITION_FAILED.*alternate-exchange/);
@@ -81,7 +82,9 @@ describe('Starting and stopping against RabbitMQ', () => {
         channel.assertQueue('q.previous', { durable: true, arguments: { 'x-queue-type': 'quorum' } }),
       );
 
-      await expect(start().subscribe(subscriptionTo('q.previous', () => undefined))).rejects.toThrow(
+      const running = await start();
+
+      await expect(running.subscribe(subscriptionTo('q.previous', () => undefined))).rejects.toThrow(
         /PRECONDITION_FAILED - inequivalent arg/,
       );
     });
@@ -89,7 +92,7 @@ describe('Starting and stopping against RabbitMQ', () => {
     it('should start while the broker is unreachable and consume once it is back', async () => {
       await proxy.stop();
       const handled: string[] = [];
-      const running = start();
+      const running = await start();
       const startedAt = Date.now();
 
       await running.onApplicationBootstrap();
@@ -108,7 +111,7 @@ describe('Starting and stopping against RabbitMQ', () => {
 
     it('should start within the startup timeout while the broker does not answer', async () => {
       proxy.blackhole();
-      const running = start();
+      const running = await start();
       const startedAt = Date.now();
 
       await running.onApplicationBootstrap();
@@ -119,7 +122,7 @@ describe('Starting and stopping against RabbitMQ', () => {
 
     it("should report the broker's refusal when a subscription is first set up after a late connect", async () => {
       await proxy.stop();
-      const running = start();
+      const running = await start();
       await running.onApplicationBootstrap();
       await running.subscribe(subscriptionTo('q.refused-later', () => undefined));
       await inspector.run((channel) =>
@@ -139,7 +142,7 @@ describe('Starting and stopping against RabbitMQ', () => {
     it('should let a running handler finish and ack its message before closing', async () => {
       const started = deferred();
       const release = deferred();
-      const running = start();
+      const running = await start();
       await running.subscribe(
         subscriptionTo('q.finished', async () => {
           started.resolve();
@@ -159,7 +162,8 @@ describe('Starting and stopping against RabbitMQ', () => {
 
     it('should give up on a stuck handler after the shutdown timeout and leave its message to the next consumer', async () => {
       const started = deferred();
-      await start().subscribe(
+      const running = await start();
+      await running.subscribe(
         subscriptionTo('q.stuck', async () => {
           started.resolve();
           await new Promise<void>(() => undefined);
@@ -173,14 +177,15 @@ describe('Starting and stopping against RabbitMQ', () => {
       expect(Date.now() - startedAt).toBeGreaterThanOrEqual(1_900);
 
       const handled: string[] = [];
-      await start().subscribe(subscriptionTo('q.stuck', (content) => void handled.push(content.toString())));
+      const next = await start();
+      await next.subscribe(subscriptionTo('q.stuck', (content) => void handled.push(content.toString())));
       await vi.waitFor(() => expect(handled).toStrictEqual(['stuck']), { timeout: 5_000 });
     });
 
     it('should leave messages that were not delivered yet in the queue', async () => {
       const started = deferred();
       const release = deferred();
-      const running = start({ prefetch: 1 });
+      const running = await start({ prefetch: 1 });
       await running.subscribe(
         subscriptionTo('q.remaining', async () => {
           started.resolve();
@@ -201,7 +206,7 @@ describe('Starting and stopping against RabbitMQ', () => {
     });
 
     it('should send a pending publish before closing', async () => {
-      const running = start();
+      const running = await start();
       await running.onApplicationBootstrap();
       await inspector.run(async (channel) => {
         await channel.assertQueue('q.flushed', { durable: true, arguments: { 'x-queue-type': 'quorum' } });

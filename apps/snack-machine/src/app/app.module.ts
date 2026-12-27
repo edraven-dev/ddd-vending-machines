@@ -3,7 +3,9 @@ import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
+import { LoggerModule } from '@vending-machines/logger';
 import {
+  GrpcLogger,
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
@@ -15,6 +17,7 @@ import { SnackMachineModule } from './snack-machine/snack-machine.module';
 @Module({
   imports: [
     ConfigModule.forRoot(snackMachineEnv),
+    LoggerModule,
     DatabaseModule,
     EventsModule.forRootAsync({
       inject: [ConfigService],
@@ -27,7 +30,7 @@ import { SnackMachineModule } from './snack-machine/snack-machine.module';
     SnackMachineModule,
     HealthModule.forRoot([]),
   ],
-  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider],
+  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider, GrpcLogger],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

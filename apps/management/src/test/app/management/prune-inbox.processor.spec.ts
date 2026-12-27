@@ -2,6 +2,7 @@ import { BullModule } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Inbox } from '@vending-machines/events/inbox';
+import { LoggerModule } from '@vending-machines/logger';
 import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';
 import { PruneInboxProcessor } from '../../../app/management/prune-inbox.processor';
@@ -17,7 +18,7 @@ describe('PruneInboxProcessor', () => {
   beforeEach(async () => {
     BullModule.workerClass = EventEmitter;
     const module: TestingModule = await Test.createTestingModule({
-      imports: [BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
+      imports: [LoggerModule, BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
       providers: [PruneInboxProcessor, { provide: Inbox, useValue: inbox }],
     }).compile();
     await module.init();
@@ -115,7 +116,8 @@ describe('PruneInboxProcessor', () => {
 
       expect(logError.mock.calls).toStrictEqual([
         [
-          `Processing job 7 of type prune-inbox with data null failed with error: Connection terminated unexpectedly\n${error.stack}`,
+          'Processing job 7 of type prune-inbox with data null failed with error: Connection terminated unexpectedly',
+          error,
           'PruneInboxProcessor',
         ],
       ]);

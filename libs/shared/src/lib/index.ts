@@ -2,6 +2,7 @@ export * from './aggregate-root';
 export * from './connect-grpc-microservice';
 export * from './entity';
 export * from './grpc-exception.filter';
+export * from './grpc-logger';
 export * from './id';
 export * from './invalid-operation.exception';
 export * from './logger.middleware';

@@ -4,6 +4,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, EventType } from '@vending-machines/events';
 import { AmqpService } from '@vending-machines/events/amqp';
+import { LoggerModule } from '@vending-machines/logger';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
 import { DatabaseModule } from '../../app/database/database.module';
@@ -45,7 +46,7 @@ describe('EventStoreService against PostgreSQL', () => {
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot(eventStoreEnv), DatabaseModule],
+      imports: [ConfigModule.forRoot(eventStoreEnv), LoggerModule, DatabaseModule],
       providers: [EventStoreService, { provide: AmqpService, useValue: amqpService }],
     }).compile();
     await module.init();

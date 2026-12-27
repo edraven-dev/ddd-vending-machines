@@ -55,6 +55,7 @@ export class EventSubscriber implements OnApplicationBootstrap {
     @Inject(AMQP_OPTIONS) private readonly options: AmqpOptions,
     private readonly amqpService: AmqpService,
     private readonly discoveryService: DiscoveryService,
+    private readonly logger: Logger,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -65,7 +66,7 @@ export class EventSubscriber implements OnApplicationBootstrap {
       await this.amqpService.subscribe(subscription);
     }
     if (subscriptions.length > 0) {
-      Logger.log(`Subscribed to ${subscriptions.map(({ queue }) => queue).join(', ')}`, EventSubscriber.name);
+      this.logger.log(`Subscribed to ${subscriptions.map(({ queue }) => queue).join(', ')}`);
     }
   }
 
@@ -93,10 +94,7 @@ export class EventSubscriber implements OnApplicationBootstrap {
   private warnAboutUnprovidedHandlers(handlers: readonly DiscoveredHandler[]): void {
     for (const handlerClass of declaredDomainEventHandlers()) {
       if (!handlers.some((handler) => handler.handlerClass === handlerClass)) {
-        Logger.warn(
-          `${handlerClass.name} is decorated with @OnDomainEvent, but no module provides it`,
-          EventSubscriber.name,
-        );
+        this.logger.warn(`${handlerClass.name} is decorated with @OnDomainEvent, but no module provides it`);
       }
     }
   }

@@ -1,5 +1,6 @@
 import { Injectable, type OnApplicationShutdown, type Provider } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../../event-declarations';
@@ -71,7 +72,7 @@ describe('EventsModule against RabbitMQ', () => {
 
   const compile = (...providers: Provider[]) =>
     Test.createTestingModule({
-      imports: [EventsModule.forRootAsync({ useFactory: () => fastModuleOptions(vhost.url()) })],
+      imports: [LoggerModule, EventsModule.forRootAsync({ useFactory: () => fastModuleOptions(vhost.url()) })],
       providers,
     }).compile();
 

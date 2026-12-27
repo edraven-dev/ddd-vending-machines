@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { AmqpHealthIndicator, AmqpModule } from '@vending-machines/events/amqp';
 import { HealthModule } from '@vending-machines/health';
+import { LoggerModule } from '@vending-machines/logger';
 import { type EventStoreEnv, eventStoreEnv } from '../config/event-store.env';
 import { DatabaseModule } from './database/database.module';
 import { EventStoreModule } from './event-store/event-store.module';
@@ -9,6 +10,7 @@ import { EventStoreModule } from './event-store/event-store.module';
 @Module({
   imports: [
     ConfigModule.forRoot(eventStoreEnv),
+    LoggerModule,
     AmqpModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<EventStoreEnv, true>) => ({

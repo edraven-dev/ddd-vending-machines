@@ -138,7 +138,7 @@ describe('HealthController of an app that is closing', () => {
         { provide: 'SHUTDOWN_HOOK', useValue: { onModuleDestroy: () => shutdownHook } },
       ],
     }).compile();
-    app = module.createNestApplication(new GracefulExpressAdapter(undefined, 0));
+    app = module.createNestApplication(new GracefulExpressAdapter(Logger, undefined, 0));
     await app.listen(0, '127.0.0.1');
   });
 

@@ -1,6 +1,7 @@
 import { Logger } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
+import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
@@ -70,7 +71,7 @@ describe('Event round trip', () => {
   beforeEach(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     const module = await Test.createTestingModule({
-      imports: [DiscoveryModule],
+      imports: [DiscoveryModule, LoggerModule],
       providers: [
         EventSubscriber,
         BalanceChangedTestHandler,
