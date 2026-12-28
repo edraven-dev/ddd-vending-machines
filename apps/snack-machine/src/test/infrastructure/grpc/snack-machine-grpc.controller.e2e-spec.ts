@@ -1,11 +1,12 @@
 import { status } from '@grpc/grpc-js';
-import { ConflictException, INestApplication, NotFoundException } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import { Id, InvalidOperationException } from '@vending-machines/shared';
+import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
 import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -108,7 +109,7 @@ describe('SnackMachineGrpcController - e2e', () => {
     it('should fail with NOT_FOUND when the snack machine does not exist', async () => {
       const id = Id.generate().value;
       snackMachineServiceMock.unloadMoney.mockRejectedValueOnce(
-        new NotFoundException(`Snack machine with id ${id} not found`),
+        new EntityNotFoundException(`Snack machine with id ${id} not found`),
       );
 
       await expect(
@@ -153,7 +154,9 @@ describe('SnackMachineGrpcController - e2e', () => {
 
     it('should fail with ALREADY_EXISTS when the snack machine already exists', async () => {
       const id = Id.generate().value;
-      commandBusMock.execute.mockRejectedValueOnce(new ConflictException(`Snack machine with id ${id} already exists`));
+      commandBusMock.execute.mockRejectedValueOnce(
+        new EntityAlreadyExistsException(`Snack machine with id ${id} already exists`),
+      );
 
       await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({ id }))).rejects.toMatchObject({
         code: status.ALREADY_EXISTS,

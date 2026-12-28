@@ -1,8 +1,9 @@
 import { BullModule } from '@nestjs/bullmq';
-import { GatewayTimeoutException, Logger, NotFoundException } from '@nestjs/common';
+import { GatewayTimeoutException, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';
 import { CashMovesService } from '../../../application/cash-moves.service';
@@ -106,7 +107,9 @@ describe('RetryCashMovesProcessor', () => {
       const [timedOut, abandoned, completed] = claimed;
       cashMovesService.run
         .mockRejectedValueOnce(new GatewayTimeoutException())
-        .mockRejectedValueOnce(new NotFoundException(`Snack machine with id ${abandoned.machineId.value} not found`));
+        .mockRejectedValueOnce(
+          new EntityNotFoundException(`Snack machine with id ${abandoned.machineId.value} not found`),
+        );
 
       await expect(processor.process()).resolves.toBeUndefined();
 
@@ -117,7 +120,7 @@ describe('RetryCashMovesProcessor', () => {
           'RetryCashMovesProcessor',
         ],
         [
-          `Cash move ${abandoned.id.value} (unload-from-snack-machine, head office ${abandoned.headOfficeId.value}, machine ${abandoned.machineId.value}) abandoned on attempt 2: NotFoundException: Snack machine with id ${abandoned.machineId.value} not found`,
+          `Cash move ${abandoned.id.value} (unload-from-snack-machine, head office ${abandoned.headOfficeId.value}, machine ${abandoned.machineId.value}) abandoned on attempt 2: EntityNotFoundException: Snack machine with id ${abandoned.machineId.value} not found`,
           'RetryCashMovesProcessor',
         ],
       ]);

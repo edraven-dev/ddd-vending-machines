@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import type { Id } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import type { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import { SnackMachineRepository } from '../domain/snack-machine.repository';
 import { MoneyUnloads } from './ports/money-unloads';
@@ -22,7 +22,7 @@ export class SnackMachineService {
 
       const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
       if (!snackMachine) {
-        throw new NotFoundException(`Snack machine with id ${id.value} not found`);
+        throw new EntityNotFoundException(`Snack machine with id ${id.value} not found`);
       }
 
       const unloadedWhileWaiting = await this.moneyUnloads.find(operationId);

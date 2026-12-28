@@ -1,7 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { MoneyUnloads } from '../../application/ports/money-unloads';
 import { SnackMachineService } from '../../application/snack-machine.service';
 import type { SnackMachine } from '../../domain/snack-machine';
@@ -100,11 +99,11 @@ describe('SnackMachineService', () => {
       expect(repositoryMock.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and record nothing when the snack machine does not exist', async () => {
+    it('should throw EntityNotFoundException and record nothing when the snack machine does not exist', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
 
       await expect(service.unloadMoney(snackMachine.id, operationId)).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${snackMachine.id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${snackMachine.id.value} not found`),
       );
 
       expect(moneyUnloadsMock.find).toHaveBeenCalledOnce();

@@ -1,10 +1,11 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
-import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { LoggerModule } from '@vending-machines/logger';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { MoneyDto } from '@vending-machines/shared/nest';
 import type { MockInstance } from 'vitest';
 import { z } from 'zod';
@@ -376,7 +377,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
     });
 
     it.each([
-      { name: 'NotFoundException', error: new NotFoundException(`Atm with id ${atmId.value} not found`) },
+      { name: 'EntityNotFoundException', error: new EntityNotFoundException(`Atm with id ${atmId.value} not found`) },
       { name: 'InvalidOperationException', error: new InvalidOperationException('Money cannot be negative') },
     ])(
       'should refund the cash to the head office and delete the move when the atm refuses it with $name',
@@ -394,7 +395,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
     it('should refund the cash when a retry finds the atm gone', async () => {
       atmClient.loadMoney
         .mockRejectedValueOnce(new GatewayTimeoutException())
-        .mockRejectedValueOnce(new NotFoundException(`Atm with id ${atmId.value} not found`));
+        .mockRejectedValueOnce(new EntityNotFoundException(`Atm with id ${atmId.value} not found`));
       await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
       const pending = await theOnlyStoredMove();
 
@@ -404,7 +405,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       expect(cash).toStrictEqual(initialCash);
       await expect(storedMoves()).resolves.toStrictEqual([]);
       expect(warn).toHaveBeenCalledWith(
-        `Cash move ${pending.id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value}) abandoned on attempt 2: NotFoundException: Atm with id ${atmId.value} not found`,
+        `Cash move ${pending.id} (load-to-atm, head office ${headOfficeId.value}, machine ${atmId.value}) abandoned on attempt 2: EntityNotFoundException: Atm with id ${atmId.value} not found`,
         'RetryCashMovesProcessor',
       );
     });
@@ -466,8 +467,8 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
     it.each([
       {
-        name: 'NotFoundException',
-        error: new NotFoundException(`Snack machine with id ${snackMachineId.value} not found`),
+        name: 'EntityNotFoundException',
+        error: new EntityNotFoundException(`Snack machine with id ${snackMachineId.value} not found`),
       },
       {
         name: 'InvalidOperationException',
@@ -839,7 +840,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
   });
 
   describe('finishing a move while its head office is deleted', () => {
-    const notFound = new NotFoundException('not found');
+    const notFound = new EntityNotFoundException('not found');
     const finished = { status: 'fulfilled', value: undefined };
     const kinds = [
       {

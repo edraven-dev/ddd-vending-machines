@@ -1,6 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { GetHeadOfficeHandler } from '../../../application/queries/get-head-office.handler';
 import { GetHeadOfficeQuery } from '../../../application/queries/get-head-office.query';
@@ -35,11 +35,11 @@ describe('GetHeadOfficeHandler', () => {
       expect(repository.findOne).toHaveBeenCalledWith(id);
     });
 
-    it('should throw NotFoundException if HeadOffice not found', async () => {
+    it('should throw EntityNotFoundException if HeadOffice not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
       const id = headOffice.id;
 
-      await expect(handler.execute(new GetHeadOfficeQuery(id))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new GetHeadOfficeQuery(id))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should return HeadOfficeDto with correct data', async () => {

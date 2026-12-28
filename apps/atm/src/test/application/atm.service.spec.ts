@@ -1,7 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { AtmService } from '../../application/atm.service';
 import { MoneyLoads } from '../../application/ports/money-loads';
 import type { Atm } from '../../domain/atm';
@@ -58,7 +57,7 @@ describe('AtmService', () => {
     it('should throw error if atm not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
 
-      await expect(service.loadMoney(atm.id, money, operationId)).rejects.toThrow(NotFoundException);
+      await expect(service.loadMoney(atm.id, money, operationId)).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should call atm.loadMoney with correct money', async () => {
@@ -165,7 +164,7 @@ describe('AtmService', () => {
     it('should record nothing when the atm is not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
 
-      await expect(service.loadMoney(atm.id, money, operationId)).rejects.toThrow(NotFoundException);
+      await expect(service.loadMoney(atm.id, money, operationId)).rejects.toThrow(EntityNotFoundException);
 
       expect(moneyLoads.tryRecord).not.toHaveBeenCalled();
       expect(atm.loadMoney).not.toHaveBeenCalled();

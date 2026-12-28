@@ -1,5 +1,5 @@
-import { NotFoundException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { MoneyDto } from '@vending-machines/shared/nest';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { HeadOfficeDto } from '../../infrastructure/http/dto/head-office.dto';
@@ -13,7 +13,7 @@ export class GetHeadOfficeHandler implements IQueryHandler<GetHeadOfficeQuery, H
     const headOffice = await this.headOfficeRepository.findOne(id);
 
     if (!headOffice) {
-      throw new NotFoundException(`Head office with id ${id.value} not found`);
+      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
     }
 
     return new HeadOfficeDto(

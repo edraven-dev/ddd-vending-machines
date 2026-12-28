@@ -2,7 +2,8 @@ import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
 import { Id, InvalidOperationException } from '@vending-machines/shared';
-import { InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
+import { DomainExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -26,7 +27,7 @@ describe('AtmController - e2e', () => {
       controllers: [AtmController],
       providers: [
         ValidationProvider,
-        InvalidOperationExceptionFilterProvider,
+        DomainExceptionFilterProvider,
         { provide: QueryBus, useValue: queryBusMock },
         { provide: CommandBus, useValue: commandBusMock },
       ],
@@ -117,6 +118,17 @@ describe('AtmController - e2e', () => {
         .expect(HttpStatus.BAD_REQUEST);
 
       expect(response.body).toStrictEqual({ statusCode: 400, message: 'Not enough money', error: 'Bad Request' });
+    });
+
+    it('should return 404 NOT FOUND when the ATM does not exist', async () => {
+      commandBusMock.execute.mockRejectedValueOnce(new EntityNotFoundException('Atm not found'));
+
+      const response = await request(app.getHttpServer())
+        .post(`${testEndpoint(Id.generate().value)}/take-money`)
+        .send({ amount: '20' })
+        .expect(HttpStatus.NOT_FOUND);
+
+      expect(response.body).toStrictEqual({ statusCode: 404, message: 'Atm not found', error: 'Not Found' });
     });
   });
 });

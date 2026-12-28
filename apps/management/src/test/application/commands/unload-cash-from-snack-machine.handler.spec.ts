@@ -1,6 +1,7 @@
-import { GatewayTimeoutException, NotFoundException } from '@nestjs/common';
+import { GatewayTimeoutException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { CashMovesService } from '../../../application/cash-moves.service';
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
 import { UnloadCashFromSnackMachineHandler } from '../../../application/commands/unload-cash-from-snack-machine.handler';
@@ -60,7 +61,7 @@ describe('UnloadCashFromSnackMachineHandler', () => {
     });
 
     it('should rethrow the error of the start and run nothing', async () => {
-      const error = new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+      const error = new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
       cashMovesService.startUnloadFromSnackMachine.mockRejectedValueOnce(error);
 
       await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId))).rejects.toBe(

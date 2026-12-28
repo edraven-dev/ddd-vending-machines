@@ -1,7 +1,6 @@
-import { ConflictException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityAlreadyExistsException, UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { Snack } from '../../domain/snack';
 import { SnackMachineFactory } from '../../domain/snack-machine.factory';
@@ -20,7 +19,7 @@ export class CreateSnackMachineHandler implements ICommandHandler<CreateSnackMac
   execute({ id }: CreateSnackMachineCommand) {
     return this.unitOfWork.run(async () => {
       if (await this.snackMachineRepository.exists(id)) {
-        throw new ConflictException(`Snack machine with id ${id.value} already exists`);
+        throw new EntityAlreadyExistsException(`Snack machine with id ${id.value} already exists`);
       }
 
       const snackMachine = this.snackMachineFactory.create(id);

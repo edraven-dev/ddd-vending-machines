@@ -1,12 +1,7 @@
 import { status } from '@grpc/grpc-js';
-import {
-  GatewayTimeoutException,
-  HttpException,
-  Logger,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { GatewayTimeoutException, HttpException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { InvalidOperationException } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { lastValueFrom, of, throwError } from 'rxjs';
 import { mapGrpcErrors } from '../../../infrastructure/grpc/map-grpc-errors';
 
@@ -29,10 +24,10 @@ describe('mapGrpcErrors', () => {
     await expect(result).rejects.toThrow('Cannot unload money during transaction');
   });
 
-  it('should map NOT_FOUND to NotFoundException', async () => {
+  it('should map NOT_FOUND to EntityNotFoundException', async () => {
     const result = fail(status.NOT_FOUND, 'Atm with id 1 not found');
 
-    await expect(result).rejects.toBeInstanceOf(NotFoundException);
+    await expect(result).rejects.toBeInstanceOf(EntityNotFoundException);
     await expect(result).rejects.toThrow('Atm with id 1 not found');
   });
 

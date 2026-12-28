@@ -1,7 +1,6 @@
-import { ConflictException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityAlreadyExistsException, UnitOfWork } from '@vending-machines/shared/application';
 import { AtmFactory } from '../../domain/atm.factory';
 import { AtmRepository } from '../../domain/atm.repository';
 import { CreateAtmCommand } from './create-atm.command';
@@ -17,7 +16,7 @@ export class CreateAtmHandler implements ICommandHandler<CreateAtmCommand, void>
   execute({ id }: CreateAtmCommand) {
     return this.unitOfWork.run(async () => {
       if (await this.atmRepository.exists(id)) {
-        throw new ConflictException(`Atm with id ${id.value} already exists`);
+        throw new EntityAlreadyExistsException(`Atm with id ${id.value} already exists`);
       }
 
       const atm = this.atmFactory.create(id);

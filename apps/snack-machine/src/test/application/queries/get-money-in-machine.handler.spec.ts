@@ -1,6 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { GetMoneyInMachineHandler } from '../../../application/queries/get-money-in-machine.handler';
 import { GetMoneyInMachineQuery } from '../../../application/queries/get-money-in-machine.query';
@@ -34,11 +34,11 @@ describe('GetMoneyInMachineHandler', () => {
       expect(repositoryMock.findOne).toHaveBeenCalledWith(id);
     });
 
-    it('should throw NotFoundException if SnackMachine not found', async () => {
+    it('should throw EntityNotFoundException if SnackMachine not found', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
       const id = snackMachine.id;
 
-      await expect(handler.execute(new GetMoneyInMachineQuery(id))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new GetMoneyInMachineQuery(id))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should return the money in transaction and money inside the snack machine', async () => {

@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { CashMove, CashMoveKind } from '../domain/cash-move';
 import { CashMoveRepository } from '../domain/cash-move.repository';
 import type { HeadOffice } from '../domain/head-office';
@@ -23,10 +23,10 @@ export class CashMovesService {
       const headOffice = await this.headOfficeRepository.findOne(headOfficeId, { lock: true });
 
       if (!headOffice) {
-        throw new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+        throw new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
       }
       if (!headOffice.hasAtm(atmId)) {
-        throw new NotFoundException(`Atm with id ${atmId.value} not found in head office ${headOfficeId.value}`);
+        throw new EntityNotFoundException(`Atm with id ${atmId.value} not found in head office ${headOfficeId.value}`);
       }
 
       const move = new CashMove(
@@ -49,10 +49,10 @@ export class CashMovesService {
       const headOffice = await this.headOfficeRepository.findOne(headOfficeId);
 
       if (!headOffice) {
-        throw new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+        throw new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
       }
       if (!headOffice.hasSnackMachine(snackMachineId)) {
-        throw new NotFoundException(
+        throw new EntityNotFoundException(
           `Snack machine with id ${snackMachineId.value} not found in head office ${headOfficeId.value}`,
         );
       }
@@ -73,7 +73,7 @@ export class CashMovesService {
 
   async run(move: CashMove): Promise<void> {
     const unloaded = await this.call(move).catch(async (error: unknown) => {
-      if (error instanceof NotFoundException || error instanceof InvalidOperationException) {
+      if (error instanceof EntityNotFoundException || error instanceof InvalidOperationException) {
         await this.abandon(move, error);
       }
       throw error;
@@ -130,7 +130,7 @@ export class CashMovesService {
 
   private abandon(
     { id, kind, headOfficeId }: CashMove,
-    refusal: NotFoundException | InvalidOperationException,
+    refusal: EntityNotFoundException | InvalidOperationException,
   ): Promise<void> {
     return this.unitOfWork.run(async () => {
       const headOffice =

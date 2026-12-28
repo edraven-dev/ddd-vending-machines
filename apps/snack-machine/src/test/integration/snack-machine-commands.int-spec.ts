@@ -1,11 +1,12 @@
 import { isRaw, MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
-import { Logger, NotFoundException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { BuySnackCommand } from '../../application/commands/buy-snack.command';
 import { BuySnackHandler } from '../../application/commands/buy-snack.handler';
@@ -435,7 +436,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(deleting).resolves.toBeUndefined();
-      await expect(buying).rejects.toThrow(new NotFoundException(`Snack machine with id ${id.value} not found`));
+      await expect(buying).rejects.toThrow(new EntityNotFoundException(`Snack machine with id ${id.value} not found`));
       await expect(snackMachinesWith(id)).resolves.toBe(0);
       await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
     });
@@ -533,7 +534,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
 
       await expect(snackMachineService.unloadMoney(id, operationId)).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
       );
 
       await expect(snackMachinesWith(id)).resolves.toBe(0);
@@ -552,7 +553,9 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(deleting).resolves.toBeUndefined();
-      await expect(unloading).rejects.toThrow(new NotFoundException(`Snack machine with id ${id.value} not found`));
+      await expect(unloading).rejects.toThrow(
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
+      );
       await expect(snackMachinesWith(id)).resolves.toBe(0);
       await expect(receipts()).resolves.toEqual({});
       await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
@@ -583,7 +586,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       const id = Id.generate();
 
       await expect(snackMachineService.unloadMoney(id, Id.generate())).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
       );
 
       await expect(receipts()).resolves.toEqual({});

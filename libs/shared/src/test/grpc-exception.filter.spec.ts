@@ -1,18 +1,13 @@
 import { status } from '@grpc/grpc-js';
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-  HttpException,
-  HttpStatus,
-  NotFoundException,
-} from '@nestjs/common';
+import { BadRequestException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { lastValueFrom } from 'rxjs';
+import { EntityAlreadyExistsException } from '../lib/application/entity-already-exists.exception';
+import { EntityNotFoundException } from '../lib/application/entity-not-found.exception';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
 import { GrpcExceptionFilter } from '../lib/nest/grpc-exception.filter';
 
 describe('GrpcExceptionFilter', () => {
-  const catchOverGrpc = (exception: HttpException | InvalidOperationException) =>
+  const catchOverGrpc = (exception: Parameters<GrpcExceptionFilter['catch']>[0]) =>
     lastValueFrom(new GrpcExceptionFilter().catch(exception));
 
   it('should fail with FAILED_PRECONDITION over gRPC', async () => {
@@ -22,7 +17,7 @@ describe('GrpcExceptionFilter', () => {
   });
 
   it('should fail with NOT_FOUND over gRPC', async () => {
-    await expect(catchOverGrpc(new NotFoundException('Snack machine not found'))).rejects.toEqual({
+    await expect(catchOverGrpc(new EntityNotFoundException('Snack machine not found'))).rejects.toEqual({
       code: status.NOT_FOUND,
       message: 'Snack machine not found',
     });
@@ -36,7 +31,7 @@ describe('GrpcExceptionFilter', () => {
   });
 
   it('should fail with ALREADY_EXISTS over gRPC', async () => {
-    await expect(catchOverGrpc(new ConflictException('Atm already exists'))).rejects.toEqual({
+    await expect(catchOverGrpc(new EntityAlreadyExistsException('Atm already exists'))).rejects.toEqual({
       code: status.ALREADY_EXISTS,
       message: 'Atm already exists',
     });

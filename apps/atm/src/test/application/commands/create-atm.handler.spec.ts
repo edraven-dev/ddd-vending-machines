@@ -1,7 +1,6 @@
-import { ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityAlreadyExistsException, UnitOfWork } from '@vending-machines/shared/application';
 import { CreateAtmCommand } from '../../../application/commands/create-atm.command';
 import { CreateAtmHandler } from '../../../application/commands/create-atm.handler';
 import { Atm } from '../../../domain/atm';
@@ -74,11 +73,11 @@ describe('CreateAtmHandler', () => {
       expect(loadMoney.mock.invocationCallOrder[0]).toBeLessThan(atmRepository.save.mock.invocationCallOrder[0]);
     });
 
-    it('should throw ConflictException and save nothing if the ATM already exists', async () => {
+    it('should throw EntityAlreadyExistsException and save nothing if the ATM already exists', async () => {
       atmRepository.exists.mockResolvedValueOnce(true);
 
       await expect(handler.execute(new CreateAtmCommand(atm.id))).rejects.toThrow(
-        new ConflictException(`Atm with id ${atm.id.value} already exists`),
+        new EntityAlreadyExistsException(`Atm with id ${atm.id.value} already exists`),
       );
 
       expect(factory.create).not.toHaveBeenCalled();

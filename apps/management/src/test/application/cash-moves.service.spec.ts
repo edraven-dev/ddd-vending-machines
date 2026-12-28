@@ -1,7 +1,7 @@
-import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { z } from 'zod';
 import { CashMovesService } from '../../application/cash-moves.service';
 import { CashMove, CashMoveKind } from '../../domain/cash-move';
@@ -178,22 +178,22 @@ describe('CashMovesService', () => {
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
     });
 
-    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+    it('should throw EntityNotFoundException and save nothing when the head office does not exist', async () => {
       storedHeadOffice = null;
 
       await expect(service.startLoadToAtm(headOfficeId, atmId)).rejects.toThrow(
-        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+        new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`),
       );
 
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException, save nothing and keep the cash when the atm is not in the head office', async () => {
+    it('should throw EntityNotFoundException, save nothing and keep the cash when the atm is not in the head office', async () => {
       const otherAtmId = Id.generate();
 
       await expect(service.startLoadToAtm(headOfficeId, otherAtmId)).rejects.toThrow(
-        new NotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${headOfficeId.value}`),
+        new EntityNotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${headOfficeId.value}`),
       );
 
       expect(storedHeadOffice?.cash).toStrictEqual(headOfficeCash);
@@ -227,21 +227,21 @@ describe('CashMovesService', () => {
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+    it('should throw EntityNotFoundException and save nothing when the head office does not exist', async () => {
       storedHeadOffice = null;
 
       await expect(service.startUnloadFromSnackMachine(headOfficeId, snackMachineId)).rejects.toThrow(
-        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+        new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`),
       );
 
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and save nothing when the snack machine is not in the head office', async () => {
+    it('should throw EntityNotFoundException and save nothing when the snack machine is not in the head office', async () => {
       const otherSnackMachineId = Id.generate();
 
       await expect(service.startUnloadFromSnackMachine(headOfficeId, otherSnackMachineId)).rejects.toThrow(
-        new NotFoundException(
+        new EntityNotFoundException(
           `Snack machine with id ${otherSnackMachineId.value} not found in head office ${headOfficeId.value}`,
         ),
       );
@@ -286,7 +286,7 @@ describe('CashMovesService', () => {
       });
 
       it.each([
-        { name: 'NotFoundException', error: new NotFoundException('Atm with id 1 not found') },
+        { name: 'EntityNotFoundException', error: new EntityNotFoundException('Atm with id 1 not found') },
         { name: 'InvalidOperationException', error: new InvalidOperationException('Money cannot be negative') },
       ])(
         'should lock the head office before the move, refund the money of the move and delete the move on $name, then rethrow it',
@@ -332,7 +332,7 @@ describe('CashMovesService', () => {
         storedHeadOffice = null;
         const move = aLoadMove();
         storedMove = storedCopyOf(move);
-        const error = new NotFoundException('Atm with id 1 not found');
+        const error = new EntityNotFoundException('Atm with id 1 not found');
         theAtmFails(error);
 
         await expect(service.run(move)).rejects.toBe(error);
@@ -380,7 +380,7 @@ describe('CashMovesService', () => {
       });
 
       it.each([
-        { name: 'NotFoundException', error: new NotFoundException('Snack machine with id 1 not found') },
+        { name: 'EntityNotFoundException', error: new EntityNotFoundException('Snack machine with id 1 not found') },
         {
           name: 'InvalidOperationException',
           error: new InvalidOperationException('Cannot unload money during transaction'),
@@ -470,7 +470,7 @@ describe('CashMovesService', () => {
       });
 
       it('should change nothing and rethrow when the machine refuses the move', async () => {
-        const error = new NotFoundException('not found');
+        const error = new EntityNotFoundException('not found');
         kind.theMachineFails(error);
 
         await expect(service.run(kind.aMove())).rejects.toBe(error);
@@ -515,7 +515,7 @@ describe('CashMovesService', () => {
     it('should refund a load and delete its move when a retry finds the atm gone, then rethrow it', async () => {
       const move = storedCopyOf(aLoadMove(), 2);
       storedMove = storedCopyOf(move);
-      const error = new NotFoundException('Atm with id 1 not found');
+      const error = new EntityNotFoundException('Atm with id 1 not found');
       theAtmFails(error);
 
       await expect(service.run(move)).rejects.toBe(error);
@@ -527,7 +527,7 @@ describe('CashMovesService', () => {
     it('should delete the move of an unload when a retry finds the snack machine gone, then rethrow it', async () => {
       const move = storedCopyOf(anUnloadMove(), 2);
       storedMove = storedCopyOf(move);
-      const error = new NotFoundException('Snack machine with id 1 not found');
+      const error = new EntityNotFoundException('Snack machine with id 1 not found');
       theSnackMachineFails(error);
 
       await expect(service.run(move)).rejects.toBe(error);

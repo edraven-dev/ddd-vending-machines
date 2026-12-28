@@ -1,6 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { type Id, Money } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { AtmRepository } from '../domain/atm.repository';
 import { MoneyLoads } from './ports/money-loads';
 
@@ -20,7 +20,7 @@ export class AtmService {
 
       const atm = await this.atmRepository.findOne(id, { lock: true });
       if (!atm) {
-        throw new NotFoundException(`Atm with id ${id.value} not found`);
+        throw new EntityNotFoundException(`Atm with id ${id.value} not found`);
       }
 
       if (!(await this.moneyLoads.tryRecord(operationId, id))) {

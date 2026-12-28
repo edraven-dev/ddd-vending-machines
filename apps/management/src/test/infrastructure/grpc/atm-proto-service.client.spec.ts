@@ -1,10 +1,11 @@
 import { status } from '@grpc/grpc-js';
-import { GatewayTimeoutException, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { CoinsAndNotes, InvalidOperationException } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
 import { ATM_PROTO_SERVICE, AtmProtoServiceClient } from '../../../infrastructure/grpc/atm-proto-service.client';
@@ -94,14 +95,14 @@ describe('AtmProtoServiceClient', () => {
       await expect(result).rejects.toThrow(details);
     });
 
-    it('should rethrow NOT_FOUND as NotFoundException', async () => {
+    it('should rethrow NOT_FOUND as EntityNotFoundException', async () => {
       const id = randomUUID();
       const details = `Atm with id ${id} not found`;
       service.loadMoney.mockReturnValueOnce(throwError(() => ({ code: status.NOT_FOUND, details })));
 
       const result = protoClient.loadMoney(aLoadMoneyRequest(id));
 
-      await expect(result).rejects.toBeInstanceOf(NotFoundException);
+      await expect(result).rejects.toBeInstanceOf(EntityNotFoundException);
       await expect(result).rejects.toThrow(details);
     });
 

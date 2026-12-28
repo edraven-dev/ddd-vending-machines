@@ -6,8 +6,8 @@ import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
 import { LoggerModule } from '@vending-machines/logger';
 import {
+  DomainExceptionFilterProvider,
   GrpcLogger,
-  InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared/nest';
@@ -35,7 +35,7 @@ import { ManagementModule } from './management.module';
     ManagementModule,
     HealthModule.forRoot([RedisHealthIndicator]),
   ],
-  providers: [ValidationProvider, InvalidOperationExceptionFilterProvider, GrpcLogger],
+  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

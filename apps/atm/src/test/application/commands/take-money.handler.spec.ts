@@ -1,7 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { TakeMoneyCommand } from '../../../application/commands/take-money.command';
 import { TakeMoneyHandler } from '../../../application/commands/take-money.handler';
@@ -47,12 +46,12 @@ describe('TakeMoneyHandler', () => {
       expect(atmRepository.findOne).toHaveBeenCalledExactlyOnceWith(id, { lock: true });
     });
 
-    it('should throw NotFoundException if Atm not found', async () => {
+    it('should throw EntityNotFoundException if Atm not found', async () => {
       atmRepository.findOne.mockResolvedValueOnce(undefined);
       const id = atm.id;
       const amount = new Currency(1);
 
-      await expect(handler.execute(new TakeMoneyCommand(id, amount))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new TakeMoneyCommand(id, amount))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should call atm.takeMoney', async () => {

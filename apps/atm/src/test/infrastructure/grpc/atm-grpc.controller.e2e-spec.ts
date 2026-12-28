@@ -1,11 +1,12 @@
 import { type Client, status } from '@grpc/grpc-js';
-import { ConflictException, INestApplication, NotFoundException } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
 import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -122,7 +123,7 @@ describe('AtmGrpcController - e2e', () => {
 
     it('should fail with NOT_FOUND when the ATM does not exist', async () => {
       const id = Id.generate().value;
-      atmServiceMock.loadMoney.mockRejectedValueOnce(new NotFoundException(`Atm with id ${id} not found`));
+      atmServiceMock.loadMoney.mockRejectedValueOnce(new EntityNotFoundException(`Atm with id ${id} not found`));
 
       await expect(
         lastValueFrom(atmProtoService.loadMoney({ id, money: [1, 1, 1, 1, 1, 1], operationId: Id.generate().value })),
@@ -165,7 +166,9 @@ describe('AtmGrpcController - e2e', () => {
 
     it('should fail with ALREADY_EXISTS when the ATM already exists', async () => {
       const id = Id.generate().value;
-      commandBusMock.execute.mockRejectedValueOnce(new ConflictException(`Atm with id ${id} already exists`));
+      commandBusMock.execute.mockRejectedValueOnce(
+        new EntityAlreadyExistsException(`Atm with id ${id} already exists`),
+      );
 
       await expect(lastValueFrom(atmProtoService.createAtm({ id }))).rejects.toMatchObject({
         code: status.ALREADY_EXISTS,

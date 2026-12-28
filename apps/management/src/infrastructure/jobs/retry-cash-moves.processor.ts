@@ -1,5 +1,6 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
-import { Logger, NotFoundException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import type { Job } from 'bullmq';
 import { CashMovesService } from '../../application/cash-moves.service';
 import type { CashMove } from '../../domain/cash-move';
@@ -54,7 +55,7 @@ export class RetryCashMovesProcessor extends WorkerHost {
       await this.cashMovesService.run(move);
       this.logger.log(`${name} finished on attempt ${attempts}`);
     } catch (error) {
-      const outcome = error instanceof NotFoundException ? 'abandoned' : 'failed';
+      const outcome = error instanceof EntityNotFoundException ? 'abandoned' : 'failed';
       const message = `${name} ${outcome} on attempt ${attempts}: ${String(error)}`;
       if (attempts % ATTEMPTS_PER_ERROR === 0) {
         this.logger.error(message);

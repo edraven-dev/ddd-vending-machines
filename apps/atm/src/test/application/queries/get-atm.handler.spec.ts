@@ -1,6 +1,6 @@
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { GetAtmHandler } from '../../../application/queries/get-atm.handler';
 import { GetAtmQuery } from '../../../application/queries/get-atm.query';
@@ -35,11 +35,11 @@ describe('GetAtmHandler', () => {
       expect(repositoryMock.findOne).toHaveBeenCalledWith(id);
     });
 
-    it('should throw NotFoundException if Atm not found', async () => {
+    it('should throw EntityNotFoundException if Atm not found', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
       const id = atm.id;
 
-      await expect(handler.execute(new GetAtmQuery(id))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new GetAtmQuery(id))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should return AtmDto with correct data', async () => {

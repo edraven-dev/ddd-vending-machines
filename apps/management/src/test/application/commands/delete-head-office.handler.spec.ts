@@ -1,8 +1,8 @@
-import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
-import { UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteHeadOfficeCommand } from '../../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../../application/commands/delete-head-office.handler';
 import { HeadOffice } from '../../../domain/head-office';
@@ -73,10 +73,12 @@ describe('DeleteHeadOfficeHandler', () => {
       expect(repository.findOne).toHaveBeenCalledWith(headOffice.id);
     });
 
-    it('should throw NotFoundException and delete nothing if HeadOffice not found', async () => {
+    it('should throw EntityNotFoundException and delete nothing if HeadOffice not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
 
-      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toThrow(
+        EntityNotFoundException,
+      );
       expect(atmClient.deleteAtm).not.toHaveBeenCalled();
       expect(snackMachineClient.deleteSnackMachine).not.toHaveBeenCalled();
       expect(repository.delete).not.toHaveBeenCalled();
