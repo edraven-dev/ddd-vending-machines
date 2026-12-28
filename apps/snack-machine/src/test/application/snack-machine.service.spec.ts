@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { MoneyUnloads } from '../../application/ports/money-unloads';
 import { SnackMachineService } from '../../application/snack-machine.service';
 import type { SnackMachine } from '../../domain/snack-machine';
@@ -35,11 +35,10 @@ describe('SnackMachineService', () => {
   let service: SnackMachineService;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SnackMachineService,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
         { provide: MoneyUnloads, useValue: moneyUnloadsMock },
       ],

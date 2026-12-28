@@ -1,6 +1,7 @@
 import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { CreateHeadOfficeCommand } from '../../../application/commands/create-head-office.command';
 import { CreateHeadOfficeHandler } from '../../../application/commands/create-head-office.handler';
 import { HeadOffice } from '../../../domain/head-office';
@@ -28,12 +29,22 @@ describe('CreateHeadOfficeHandler', () => {
   const snackMachineClient = {
     createSnackMachine: vi.fn<SnackMachineProtoServiceClient['createSnackMachine']>(async () => undefined),
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: CreateHeadOfficeHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreateHeadOfficeHandler,
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeFactory, useValue: factory },
         { provide: HeadOfficeRepository, useValue: repository },
         { provide: AtmProtoServiceClient, useValue: atmClient },
@@ -147,6 +158,30 @@ describe('CreateHeadOfficeHandler', () => {
       finishSnackMachineCreate();
       await expect(execution).resolves.toBe(error);
       expect(savedExpiresAt).toHaveLength(2);
+    });
+
+    it('should save the head office in a transaction each time and create the machines outside of them', async () => {
+      const calls: { call: string; inTransaction: boolean }[] = [];
+      repository.save.mockImplementation(async () => {
+        calls.push({ call: 'save', inTransaction });
+      });
+      atmClient.createAtm.mockImplementationOnce(async () => {
+        calls.push({ call: 'createAtm', inTransaction });
+        throw new ServiceUnavailableException();
+      });
+      snackMachineClient.createSnackMachine.mockImplementationOnce(async () => {
+        calls.push({ call: 'createSnackMachine', inTransaction });
+      });
+
+      await expect(handler.execute(command)).rejects.toThrow(ServiceUnavailableException);
+
+      expect(transactional).toHaveBeenCalledTimes(2);
+      expect(calls).toEqual([
+        { call: 'save', inTransaction: true },
+        { call: 'createAtm', inTransaction: false },
+        { call: 'createSnackMachine', inTransaction: false },
+        { call: 'save', inTransaction: true },
+      ]);
     });
   });
 });

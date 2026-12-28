@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { AtmService } from '../../application/atm.service';
 import { MoneyLoads } from '../../application/ports/money-loads';
 import type { Atm } from '../../domain/atm';
@@ -31,11 +31,10 @@ describe('AtmService', () => {
   let service: AtmService;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AtmService,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: AtmRepository, useValue: repository },
         { provide: MoneyLoads, useValue: moneyLoads },
       ],

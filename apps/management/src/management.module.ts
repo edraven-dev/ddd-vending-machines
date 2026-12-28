@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { CashMovesService } from './application/cash-moves.service';
 import { CommandHandlers } from './application/commands';
 import { BalanceChangedHandler } from './application/events/balance-changed.handler';
+import { PruneHeadOfficesService } from './application/prune-head-offices.service';
 import { QueryHandlers } from './application/queries';
 import type { ManagementEnv } from './config/management.env';
 import { HeadOfficeFactory } from './domain/head-office.factory';
@@ -48,6 +49,7 @@ BullModule.queueClass = TimeLimitedQueue;
     HeadOfficeFactory,
     ManagementService,
     CashMovesService,
+    PruneHeadOfficesService,
     PruneHeadOfficesProcessor,
     PruneInboxProcessor,
     RetryCashMovesProcessor,

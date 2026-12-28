@@ -1,4 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
@@ -10,6 +11,7 @@ import { CreateHeadOfficeCommand } from './create-head-office.command';
 @CommandHandler(CreateHeadOfficeCommand)
 export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOfficeCommand, void> {
   constructor(
+    private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeFactory: HeadOfficeFactory,
     private readonly headOfficeRepository: HeadOfficeRepository,
     private readonly atmProtoServiceClient: AtmProtoServiceClient,
@@ -18,7 +20,7 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
 
   async execute({ id, atmId, snackMachineId }: CreateHeadOfficeCommand) {
     const headOffice = this.headOfficeFactory.create(id, [atmId], [snackMachineId]);
-    await this.headOfficeRepository.save(headOffice);
+    await this.save(headOffice);
 
     try {
       await allSettledOrThrow([
@@ -32,7 +34,11 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
 
   private async expireAndRethrow(headOffice: HeadOffice, error: unknown): Promise<never> {
     headOffice.expire();
-    await this.headOfficeRepository.save(headOffice);
+    await this.save(headOffice);
     throw error;
+  }
+
+  private save(headOffice: HeadOffice): Promise<void> {
+    return this.unitOfWork.run(async () => this.headOfficeRepository.save(headOffice));
   }
 }

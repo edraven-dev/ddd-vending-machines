@@ -1,10 +1,10 @@
-import { MikroORM } from '@mikro-orm/core';
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
 import type { MockInstance } from 'vitest';
@@ -33,7 +33,7 @@ vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
 }));
 
-const providedByDatabaseModule: unknown[] = [MikroORM, HeadOfficeRepository, CashMoveRepository, Inbox];
+const providedByDatabaseModule: unknown[] = [UnitOfWork, HeadOfficeRepository, CashMoveRepository, Inbox];
 
 const ignore = (): void => undefined;
 

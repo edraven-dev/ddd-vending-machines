@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { LoadSnacksCommand } from '../../../application/commands/load-snacks.command';
 import { LoadSnacksHandler } from '../../../application/commands/load-snacks.handler';
@@ -33,11 +33,10 @@ describe('LoadSnacksHandler', () => {
   let handler: LoadSnacksHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LoadSnacksHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
       ],
     }).compile();

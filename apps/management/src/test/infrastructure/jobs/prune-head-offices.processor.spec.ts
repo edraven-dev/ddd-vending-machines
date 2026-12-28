@@ -1,34 +1,18 @@
-import { MikroORM } from '@mikro-orm/core';
-import { Logger, ServiceUnavailableException } from '@nestjs/common';
-import { CommandBus } from '@nestjs/cqrs';
+import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id } from '@vending-machines/shared';
 import { Job } from 'bullmq';
-import { DeleteHeadOfficeCommand } from '../../../application/commands/delete-head-office.command';
-import { HeadOffice } from '../../../domain/head-office';
-import { HeadOfficeRepository } from '../../../domain/head-office.repository';
+import { PruneHeadOfficesService } from '../../../application/prune-head-offices.service';
 import { PruneHeadOfficesProcessor } from '../../../infrastructure/jobs/prune-head-offices.processor';
 
 describe('PruneHeadOfficesProcessor', () => {
-  const expiredHeadOffices = [
-    new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
-    new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
-  ];
-  const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const repository = { findExpired: vi.fn<HeadOfficeRepository['findExpired']>(() => expiredHeadOffices) };
+  const pruneHeadOfficesService = { pruneExpired: vi.fn<PruneHeadOfficesService['pruneExpired']>() };
   let processor: PruneHeadOfficesProcessor;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule],
-      providers: [
-        PruneHeadOfficesProcessor,
-        { provide: CommandBus, useValue: commandBus },
-        { provide: HeadOfficeRepository, useValue: repository },
-        { provide: MikroORM, useValue: orm },
-      ],
+      providers: [PruneHeadOfficesProcessor, { provide: PruneHeadOfficesService, useValue: pruneHeadOfficesService }],
     }).compile();
 
     processor = module.get<PruneHeadOfficesProcessor>(PruneHeadOfficesProcessor);
@@ -37,44 +21,20 @@ describe('PruneHeadOfficesProcessor', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
-    vi.useRealTimers();
   });
 
   describe('#process', () => {
-    it('should find the head offices expired by now', async () => {
-      const now = new Date('2026-11-13T12:00:00.000Z');
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
-
+    it('should prune the expired head offices', async () => {
       await processor.process();
 
-      expect(repository.findExpired).toHaveBeenCalledWith(now);
+      expect(pruneHeadOfficesService.pruneExpired).toHaveBeenCalledOnce();
     });
 
-    it('should dispatch one DeleteHeadOfficeCommand per expired head office', async () => {
-      await processor.process();
+    it('should fail the job if the expired head offices cannot be found', async () => {
+      const error = new Error('connection lost');
+      pruneHeadOfficesService.pruneExpired.mockRejectedValueOnce(error);
 
-      expect(commandBus.execute.mock.calls).toStrictEqual(
-        expiredHeadOffices.map((headOffice) => [new DeleteHeadOfficeCommand(headOffice.id)]),
-      );
-    });
-
-    it('should warn about a head office that was not pruned and still prune the others', async () => {
-      const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
-      const [failing, pruned] = expiredHeadOffices;
-      commandBus.execute.mockRejectedValueOnce(new ServiceUnavailableException());
-
-      await expect(processor.process()).resolves.toBeUndefined();
-
-      expect(commandBus.execute.mock.calls).toStrictEqual([
-        [new DeleteHeadOfficeCommand(failing.id)],
-        [new DeleteHeadOfficeCommand(pruned.id)],
-      ]);
-      expect(warn).toHaveBeenCalledOnce();
-      expect(warn).toHaveBeenCalledWith(
-        `Head office ${failing.id.value} not pruned, retrying on the next run: ServiceUnavailableException: Service Unavailable`,
-        'PruneHeadOfficesProcessor',
-      );
+      await expect(processor.process()).rejects.toBe(error);
     });
   });
 

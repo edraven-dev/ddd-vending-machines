@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { TakeMoneyCommand } from '../../../application/commands/take-money.command';
 import { TakeMoneyHandler } from '../../../application/commands/take-money.handler';
@@ -26,11 +26,10 @@ describe('TakeMoneyHandler', () => {
   let handler: TakeMoneyHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         TakeMoneyHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: AtmRepository, useValue: atmRepository },
       ],
     }).compile();

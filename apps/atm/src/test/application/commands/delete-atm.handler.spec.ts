@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, AtmDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteAtmCommand } from '../../../application/commands/delete-atm.command';
 import { DeleteAtmHandler } from '../../../application/commands/delete-atm.handler';
 import { Atm } from '../../../domain/atm';
@@ -25,11 +25,10 @@ describe('DeleteAtmHandler', () => {
   let handler: DeleteAtmHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeleteAtmHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: AtmRepository, useValue: repository },
       ],
     }).compile();

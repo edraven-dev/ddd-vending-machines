@@ -1,10 +1,10 @@
-import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { Inbox, subscriptionOf } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../application/events/balance-changed.handler';
 import { HeadOffice } from '../../../domain/head-office';
@@ -29,14 +29,13 @@ describe('BalanceChangedHandler', () => {
   let handler: BalanceChangedHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
         BalanceChangedHandler,
         { provide: HeadOfficeRepository, useValue: repository },
         { provide: Inbox, useValue: inbox },
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
       ],
     }).compile();
 

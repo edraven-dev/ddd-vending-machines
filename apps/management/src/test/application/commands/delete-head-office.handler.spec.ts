@@ -1,8 +1,8 @@
-import { MikroORM } from '@mikro-orm/core';
 import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteHeadOfficeCommand } from '../../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../../application/commands/delete-head-office.handler';
 import { HeadOffice } from '../../../domain/head-office';
@@ -27,14 +27,22 @@ describe('DeleteHeadOfficeHandler', () => {
       throw error;
     }
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: DeleteHeadOfficeHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeleteHeadOfficeHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeRepository, useValue: repository },
         { provide: AtmProtoServiceClient, useValue: atmClient },
         { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
@@ -108,6 +116,35 @@ describe('DeleteHeadOfficeHandler', () => {
       finishAtmDelete();
       await execution;
       expect(repository.delete).toHaveBeenCalledOnce();
+    });
+
+    it('should delete the machines outside of the transactions that find and delete the head office', async () => {
+      const calls: { call: string; inTransaction: boolean }[] = [];
+      repository.findOne.mockImplementationOnce(async () => {
+        calls.push({ call: 'findOne', inTransaction });
+        return headOffice;
+      });
+      atmClient.deleteAtm.mockImplementation(async () => {
+        calls.push({ call: 'deleteAtm', inTransaction });
+      });
+      snackMachineClient.deleteSnackMachine.mockImplementation(async () => {
+        calls.push({ call: 'deleteSnackMachine', inTransaction });
+      });
+      repository.delete.mockImplementationOnce(async () => {
+        calls.push({ call: 'delete', inTransaction });
+      });
+
+      await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
+
+      expect(transactional).toHaveBeenCalledTimes(2);
+      expect(calls).toEqual([
+        { call: 'findOne', inTransaction: true },
+        { call: 'deleteAtm', inTransaction: false },
+        { call: 'deleteAtm', inTransaction: false },
+        { call: 'deleteSnackMachine', inTransaction: false },
+        { call: 'deleteSnackMachine', inTransaction: false },
+        { call: 'delete', inTransaction: true },
+      ]);
     });
 
     it('should rethrow a failed ATM delete and keep the head office, after still deleting every other machine', async () => {

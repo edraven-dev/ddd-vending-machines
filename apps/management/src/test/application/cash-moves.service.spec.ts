@@ -1,7 +1,7 @@
-import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { z } from 'zod';
 import { CashMovesService } from '../../application/cash-moves.service';
 import { CashMove, CashMoveKind } from '../../domain/cash-move';
@@ -30,6 +30,7 @@ describe('CashMovesService', () => {
   const where = (): string => (currentTransaction ? `in transaction ${currentTransaction}` : 'outside a transaction');
 
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    await new Promise((resolve) => setImmediate(resolve)); // a real transaction doesn't start at once either
     transactionCount += 1;
     const outer = currentTransaction;
     currentTransaction = transactionCount;
@@ -39,7 +40,6 @@ describe('CashMovesService', () => {
       currentTransaction = outer;
     }
   });
-  const fork = vi.fn<() => object>(() => ({}));
   const headOfficeRepository = {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async (_id, options) => {
       calls.push(`find the head office${options?.lock ? ' with a lock' : ''} ${where()}`);
@@ -109,11 +109,10 @@ describe('CashMovesService', () => {
     new CashMove(move.id, move.kind, move.headOfficeId, move.machineId, move.money, attempts, move.lastAttemptAt);
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork, transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CashMovesService,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeRepository, useValue: headOfficeRepository },
         { provide: CashMoveRepository, useValue: cashMoveRepository },
         { provide: AtmProtoServiceClient, useValue: atmClient },
@@ -159,7 +158,6 @@ describe('CashMovesService', () => {
       expect(move.money).toStrictEqual(headOfficeCash);
       expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should give every move a new UUID v7 as its operation id', async () => {
@@ -220,7 +218,6 @@ describe('CashMovesService', () => {
       expect(move.money).toStrictEqual(Money.None);
       expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should leave the cash of the head office alone until the snack machine is unloaded', async () => {
@@ -286,7 +283,6 @@ describe('CashMovesService', () => {
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
         expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
         expect(headOfficeRepository.save).not.toHaveBeenCalled();
-        expect(fork).toHaveBeenCalledOnce();
       });
 
       it.each([
@@ -381,7 +377,6 @@ describe('CashMovesService', () => {
         expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
         expect(savedHeadOfficeCash).toStrictEqual([Money.add(headOfficeCash, new Money(0, 0, 0, 1, 1, 0))]);
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
-        expect(fork).toHaveBeenCalledOnce();
       });
 
       it.each([
@@ -572,7 +567,6 @@ describe('CashMovesService', () => {
       expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
       expect(savedMoveAttempts).toStrictEqual([{ attempts: 3, lastAttemptAt: later }]);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should return null and save nothing when the move is gone', async () => {
@@ -599,20 +593,18 @@ describe('CashMovesService', () => {
   });
 
   describe('#findStale', () => {
-    it('should find the moves last attempted before the given time, in a request context of its own', async () => {
+    it('should find the moves last attempted before the given time, in one transaction', async () => {
       const before = new Date('2026-12-10T11:59:30.000Z');
       const moves = [aLoadMove(), anUnloadMove()];
-      let inRequestContext = false;
       cashMoveRepository.findStale.mockImplementationOnce(async () => {
-        inRequestContext = RequestContext.currentRequestContext() !== undefined;
+        calls.push(`find the stale moves ${where()}`);
         return moves;
       });
 
       await expect(service.findStale(before)).resolves.toBe(moves);
 
       expect(cashMoveRepository.findStale.mock.calls).toStrictEqual([[before]]);
-      expect(inRequestContext).toBe(true);
-      expect(transactional).not.toHaveBeenCalled();
+      expect(calls).toStrictEqual(['find the stale moves in transaction 1']);
     });
   });
 });

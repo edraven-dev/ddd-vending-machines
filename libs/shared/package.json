@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./application": "./src/application.ts",
     "./database": "./src/database.ts",
     "./http": "./src/http.ts",
     "./nest": "./src/nest.ts",
