@@ -17,7 +17,7 @@ import {
   PRUNE_INBOX_QUEUE_NAME,
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../../../infrastructure/jobs/bull.config';
-import { ManagementService } from '../../../infrastructure/jobs/management.service';
+import { JobSchedulerService } from '../../../infrastructure/jobs/job-scheduler.service';
 import { PruneHeadOfficesProcessor } from '../../../infrastructure/jobs/prune-head-offices.processor';
 import { PruneInboxProcessor } from '../../../infrastructure/jobs/prune-inbox.processor';
 import { RetryCashMovesProcessor } from '../../../infrastructure/jobs/retry-cash-moves.processor';
@@ -214,7 +214,7 @@ describe('Time-limited BullMQ', () => {
         ],
       })
         .useMocker((token) => (providedByDatabaseModule.includes(token) ? {} : undefined))
-        .overrideProvider(ManagementService)
+        .overrideProvider(JobSchedulerService)
         .useValue({})
         .compile();
       await module.init();

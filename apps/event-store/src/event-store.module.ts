@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { EventStoreService } from './infrastructure/messaging/event-store.service';
+import { EventStoreConsumer } from './infrastructure/messaging/event-store.consumer';
 
 @Module({
-  providers: [EventStoreService],
+  providers: [EventStoreConsumer],
 })
 export class EventStoreModule {}

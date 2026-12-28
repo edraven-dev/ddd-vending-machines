@@ -4,9 +4,9 @@ import { AmqpService, InvalidEventError, type Subscription } from '@vending-mach
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
 import { EventStoreRepository } from '../../../application/ports/event-store.repository';
-import { EventStoreService } from '../../../infrastructure/messaging/event-store.service';
+import { EventStoreConsumer } from '../../../infrastructure/messaging/event-store.consumer';
 
-describe('EventStoreService', () => {
+describe('EventStoreConsumer', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
   const eventStoreRepository = { save: vi.fn<EventStoreRepository['save']>() };
   let subscription: Subscription;
@@ -25,18 +25,18 @@ describe('EventStoreService', () => {
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       providers: [
-        EventStoreService,
+        EventStoreConsumer,
         { provide: AmqpService, useValue: amqpService },
         { provide: EventStoreRepository, useValue: eventStoreRepository },
       ],
     }).compile();
 
-    await module.get(EventStoreService).onApplicationBootstrap();
+    await module.get(EventStoreConsumer).onApplicationBootstrap();
 
     // Vitest clears mock calls before each test, so keep the subscription made during bootstrap.
     const lastCall = amqpService.subscribe.mock.lastCall;
     if (!lastCall) {
-      throw new Error('EventStoreService did not subscribe');
+      throw new Error('EventStoreConsumer did not subscribe');
     }
     [subscription] = lastCall;
     deliver = async (message) => {

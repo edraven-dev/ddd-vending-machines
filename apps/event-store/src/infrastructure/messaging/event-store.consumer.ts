@@ -3,7 +3,7 @@ import { AmqpService, parseEventEnvelope } from '@vending-machines/events/amqp';
 import { EventStoreRepository } from '../../application/ports/event-store.repository';
 
 @Injectable()
-export class EventStoreService implements OnApplicationBootstrap {
+export class EventStoreConsumer implements OnApplicationBootstrap {
   constructor(
     private readonly amqpService: AmqpService,
     private readonly eventStoreRepository: EventStoreRepository,

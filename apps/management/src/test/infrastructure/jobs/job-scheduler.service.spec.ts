@@ -11,11 +11,11 @@ import {
   PRUNE_INBOX_QUEUE_NAME,
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../../../infrastructure/jobs/bull.config';
-import { ManagementService } from '../../../infrastructure/jobs/management.service';
+import { JobSchedulerService } from '../../../infrastructure/jobs/job-scheduler.service';
 
 const CHECK_INTERVAL_MS = 60_000;
 
-describe('ManagementService', () => {
+describe('JobSchedulerService', () => {
   const redis = new Map<string, JobSchedulerJson>();
 
   const aQueue = () => ({
@@ -53,7 +53,7 @@ describe('ManagementService', () => {
   const crons = Object.fromEntries(jobs.map(({ variable, pattern }) => [variable, pattern]));
   const schedulerIds = jobs.map(({ name }) => `${name}-job`);
   const [first, ...others] = jobs;
-  let service: ManagementService;
+  let service: JobSchedulerService;
   let warn: MockInstance<typeof Logger.warn>;
 
   const upsertsPerJob = (): number[] => jobs.map(({ queue }) => queue.upsertJobScheduler.mock.calls.length);
@@ -66,12 +66,12 @@ describe('ManagementService', () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
-        ManagementService,
+        JobSchedulerService,
         { provide: ConfigService, useValue: new ConfigService<ManagementEnv, true>(crons) },
         ...jobs.map(({ queueName, queue }) => ({ provide: getQueueToken(queueName), useValue: queue })),
       ],
     }).compile();
-    service = module.get<ManagementService>(ManagementService);
+    service = module.get<JobSchedulerService>(JobSchedulerService);
   });
 
   afterEach(() => {
@@ -119,7 +119,7 @@ describe('ManagementService', () => {
       expect(warn.mock.calls).toStrictEqual(
         jobs.map(({ name }) => [
           `The schedule of the ${name} job was missing in Redis and was created again`,
-          'ManagementService',
+          'JobSchedulerService',
         ]),
       );
     });
@@ -167,7 +167,7 @@ describe('ManagementService', () => {
       expect([...redis.keys()]).toStrictEqual(others.map(({ name }) => `${name}-job`));
       expect(warn).toHaveBeenCalledWith(
         `Checking the schedule of the ${first.name} job failed: Error: Connection is closed.`,
-        'ManagementService',
+        'JobSchedulerService',
       );
 
       await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);
@@ -184,7 +184,7 @@ describe('ManagementService', () => {
 
       expect(redis.has(`${first.name}-job`)).toBe(false);
       expect(warn.mock.calls).toStrictEqual([
-        [`Checking the schedule of the ${first.name} job failed: Error: Connection is closed.`, 'ManagementService'],
+        [`Checking the schedule of the ${first.name} job failed: Error: Connection is closed.`, 'JobSchedulerService'],
       ]);
 
       await vi.advanceTimersByTimeAsync(CHECK_INTERVAL_MS);

@@ -16,7 +16,7 @@ interface ScheduledJob {
 const schedulerIdOf = ({ name }: ScheduledJob): string => `${name}-job`;
 
 @Injectable()
-export class ManagementService implements OnModuleInit, OnModuleDestroy {
+export class JobSchedulerService implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private checkTimer: NodeJS.Timeout | undefined;
 
