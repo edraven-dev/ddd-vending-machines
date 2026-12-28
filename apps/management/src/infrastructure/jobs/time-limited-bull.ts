@@ -1,4 +1,5 @@
 import type { LoggerService } from '@nestjs/common';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { closeWithin } from '@vending-machines/shared/shutdown';
 import { type Processor, Queue, type QueueOptions, Worker, type WorkerOptions } from 'bullmq';
 
@@ -21,6 +22,21 @@ export class TimeLimitedWorker extends Worker {
     super(name, processor, opts);
     // Without a listener BullMQ prints its errors with console.error
     this.on('error', (error) => opts.logger.error(`The worker of ${this.name} reports an error`, error));
+    this.on('failed', (_job, error) => {
+      // Without the message of the error, which can quote a row
+      trace.getActiveSpan()?.setAttribute('error.type', error.name).setStatus({ code: SpanStatusCode.ERROR });
+    });
+  }
+
+  /** Every run of a job is a trace of its own. */
+  override processJob(...args: Parameters<Worker['processJob']>): ReturnType<Worker['processJob']> {
+    return trace
+      .getTracer('management')
+      .startActiveSpan(
+        `process ${args[0].name}`,
+        { root: true, kind: SpanKind.CONSUMER, attributes: { 'messaging.system': 'bullmq' } },
+        (span) => super.processJob(...args).finally(() => span.end()),
+      );
   }
 
   override close(force?: boolean): Promise<void> {

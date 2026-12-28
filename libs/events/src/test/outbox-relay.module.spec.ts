@@ -1,4 +1,5 @@
 import { type EventManager, MikroORM } from '@mikro-orm/core';
+import { EntityManager } from '@mikro-orm/postgresql';
 import { type DynamicModule, Global, Module } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
@@ -14,9 +15,10 @@ const registerSubscriber = vi.fn<EventManager['registerSubscriber']>();
 @Module({
   providers: [
     { provide: MikroORM, useValue: { em: { getEventManager: () => ({ registerSubscriber }) } } },
+    { provide: EntityManager, useValue: {} },
     { provide: AmqpService, useValue: {} },
   ],
-  exports: [MikroORM, AmqpService],
+  exports: [MikroORM, EntityManager, AmqpService],
 })
 class AppGlobalsModule {}
 

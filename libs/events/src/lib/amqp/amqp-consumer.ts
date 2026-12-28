@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { propagation, ROOT_CONTEXT, type Span, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { AmqpConnectionManager } from 'amqp-connection-manager';
 import type { Channel, ConsumeMessage } from 'amqplib';
 import { InvalidEventError } from '../invalid-event.error';
@@ -190,7 +191,14 @@ export class AmqpConsumer {
       this.settle(() => channel.nack(message, false, true));
       return;
     }
-    const handling = this.handle(channel, subscription, message);
+    const handling = trace
+      .getTracer('events')
+      .startActiveSpan(
+        `process ${subscription.queue}`,
+        { kind: SpanKind.CONSUMER, attributes: { 'messaging.system': 'rabbitmq' } },
+        propagation.extract(ROOT_CONTEXT, message.properties.headers ?? {}),
+        (span) => this.handle(channel, subscription, message, span).finally(() => span.end()),
+      );
     this.inFlight.add(handling);
     try {
       await handling;
@@ -199,10 +207,18 @@ export class AmqpConsumer {
     }
   }
 
-  private async handle(channel: Channel, subscription: SubscriptionState, message: ConsumeMessage): Promise<void> {
+  private async handle(
+    channel: Channel,
+    subscription: SubscriptionState,
+    message: ConsumeMessage,
+    span: Span,
+  ): Promise<void> {
     try {
       await subscription.handler(message.content);
     } catch (error) {
+      // Without the message of the error, which can quote a row
+      span.setAttribute('error.type', error instanceof Error ? error.name : typeof error);
+      span.setStatus({ code: SpanStatusCode.ERROR });
       this.logger.error(
         `Handling a message from ${subscription.queue} failed (${describeMessage(message)}): ${messageOf(error)}`,
         error,

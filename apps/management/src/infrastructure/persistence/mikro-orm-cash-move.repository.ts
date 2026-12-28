@@ -2,6 +2,7 @@ import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import type { Id } from '@vending-machines/shared';
+import { currentTrace } from '@vending-machines/shared/database';
 import { CashMove } from '../../domain/cash-move';
 import { CashMoveRepository } from '../../domain/cash-move.repository';
 import CashMoveEntity from './cash-move.entity';
@@ -43,7 +44,7 @@ export class MikroOrmCashMoveRepository implements CashMoveRepository {
     if (existingEntity) {
       existingEntity.assign(CashMoveMapper.toPersistence(move));
     } else {
-      this.cashMoveRepository.create(CashMoveMapper.toPersistence(move));
+      this.cashMoveRepository.create({ ...CashMoveMapper.toPersistence(move), traceContext: currentTrace() });
     }
 
     await this.em.flush();

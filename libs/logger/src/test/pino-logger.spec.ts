@@ -1,4 +1,5 @@
 import type { LogLevel } from '@nestjs/common';
+import { INVALID_SPAN_CONTEXT, trace } from '@opentelemetry/api';
 import { hostname } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import { PinoLogger } from '../lib/pino-logger';
@@ -6,6 +7,11 @@ import { PinoLogger } from '../lib/pino-logger';
 describe('PinoLogger', () => {
   const levels: LogLevel[] = ['verbose', 'debug', 'log', 'warn', 'error', 'fatal'];
   const colouredSql = '\u001b[37mselect\u001b[0m 1';
+  const spanContext = {
+    traceId: '0af7651916cd43dd8448eb211c80319c',
+    spanId: 'b7ad6b7169203331',
+    traceFlags: 1,
+  };
   let lines: string[];
 
   const write = (line: string) => lines.push(line);
@@ -37,6 +43,24 @@ describe('PinoLogger', () => {
           msg: 'Subscribed',
         },
       ]);
+    });
+
+    it('should write the ids of the trace that the entry belongs to', () => {
+      vi.spyOn(trace, 'getActiveSpan').mockReturnValue(trace.wrapSpanContext(spanContext));
+
+      new PinoLogger({ write }).log('Subscribed');
+
+      expect(entries()).toStrictEqual([
+        expect.objectContaining({ trace_id: spanContext.traceId, span_id: spanContext.spanId }),
+      ]);
+    });
+
+    it('should leave out the ids of a span that is not recorded, e.g. during a health check', () => {
+      vi.spyOn(trace, 'getActiveSpan').mockReturnValue(trace.wrapSpanContext(INVALID_SPAN_CONTEXT));
+
+      new PinoLogger({ write }).log('Subscribed');
+
+      expect(entries()).toStrictEqual([expect.not.objectContaining({ trace_id: expect.anything() })]);
     });
 
     it('should write every level under the name that pino gives it', () => {
@@ -142,6 +166,15 @@ describe('PinoLogger', () => {
 
       expect(lines).toStrictEqual([expect.stringContaining(colouredSql)]);
       expect(stripVTControlCharacters(lines[0])).toMatch(/^\[\d{2}:\d{2}:38\.548\] INFO: \[MikroORM\] select 1\n$/);
+    });
+
+    it('should write params on one line, and no ids of a trace', () => {
+      vi.spyOn(trace, 'getActiveSpan').mockReturnValue(trace.wrapSpanContext(spanContext));
+
+      new PinoLogger({ isTTY: true, write }).log('GET /api/atm 200', { 'url.path': '/api/atm', durationMs: 5 });
+
+      const [, ...rest] = stripVTControlCharacters(lines.join('')).split('\n');
+      expect(rest).toStrictEqual(['    params: {"url.path":"/api/atm","durationMs":5}', '']);
     });
 
     it('should write the stack of an error below its message', () => {

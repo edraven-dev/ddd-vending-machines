@@ -1,9 +1,12 @@
+import { EntityManager } from '@mikro-orm/core';
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
+import { continueTrace, type TraceContext } from '@vending-machines/shared/database';
 import type { Job } from 'bullmq';
 import { CashMovesService } from '../../application/cash-moves.service';
 import type { CashMove } from '../../domain/cash-move';
+import CashMoveEntity from '../persistence/cash-move.entity';
 import { RETRY_CASH_MOVES_QUEUE_NAME } from './bull.config';
 
 const RETRY_AFTER_MS = 30_000;
@@ -15,6 +18,7 @@ export class RetryCashMovesProcessor extends WorkerHost {
 
   constructor(
     private readonly cashMovesService: CashMovesService,
+    private readonly em: EntityManager,
     private readonly logger: Logger,
   ) {
     super();
@@ -29,7 +33,7 @@ export class RetryCashMovesProcessor extends WorkerHost {
       }
       const move = await this.cashMovesService.claim(id, before);
       if (move) {
-        await this.retry(move);
+        await continueTrace(await this.traceOf(move), () => this.retry(move));
       }
     }
   }
@@ -45,6 +49,13 @@ export class RetryCashMovesProcessor extends WorkerHost {
       `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)} failed with error: ${error.message}`,
       error,
     );
+  }
+
+  /** The trace of the request that started the move, so that every attempt is in it. */
+  private async traceOf({ id }: CashMove): Promise<TraceContext | null | undefined> {
+    // Forked, because a job has no request context
+    const row = await this.em.fork().findOne(CashMoveEntity, { id: id.value });
+    return row?.traceContext;
   }
 
   private async retry(move: CashMove): Promise<void> {

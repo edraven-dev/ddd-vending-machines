@@ -1,11 +1,13 @@
 import { EntityManager, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { trace } from '@opentelemetry/api';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { databaseLimits } from '@vending-machines/shared/database';
 import type { GetMessage } from 'amqplib';
 import { EJSON } from 'bson';
+import { recordSpans } from '../../../../../tools/vitest/record-spans';
 import { MoneyLoadedEvent, MoneyUnloadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
@@ -28,6 +30,7 @@ import { loggedWith, type Logs, muteLogs, sleep, startService, stopService } fro
 import { TcpProxy } from './support/tcp-proxy';
 
 describe('Relaying the outbox to RabbitMQ', () => {
+  recordSpans();
   const vhost = new TestVhost('events-int-outbox-relay');
   const apps: OutboxApp[] = [];
   const relays: OutboxRelay[] = [];
@@ -441,6 +444,29 @@ describe('Relaying the outbox to RabbitMQ', () => {
         idsOf(events).toSorted(),
       );
       expect(relayWarnings()).toHaveLength(1);
+    });
+
+    it.each([
+      { state: 'fails until the broker is back', publishTimeoutMs: 1_000 },
+      { state: 'waits for the broker', publishTimeoutMs: 10_000 },
+    ])('should keep the trace of an event whose publishing $state', async ({ publishTimeoutMs }) => {
+      const proxy = await stoppedProxy();
+      const app = await start({ amqpUrl: through(proxy), amqp: { publishTimeoutMs } });
+      await bindQueue('q.relay.trace');
+
+      const { traceId } = await trace.getTracer('spec').startActiveSpan('request', async (span) => {
+        await app.record([moneyLoaded()]);
+        return span.spanContext();
+      });
+      await sleep(2_000);
+      await proxy.start();
+
+      await messagesIn('q.relay.trace', 1, 5_000);
+      expect(relayWarnings()).toHaveLength(publishTimeoutMs < 2_000 ? 1 : 0);
+      const [message] = await takeAll('q.relay.trace');
+      expect(message.properties.headers).toMatchObject({
+        traceparent: expect.stringMatching(new RegExp(`^00-${traceId}-`)),
+      });
     });
 
     it('should publish an event again with the same id when its confirm is lost', async () => {

@@ -11,6 +11,7 @@ import {
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared/nest';
+import { TelemetryShutdown } from '@vending-machines/telemetry';
 import { type ManagementEnv, managementEnv } from './config/management.env';
 import { BullConfig } from './infrastructure/jobs/bull.config';
 import { RedisHealthIndicator } from './infrastructure/jobs/redis.health';
@@ -35,7 +36,7 @@ import { ManagementModule } from './management.module';
     ManagementModule,
     HealthModule.forRoot([RedisHealthIndicator]),
   ],
-  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger],
+  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger, TelemetryShutdown],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

@@ -11,7 +11,7 @@ const loadEvent = (fetch: PageLoadEvent['fetch']): PageLoadEvent => ({
   parent: () => Promise.resolve({}),
   route: { id: '/atm' },
   setHeaders: vi.fn<PageLoadEvent['setHeaders']>(),
-  tracing: { enabled: false, root: {}, current: {} },
+  tracing: { enabled: false } as PageLoadEvent['tracing'],
   untrack: (fn) => fn(),
   url: new URL('http://localhost/atm'),
 });

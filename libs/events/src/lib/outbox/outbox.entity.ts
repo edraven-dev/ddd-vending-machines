@@ -1,5 +1,6 @@
 import { PrimaryKeyProp } from '@mikro-orm/core';
 import { Entity, Index, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
+import type { TraceContext } from '@vending-machines/shared/database';
 
 @Entity({ tableName: 'outbox' })
 @Index({ columns: [{ name: 'retryAt', nulls: 'first' }, { name: 'position' }] })
@@ -23,4 +24,7 @@ export class OutboxEntity {
 
   @Property({ type: 'timestamptz', nullable: true })
   retryAt!: Date | null;
+
+  @Property({ type: 'jsonb', nullable: true })
+  traceContext?: TraceContext | null;
 }

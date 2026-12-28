@@ -36,6 +36,7 @@ export const anOutboxRow = (position: number, record: Partial<OutboxRecord> = {}
     occurredAt: new Date(Date.UTC(2026, 11, 9, 10)),
     content: JSON.stringify({ eventId }),
     retryAt: null,
+    traceContext: null,
     ...record,
   });
 };
