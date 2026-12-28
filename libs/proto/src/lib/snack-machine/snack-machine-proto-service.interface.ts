@@ -1,5 +1,5 @@
 import type { CallOptions } from '@grpc/grpc-js';
-import type { UnloadMoneyDto } from '@vending-machines/shared';
+import type { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import type { Observable } from 'rxjs';
 
 export interface UnloadMoneyRequest {

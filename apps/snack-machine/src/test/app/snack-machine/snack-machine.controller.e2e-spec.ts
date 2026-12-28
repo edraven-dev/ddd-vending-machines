@@ -1,7 +1,8 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { Id, InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
+import { InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ReturnMoneyCommand } from '../../../app/snack-machine/commands/impl/return-money.command';

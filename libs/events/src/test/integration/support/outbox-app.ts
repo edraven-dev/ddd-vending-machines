@@ -6,7 +6,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
 import { randomUUIDv7 } from 'node:crypto';
 import { AmqpService } from '../../../lib/amqp/amqp.service';
-import { EventsModule } from '../../../lib/events.module';
+import { EventsModule } from '../../../lib/amqp/events.module';
 import { Outbox } from '../../../lib/outbox/outbox';
 import { OutboxRelay } from '../../../lib/outbox/outbox-relay';
 import { OutboxRelayModule } from '../../../lib/outbox/outbox-relay.module';

@@ -11,7 +11,7 @@ import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
 import { assertEventsExchange, assertSubscription, deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { EventType } from '../../lib/event-type';
 import { OutboxRelay } from '../../lib/outbox/outbox-relay';
 import {

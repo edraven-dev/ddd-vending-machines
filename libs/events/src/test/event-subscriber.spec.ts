@@ -10,11 +10,11 @@ import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
+import { EventSubscriber } from '../lib/amqp/event-subscriber';
+import { type DomainEventHandler, OnDomainEvent } from '../lib/application/on-domain-event.decorator';
 import { DomainEvent } from '../lib/domain-event';
-import { EventSubscriber } from '../lib/event-subscriber';
 import { EventType } from '../lib/event-type';
 import { InvalidEventError } from '../lib/invalid-event.error';
-import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
 import type { Upcasters } from '../lib/upcaster';
 
 class RecordingHandler<TEvent extends DomainEvent<Record<string, unknown>>> implements DomainEventHandler<TEvent> {

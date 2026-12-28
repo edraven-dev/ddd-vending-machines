@@ -1,7 +1,7 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { Inspector, TestVhost } from './support/broker';
 import {
   loggedWith,

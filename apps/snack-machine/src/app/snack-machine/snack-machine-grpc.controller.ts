@@ -1,7 +1,7 @@
 import { Controller } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { GrpcMethod, Payload } from '@nestjs/microservices';
-import type { UnloadMoneyDto } from '@vending-machines/shared';
+import type { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import { CreateSnackMachineCommand } from './commands/impl/create-snack-machine.command';
 import { DeleteSnackMachineCommand } from './commands/impl/delete-snack-machine.command';
 import { type CreateSnackMachineDto, createSnackMachineSchema } from './dto/create-snack-machine.dto';

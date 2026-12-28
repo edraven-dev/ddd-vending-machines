@@ -1,6 +1,6 @@
 import { BaseEntity } from '@mikro-orm/core';
 import { Embedded, Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { MoneyEmbeddable } from '@vending-machines/shared';
+import { MoneyEmbeddable } from '@vending-machines/shared/database';
 
 @Entity({ tableName: 'atm' })
 export default class AtmEntity extends BaseEntity {

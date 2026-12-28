@@ -1,7 +1,8 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Id, UnloadMoneyDto } from '@vending-machines/shared';
+import type { Id } from '@vending-machines/shared';
+import type { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import { MoneyUnloads } from './money-unloads.interface';
 import { SnackMachineRepository } from './snack-machine.repository.interface';
 

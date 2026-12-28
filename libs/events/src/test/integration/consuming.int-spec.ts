@@ -1,7 +1,7 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { InvalidEventError } from '../../lib/invalid-event.error';
 import { Inspector, TestVhost } from './support/broker';
 import { muteLogs, type ServiceOverrides, sleep, startService, stopService, subscriptionTo } from './support/service';

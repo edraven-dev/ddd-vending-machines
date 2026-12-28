@@ -1,6 +1,6 @@
 import { ArgumentsHost, HttpServer, HttpStatus } from '@nestjs/common';
-import { InvalidOperationExceptionFilter } from '../lib/invalid-operation-exception.filter';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
+import { InvalidOperationExceptionFilter } from '../lib/nest/invalid-operation-exception.filter';
 
 describe('InvalidOperationExceptionFilter', () => {
   const exception = new InvalidOperationException('Cannot unload money during transaction');

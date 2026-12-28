@@ -1,6 +1,6 @@
 import { ArgumentsHost, BadRequestException, Catch } from '@nestjs/common';
 import { BaseExceptionFilter } from '@nestjs/core';
-import { InvalidOperationException } from './invalid-operation.exception';
+import { InvalidOperationException } from '../invalid-operation.exception';
 
 @Catch(InvalidOperationException)
 export class InvalidOperationExceptionFilter extends BaseExceptionFilter {

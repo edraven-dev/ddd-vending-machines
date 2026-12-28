@@ -1,6 +1,6 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Inject, Logger } from '@nestjs/common';
-import { Inbox } from '@vending-machines/events/inbox';
+import { Inbox } from '@vending-machines/events/application';
 import type { Job } from 'bullmq';
 import { PRUNE_INBOX_QUEUE_NAME } from '../config/bull.config';
 

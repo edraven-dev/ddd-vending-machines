@@ -1,7 +1,7 @@
 import { BullModule } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
-import { Inbox } from '@vending-machines/events/inbox';
+import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';

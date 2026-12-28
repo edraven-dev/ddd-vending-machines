@@ -1,6 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
-import { EventsModule } from '@vending-machines/events';
+import { EventsModule } from '@vending-machines/events/amqp';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
 import { HealthModule } from '@vending-machines/health';
 import { LoggerModule } from '@vending-machines/logger';
@@ -9,7 +9,7 @@ import {
   InvalidOperationExceptionFilterProvider,
   LoggerMiddleware,
   ValidationProvider,
-} from '@vending-machines/shared';
+} from '@vending-machines/shared/nest';
 import { type AtmEnv, atmEnv } from '../config/atm.env';
 import { AtmModule } from './atm/atm.module';
 import { DatabaseModule } from './database/database.module';

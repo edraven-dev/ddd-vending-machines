@@ -5,7 +5,8 @@ import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microser
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
-import { connectGrpcMicroservice, Id, Money } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
+import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';

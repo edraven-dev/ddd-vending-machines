@@ -1,8 +1,8 @@
 import { z } from 'zod';
 import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
+import { OnDomainEvent, subscriptionOf } from '../lib/application/on-domain-event.decorator';
 import { EventType } from '../lib/event-type';
-import { OnDomainEvent, subscriptionOf } from '../lib/on-domain-event.decorator';
 
 class LookalikeEvent {
   static readonly eventType = EventType.AtmCreated;

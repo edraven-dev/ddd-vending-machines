@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { MoneyDto } from '@vending-machines/shared';
+import { MoneyDto } from '@vending-machines/shared/nest';
 
 export class HeadOfficeDto {
   @ApiProperty({ type: String, format: 'uuid' })

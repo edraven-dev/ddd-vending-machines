@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { MoneyDto } from '@vending-machines/shared';
+import { MoneyDto } from '@vending-machines/shared/nest';
 import { HeadOfficeDto } from '../../dto/head-office.dto';
 import { HeadOfficeRepository } from '../../head-office.repository.interface';
 import { GetHeadOfficeQuery } from '../impl/get-head-office.query';

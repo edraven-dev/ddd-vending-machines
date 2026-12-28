@@ -3,7 +3,7 @@ import { LoggerModule } from '@vending-machines/logger';
 import { AmqpModule } from '../../lib/amqp/amqp.module';
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { Inspector, TestVhost } from './support/broker';
 import {
   fastModuleOptions,

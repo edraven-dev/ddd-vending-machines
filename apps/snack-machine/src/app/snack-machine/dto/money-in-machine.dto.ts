@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { MoneyDto } from '@vending-machines/shared';
+import { MoneyDto } from '@vending-machines/shared/nest';
 import Currency from 'currency.js';
 
 export class MoneyInMachineDto {

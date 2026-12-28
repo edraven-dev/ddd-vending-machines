@@ -1,20 +1,20 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import { z } from 'zod';
-import type { Subscription } from './amqp/amqp-consumer';
-import { AMQP_OPTIONS, type AmqpOptions } from './amqp/amqp.options';
-import { AmqpService } from './amqp/amqp.service';
-import type { DomainEvent } from './domain-event';
-import { parseEventEnvelope } from './event-envelope';
-import { InvalidEventError } from './invalid-event.error';
 import {
   declaredDomainEventHandlers,
   type DomainEventClass,
   type DomainEventHandler,
   DomainEventHandlerMetadata,
   subscriptionOf,
-} from './on-domain-event.decorator';
-import { upcastPayload } from './upcaster';
+} from '../application/on-domain-event.decorator';
+import type { DomainEvent } from '../domain-event';
+import { parseEventEnvelope } from '../event-envelope';
+import { InvalidEventError } from '../invalid-event.error';
+import { upcastPayload } from '../upcaster';
+import type { Subscription } from './amqp-consumer';
+import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
+import { AmqpService } from './amqp.service';
 
 interface DiscoveredHandler {
   readonly name: string;

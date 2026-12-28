@@ -4,7 +4,8 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import { InvalidOperationException, UnloadMoneyDto } from '@vending-machines/shared';
+import { InvalidOperationException } from '@vending-machines/shared';
+import { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
 import {

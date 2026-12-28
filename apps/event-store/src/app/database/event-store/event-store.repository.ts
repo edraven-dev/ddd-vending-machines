@@ -1,6 +1,6 @@
 import { EntityManager } from '@mikro-orm/postgresql';
 import { Injectable, Provider } from '@nestjs/common';
-import type { EventEnvelope } from '@vending-machines/events/amqp';
+import type { EventEnvelope } from '@vending-machines/events';
 import { EventStoreRepository } from '../../event-store/event-store.repository.interface';
 import EventStoreEntity from './event-store.entity';
 

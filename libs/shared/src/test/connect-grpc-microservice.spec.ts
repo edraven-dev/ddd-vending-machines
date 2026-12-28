@@ -1,7 +1,11 @@
 import { StandardSchemaValidationPipe } from '@nestjs/common';
 import { Transport } from '@nestjs/microservices';
-import { connectGrpcMicroservice, type GrpcHybridApp, type GrpcMicroservice } from '../lib/connect-grpc-microservice';
-import { GrpcExceptionFilter } from '../lib/grpc-exception.filter';
+import {
+  connectGrpcMicroservice,
+  type GrpcHybridApp,
+  type GrpcMicroservice,
+} from '../lib/nest/connect-grpc-microservice';
+import { GrpcExceptionFilter } from '../lib/nest/grpc-exception.filter';
 
 describe('connectGrpcMicroservice', () => {
   const useGlobalPipes = vi.fn<GrpcMicroservice['useGlobalPipes']>(() => microservice);

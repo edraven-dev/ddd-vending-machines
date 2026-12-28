@@ -1,9 +1,9 @@
 import { applyDecorators, Injectable, type Type } from '@nestjs/common';
 import { DiscoveryService } from '@nestjs/core';
 import type { z } from 'zod';
-import { DomainEvent } from './domain-event';
-import type { EventType } from './event-type';
-import type { Upcasters } from './upcaster';
+import { DomainEvent } from '../domain-event';
+import type { EventType } from '../event-type';
+import type { Upcasters } from '../upcaster';
 
 export type DomainEventClass = Type<DomainEvent<Record<string, unknown>>> & {
   readonly eventType: EventType;

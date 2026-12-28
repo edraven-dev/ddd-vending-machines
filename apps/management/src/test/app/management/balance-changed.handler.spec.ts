@@ -1,14 +1,14 @@
 import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AggregateType, BalanceChangedEvent, subscriptionOf } from '@vending-machines/events';
+import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { Inbox, subscriptionOf } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../app/management/balance-changed.handler';
 import { HeadOffice } from '../../../app/management/head-office';
 import { HeadOfficeRepository } from '../../../app/management/head-office.repository.interface';
-import { Inbox } from '@vending-machines/events/inbox';
 
 describe('BalanceChangedHandler', () => {
   const headOffice = new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date());

@@ -1,6 +1,6 @@
 import { BaseEntity, type Rel } from '@mikro-orm/core';
 import { Embedded, Entity, Index, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { MoneyEmbeddable } from '@vending-machines/shared';
+import { MoneyEmbeddable } from '@vending-machines/shared/database';
 import type { CashMoveKind } from '../../management/cash-move';
 import HeadOfficeEntity from './head-office.entity';
 

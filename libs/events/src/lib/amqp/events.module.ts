@@ -1,6 +1,6 @@
 import { DynamicModule, Module } from '@nestjs/common';
 import { DiscoveryModule } from '@nestjs/core';
-import { AmqpModule, type AmqpModuleAsyncOptions } from './amqp/amqp.module';
+import { AmqpModule, type AmqpModuleAsyncOptions } from './amqp.module';
 import { EventSubscriber } from './event-subscriber';
 
 @Module({})

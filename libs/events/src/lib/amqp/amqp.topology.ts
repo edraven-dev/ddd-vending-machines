@@ -1,12 +1,12 @@
 import type { Channel } from 'amqplib';
+import type { AmqpOptions } from './amqp.options';
 import {
   DEAD_LETTER_EXCHANGE_NAME,
   EXCHANGE_NAME,
   UNROUTED_EXCHANGE_NAME,
   UNROUTED_QUEUE_MAX_LENGTH,
   UNROUTED_QUEUE_NAME,
-} from '../constants';
-import type { AmqpOptions } from './amqp.options';
+} from './constants';
 
 export type TopologyChannel = Pick<Channel, 'assertExchange' | 'assertQueue' | 'bindQueue'>;
 

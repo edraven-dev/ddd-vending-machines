@@ -2,7 +2,7 @@ import { experimental, logVerbosity } from '@grpc/grpc-js';
 import { Logger, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LoggerModule } from '@vending-machines/logger';
-import { GrpcLogger } from '../lib/grpc-logger';
+import { GrpcLogger } from '../lib/nest/grpc-logger';
 
 @Module({ imports: [LoggerModule], providers: [GrpcLogger] })
 class TestModule {}

@@ -1,8 +1,8 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@vending-machines/config';
 import { logCrashes, PinoLogger } from '@vending-machines/logger';
-import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared';
 import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared/nest';
 import { join } from 'node:path';
 
 import { AppModule } from './app/app.module';

@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { MoneyDto } from '@vending-machines/shared';
+import { MoneyDto } from '@vending-machines/shared/nest';
 import { SnackDto } from '../../../snack/dto/snack.dto';
 import { SlotDto } from '../../dto/slot.dto';
 import { SnackMachineDto } from '../../dto/snack-machine.dto';

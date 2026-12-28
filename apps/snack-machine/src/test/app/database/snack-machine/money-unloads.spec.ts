@@ -2,7 +2,8 @@ import { EntityManager } from '@mikro-orm/core';
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
-import { Id, Money, MoneyEmbeddable } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
+import { MoneyEmbeddable } from '@vending-machines/shared/database';
 import MoneyUnloadEntity from '../../../../app/database/snack-machine/money-unload.entity';
 import { MikroOrmMoneyUnloads } from '../../../../app/database/snack-machine/money-unloads';
 

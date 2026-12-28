@@ -1,7 +1,7 @@
 import { status } from '@grpc/grpc-js';
 import { Catch, HttpException, HttpStatus, RpcExceptionFilter } from '@nestjs/common';
 import { Observable, throwError } from 'rxjs';
-import { InvalidOperationException } from './invalid-operation.exception';
+import { InvalidOperationException } from '../invalid-operation.exception';
 
 const GRPC_STATUS_BY_HTTP_STATUS: Partial<Record<number, status>> = {
   [HttpStatus.BAD_REQUEST]: status.INVALID_ARGUMENT,

@@ -1,11 +1,11 @@
 import { MikroORM } from '@mikro-orm/core';
 import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
 import { Logger } from '@nestjs/common';
-import { BalanceChangedEvent, type DomainEventHandler, OnDomainEvent } from '@vending-machines/events';
+import { BalanceChangedEvent } from '@vending-machines/events';
+import { type DomainEventHandler, Inbox, OnDomainEvent } from '@vending-machines/events/application';
 import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOfficeRepository } from './head-office.repository.interface';
-import { Inbox } from '@vending-machines/events/inbox';
 
 export const HEAD_OFFICE_BALANCE = 'head-office-balance';
 

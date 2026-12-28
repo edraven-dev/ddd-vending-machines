@@ -5,7 +5,8 @@ import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microser
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import { connectGrpcMicroservice, Id, InvalidOperationException } from '@vending-machines/shared';
+import { Id, InvalidOperationException } from '@vending-machines/shared';
+import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';

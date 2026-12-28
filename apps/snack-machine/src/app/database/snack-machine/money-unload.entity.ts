@@ -1,6 +1,6 @@
 import { type Opt, PrimaryKeyProp } from '@mikro-orm/core';
 import { Embedded, Entity, Index, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { MoneyEmbeddable } from '@vending-machines/shared';
+import { MoneyEmbeddable } from '@vending-machines/shared/database';
 import SnackMachineEntity from './snack-machine.entity';
 
 @Entity({ tableName: 'money_unload' })

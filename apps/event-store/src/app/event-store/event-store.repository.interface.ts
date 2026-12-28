@@ -1,4 +1,4 @@
-import type { EventEnvelope } from '@vending-machines/events/amqp';
+import type { EventEnvelope } from '@vending-machines/events';
 
 export interface EventStoreRepository {
   save(event: EventEnvelope): void | Promise<void>;

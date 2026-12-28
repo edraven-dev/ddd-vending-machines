@@ -6,7 +6,7 @@ import { MoneyLoadedEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import { assertEventsExchange } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { EventType } from '../../lib/event-type';
 import { OutboxEntity } from '../../lib/outbox/outbox.entity';
 import { Inspector, TestVhost } from './support/broker';

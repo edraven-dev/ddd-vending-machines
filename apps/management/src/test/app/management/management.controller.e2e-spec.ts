@@ -1,7 +1,8 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { Id, ValidationProvider } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
+import { ValidationProvider } from '@vending-machines/shared/nest';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LoadCashToAtmCommand } from '../../../app/management/commands/impl/load-cash-to-atm.command';

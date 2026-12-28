@@ -1,7 +1,7 @@
 import { Controller, Get, Logger, type MiddlewareConsumer, Module, type NestModule } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { LoggerModule } from '@vending-machines/logger';
-import { LoggerMiddleware } from '../lib/logger.middleware';
+import { LoggerMiddleware } from '../lib/nest/logger.middleware';
 
 @Controller()
 class TestController {

@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import { UnloadMoneyDto } from '@vending-machines/shared';
+import { UnloadMoneyDto } from '@vending-machines/shared/nest';
 import { lastValueFrom } from 'rxjs';
 import type { ManagementEnv } from '../../../config/management.env';
 import { withDeadline } from './grpc-deadline';

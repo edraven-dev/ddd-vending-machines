@@ -1,6 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { MoneyDto } from '@vending-machines/shared';
+import { MoneyDto } from '@vending-machines/shared/nest';
 import { AtmRepository } from '../../atm.repository.interface';
 import { AtmDto } from '../../dto/atm.dto';
 import { GetAtmQuery } from '../impl/get-atm.query';

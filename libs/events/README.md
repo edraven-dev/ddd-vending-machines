@@ -2,9 +2,11 @@
 
 Domain events between the apps: staged in a transactional outbox, carried by RabbitMQ.
 
+`@vending-machines/events` has the events and their base classes. The domain of the apps imports them, so they need no framework. Everything else has an entry point of its own.
+
 ## Configuring
 
-An app imports `EventsModule.forRootAsync({ inject, useFactory })`, where the factory returns the options. event-store, which only consumes, imports `AmqpModule.forRootAsync` from `@vending-machines/events/amqp` instead. Both, and `OutboxRelayModule`, need the `LoggerModule` from `@vending-machines/logger`. `appName` and `url` are required; the other options have defaults:
+An app imports `EventsModule.forRootAsync({ inject, useFactory })` from `@vending-machines/events/amqp`, where the factory returns the options. event-store, which only consumes, imports `AmqpModule.forRootAsync` from there instead. Both, and `OutboxRelayModule`, need the `LoggerModule` from `@vending-machines/logger`. `appName` and `url` are required; the other options have defaults:
 
 | Option                                                 | Default                                                      | Meaning                                                                    |
 | ------------------------------------------------------ | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
@@ -86,11 +88,11 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
 }
 ```
 
-Provide the class in a module. It consumes from its own queue, `q.<app>.<eventType>.<subscription>`, so two handlers of one event type in an app need different subscription names. A handler must be a singleton, and every decorated class must be provided by some module (the app warns at startup otherwise).
+The decorator and the interface come from `@vending-machines/events/application`. Provide the class in a module. It consumes from its own queue, `q.<app>.<eventType>.<subscription>`, so two handlers of one event type in an app need different subscription names. A handler must be a singleton, and every decorated class must be provided by some module (the app warns at startup otherwise).
 
 ## Delivery contract
 
-- **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the inbox (`@vending-machines/events/inbox`) in the handler's transaction.
+- **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the `Inbox` (`@vending-machines/events/application`, provided by the `InboxModule` from `@vending-machines/events/inbox`) in the handler's transaction.
 - **RabbitMQ down.** Commands still succeed. Their events wait in the outbox and go out once the broker is back; the relay retries at least every `maxRetryDelayMs`.
 - **Full queues.** A subscription's queue holds at most `maxQueueLength` messages, counting those waiting for a retry, and `q.unrouted` at most 100000. When a queue is full the broker refuses the publishes routed to it: those events wait in the outbox, retried every `maxRetryDelayMs` until the consumer catches up, and the others go out as usual. Queues that already received a refused event get it again on each retry, so handlers must dedupe.
 - **Unordered.** The relay publishes a batch concurrently and retries failed events later; up to `prefetch` handlers of one subscription run at a time, and retries are delayed.

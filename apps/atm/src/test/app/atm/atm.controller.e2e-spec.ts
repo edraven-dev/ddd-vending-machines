@@ -1,12 +1,8 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import {
-  Id,
-  InvalidOperationException,
-  InvalidOperationExceptionFilterProvider,
-  ValidationProvider,
-} from '@vending-machines/shared';
+import { Id, InvalidOperationException } from '@vending-machines/shared';
+import { InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';

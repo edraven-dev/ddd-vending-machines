@@ -8,10 +8,10 @@ import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME } from '../../lib/amqp/constants';
+import { EventsModule } from '../../lib/amqp/events.module';
+import { type DomainEventHandler, OnDomainEvent } from '../../lib/application/on-domain-event.decorator';
 import type { DomainEvent } from '../../lib/domain-event';
-import { EventsModule } from '../../lib/events.module';
-import { type DomainEventHandler, OnDomainEvent } from '../../lib/on-domain-event.decorator';
 import { Inspector, TestVhost } from './support/broker';
 import { fastModuleOptions, loggedWith, type Logs, muteLogs, publishEvent, sleep } from './support/service';
 

@@ -1,4 +1,4 @@
-import { startHybridApp } from '../lib/start-hybrid-app';
+import { startHybridApp } from '../lib/nest/start-hybrid-app';
 
 describe('startHybridApp', () => {
   const steps: string[] = [];
