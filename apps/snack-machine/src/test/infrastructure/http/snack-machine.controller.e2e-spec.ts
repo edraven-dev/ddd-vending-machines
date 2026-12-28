@@ -1,15 +1,59 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { Id } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
 import { DomainExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
+import Currency from 'currency.js';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { ReturnMoneyCommand } from '../../../application/commands/return-money.command';
+import { GetMoneyInMachineQuery } from '../../../application/queries/get-money-in-machine.query';
+import type { GetSnackMachineQuery } from '../../../application/queries/get-snack-machine.query';
+import { Slot } from '../../../domain/slot';
+import { Snack } from '../../../domain/snack';
+import { SnackMachine } from '../../../domain/snack-machine';
+import { SnackPile } from '../../../domain/snack-pile';
 import { SnackMachineController } from '../../../infrastructure/http/snack-machine.controller';
 
 describe('SnackMachineController - e2e', () => {
-  const queryBusMock = { execute: () => ({ moneyInTransaction: '$1.00', moneyInside: '$1.00' }) };
+  const [emptySlotId, sodaSlotId] = [Id.generate(), Id.generate()];
+  const snackMachine = new SnackMachine(Id.generate(), [
+    new Slot(emptySlotId, 1),
+    new Slot(sodaSlotId, 2, new SnackPile(Snack.Soda, 7, new Currency('2.50'))),
+  ]);
+  snackMachine.moneyInside = new Money(0, 0, 1, 1, 0, 1);
+  snackMachine.moneyInTransaction = new Currency('0.25');
+  const snackMachineBody = {
+    id: snackMachine.id.value,
+    moneyInside: { amount: '$21.25' },
+    moneyInTransaction: { amount: '¢25' },
+    slots: [
+      {
+        id: emptySlotId.value,
+        position: 1,
+        snackPile: {
+          snack: { id: '00000000-0000-7000-8000-000000000000', name: 'None' },
+          quantity: 0,
+          price: '$0.00',
+        },
+      },
+      {
+        id: sodaSlotId.value,
+        position: 2,
+        snackPile: {
+          snack: { id: '01a1d6fc-687d-7c63-b6be-80b041969631', name: 'Soda' },
+          quantity: 7,
+          price: '$2.50',
+        },
+      },
+    ],
+  };
+  const moneyInMachine = { moneyInTransaction: new Currency('0.99'), moneyInside: new Currency('1.00') };
+  const moneyInMachineBody = { moneyInTransaction: { amount: '¢99' }, moneyInside: { amount: '$1.00' } };
+  const queryBusMock = {
+    execute: async (query: GetSnackMachineQuery | GetMoneyInMachineQuery) =>
+      query instanceof GetMoneyInMachineQuery ? moneyInMachine : snackMachine,
+  };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const testEndpoint = (id: string) => `/snack-machine/${id}`;
 
@@ -44,7 +88,7 @@ describe('SnackMachineController - e2e', () => {
       return request(app.getHttpServer())
         .get(`${testEndpoint(Id.generate().value)}`)
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(snackMachineBody);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
@@ -62,7 +106,7 @@ describe('SnackMachineController - e2e', () => {
         .put(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [1, 0, 0, 0, 0, 0] })
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(snackMachineBody);
     });
 
     it('should return 400 BAD REQUEST when payload is not an array', async () => {
@@ -135,7 +179,7 @@ describe('SnackMachineController - e2e', () => {
         .post(`${testEndpoint(Id.generate().value)}/buy-snack`)
         .send({ position: 1 })
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(snackMachineBody);
     });
 
     it('should return 400 BAD REQUEST when payload is not an integer', async () => {
@@ -189,7 +233,7 @@ describe('SnackMachineController - e2e', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/return-money`)
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(snackMachineBody);
     });
 
     it('should lowercase an uppercase id', async () => {
@@ -224,7 +268,7 @@ describe('SnackMachineController - e2e', () => {
       return request(app.getHttpServer())
         .get(`${testEndpoint(Id.generate().value)}/money-in-machine`)
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(moneyInMachineBody);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
@@ -242,7 +286,7 @@ describe('SnackMachineController - e2e', () => {
         .patch(`${testEndpoint(Id.generate().value)}/load-snacks`)
         .send({ position: 1, quantity: 1 })
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(snackMachineBody);
     });
 
     it('should return 400 BAD REQUEST when position is not a integer', async () => {

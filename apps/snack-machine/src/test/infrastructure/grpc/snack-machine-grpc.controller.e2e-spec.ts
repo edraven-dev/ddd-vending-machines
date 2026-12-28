@@ -5,7 +5,7 @@ import { ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/microser
 import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import { Id, InvalidOperationException } from '@vending-machines/shared';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
 import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { createRequire } from 'node:module';
@@ -60,13 +60,13 @@ describe('SnackMachineGrpcController - e2e', () => {
     it('should unload money under the operation id', async () => {
       const id = Id.generate();
       const operationId = Id.generate();
-      snackMachineServiceMock.unloadMoney.mockResolvedValueOnce({ money: [1, 1, 1, 1, 1, 1] });
+      snackMachineServiceMock.unloadMoney.mockResolvedValueOnce(new Money(1, 2, 3, 4, 5, 6));
 
       const result = await lastValueFrom(
         snackMachineProtoService.unloadMoney({ id: id.value, operationId: operationId.value }),
       );
 
-      expect(result).toEqual({ money: [1, 1, 1, 1, 1, 1] });
+      expect(result).toEqual({ money: [1, 2, 3, 4, 5, 6] });
       expect(snackMachineServiceMock.unloadMoney.mock.calls).toStrictEqual([[id, operationId]]);
     });
 

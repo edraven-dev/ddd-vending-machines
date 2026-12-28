@@ -1,11 +1,10 @@
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { SnackMachineRepository } from '../../domain/snack-machine.repository';
-import { MoneyInMachineDto } from '../../infrastructure/http/dto/money-in-machine.dto';
-import { GetMoneyInMachineQuery } from './get-money-in-machine.query';
+import { GetMoneyInMachineQuery, type MoneyInMachine } from './get-money-in-machine.query';
 
 @QueryHandler(GetMoneyInMachineQuery)
-export class GetMoneyInMachineHandler implements IQueryHandler<GetMoneyInMachineQuery, MoneyInMachineDto> {
+export class GetMoneyInMachineHandler implements IQueryHandler<GetMoneyInMachineQuery, MoneyInMachine> {
   constructor(private readonly snackMachineRepository: SnackMachineRepository) {}
 
   async execute({ id }: GetMoneyInMachineQuery) {
@@ -15,6 +14,6 @@ export class GetMoneyInMachineHandler implements IQueryHandler<GetMoneyInMachine
       throw new EntityNotFoundException(`Snack machine with id ${id.value} not found`);
     }
 
-    return new MoneyInMachineDto(snackMachine.moneyInTransaction, snackMachine.moneyInside.amount);
+    return { moneyInTransaction: snackMachine.moneyInTransaction, moneyInside: snackMachine.moneyInside.amount };
   }
 }

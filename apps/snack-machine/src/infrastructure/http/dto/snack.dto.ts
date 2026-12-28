@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { Snack } from '../../../domain/snack';
 
 export class SnackDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -7,8 +8,8 @@ export class SnackDto {
   @ApiProperty({ type: String })
   readonly name!: string;
 
-  constructor(id: string, name: string) {
-    this.id = id;
-    this.name = name;
+  constructor(snack: Snack) {
+    this.id = snack.id.value;
+    this.name = snack.name;
   }
 }

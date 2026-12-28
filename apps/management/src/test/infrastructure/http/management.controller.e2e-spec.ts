@@ -1,16 +1,36 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { Id } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
 import { ValidationProvider } from '@vending-machines/shared/nest';
+import Currency from 'currency.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to-atm.command';
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
+import { HeadOffice } from '../../../domain/head-office';
 import { ManagementController } from '../../../infrastructure/http/management.controller';
 
 describe('ManagementController - e2e', () => {
-  const queryBusMock = { execute: () => ({ balance: '$1.00', cash: '$1.00' }) };
+  const [firstAtmId, secondAtmId] = [Id.generate(), Id.generate()];
+  const [firstSnackMachineId, secondSnackMachineId] = [Id.generate(), Id.generate()];
+  const headOffice = new HeadOffice(
+    Id.generate(),
+    [firstAtmId, secondAtmId],
+    [firstSnackMachineId, secondSnackMachineId],
+    new Date('2026-11-14T12:00:00.000Z'),
+  );
+  headOffice.balance = new Currency('0.05');
+  headOffice.cash = new Money(0, 0, 2, 0, 1, 0);
+  const headOfficeBody = {
+    id: headOffice.id.value,
+    balance: { amount: '¢5' },
+    cash: { amount: '$5.50' },
+    atmIds: [firstAtmId.value, secondAtmId.value],
+    snackMachineIds: [firstSnackMachineId.value, secondSnackMachineId.value],
+    expiresAt: '2026-11-14T12:00:00.000Z',
+  };
+  const queryBusMock = { execute: async () => headOffice };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const testEndpoint = (id: string) => `/management/${id}`;
 
@@ -39,7 +59,7 @@ describe('ManagementController - e2e', () => {
       return request(app.getHttpServer())
         .get(testEndpoint(Id.generate().value))
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(headOfficeBody);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
@@ -61,10 +81,7 @@ describe('ManagementController - e2e', () => {
 
   describe('POST /', () => {
     it('should return 201 CREATED without a body', () => {
-      return request(app.getHttpServer())
-        .post(testEndpoint(''))
-        .expect(HttpStatus.CREATED)
-        .expect(queryBusMock.execute());
+      return request(app.getHttpServer()).post(testEndpoint('')).expect(HttpStatus.CREATED).expect(headOfficeBody);
     });
   });
 
@@ -76,7 +93,7 @@ describe('ManagementController - e2e', () => {
       await request(app.getHttpServer())
         .post(testEndpoint(`${id.value}/load-cash-to-atm/${atmId.value}`))
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(headOfficeBody);
 
       expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new LoadCashToAtmCommand(id, atmId)]);
     });
@@ -117,7 +134,7 @@ describe('ManagementController - e2e', () => {
       await request(app.getHttpServer())
         .post(testEndpoint(`${id.value}/unload-cash-from-snack-machine/${snackMachineId.value}`))
         .expect(HttpStatus.OK)
-        .expect(queryBusMock.execute());
+        .expect(headOfficeBody);
 
       expect(commandBusMock.execute.mock.lastCall).toStrictEqual([
         new UnloadCashFromSnackMachineCommand(id, snackMachineId),

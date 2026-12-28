@@ -20,8 +20,8 @@ export class AtmController {
   @ApiOkResponse({ type: AtmDto })
   @ApiBadRequestResponse({ description: 'Invalid UUID provided' })
   @ApiNotFoundResponse({ description: 'ATM not found' })
-  getById(@Param('id', { schema: idSchema }) id: Id): Promise<AtmDto> {
-    return this.queryBus.execute(new GetAtmQuery(id));
+  async getById(@Param('id', { schema: idSchema }) id: Id): Promise<AtmDto> {
+    return new AtmDto(await this.queryBus.execute(new GetAtmQuery(id)));
   }
 
   @Post(':id/take-money')
@@ -35,6 +35,6 @@ export class AtmController {
     @Param('id', { schema: idSchema }) id: Id,
   ): Promise<AtmDto> {
     await this.commandBus.execute(new TakeMoneyCommand(id, requestDto.amount));
-    return this.queryBus.execute(new GetAtmQuery(id));
+    return new AtmDto(await this.queryBus.execute(new GetAtmQuery(id)));
   }
 }

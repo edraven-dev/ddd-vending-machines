@@ -1,20 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id, Money } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
-import Currency from 'currency.js';
 import { GetHeadOfficeHandler } from '../../../application/queries/get-head-office.handler';
 import { GetHeadOfficeQuery } from '../../../application/queries/get-head-office.query';
 import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
-import { HeadOfficeDto } from '../../../infrastructure/http/dto/head-office.dto';
 
 describe('GetHeadOfficeHandler', () => {
-  const headOffice = new HeadOffice(
-    Id.generate(),
-    [Id.generate(), Id.generate()],
-    [Id.generate(), Id.generate()],
-    new Date('2026-11-14T12:00:00.000Z'),
-  );
+  const headOffice = new HeadOffice(Id.generate(), [], [], new Date('2026-11-14T12:00:00.000Z'));
   const repository = { findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice) };
   let handler: GetHeadOfficeHandler;
 
@@ -42,22 +35,8 @@ describe('GetHeadOfficeHandler', () => {
       await expect(handler.execute(new GetHeadOfficeQuery(id))).rejects.toThrow(EntityNotFoundException);
     });
 
-    it('should return HeadOfficeDto with correct data', async () => {
-      headOffice.cash = Money.FiveDollar;
-      headOffice.changeBalance(new Currency('5.00'));
-      const id = headOffice.id;
-      const [firstAtmId, secondAtmId] = headOffice.atmIds;
-      const [firstSnackMachineId, secondSnackMachineId] = headOffice.snackMachineIds;
-
-      const result = await handler.execute(new GetHeadOfficeQuery(id));
-
-      expect(result).toBeInstanceOf(HeadOfficeDto);
-      expect(result.id).toBe(id.value);
-      expect(result.cash.amount).toBe('$5.00');
-      expect(result.balance.amount).toBe('$5.00');
-      expect(result.atmIds).toStrictEqual([firstAtmId.value, secondAtmId.value]);
-      expect(result.snackMachineIds).toStrictEqual([firstSnackMachineId.value, secondSnackMachineId.value]);
-      expect(result.expiresAt).toBe('2026-11-14T12:00:00.000Z');
+    it('should return the head office it found', async () => {
+      await expect(handler.execute(new GetHeadOfficeQuery(headOffice.id))).resolves.toBe(headOffice);
     });
   });
 });

@@ -1,8 +1,8 @@
 import { Query } from '@nestjs/cqrs';
 import type { Id } from '@vending-machines/shared';
-import type { SnackMachineDto } from '../../infrastructure/http/dto/snack-machine.dto';
+import type { SnackMachine } from '../../domain/snack-machine';
 
-export class GetSnackMachineQuery extends Query<SnackMachineDto> {
+export class GetSnackMachineQuery extends Query<SnackMachine> {
   constructor(public readonly id: Id) {
     super();
   }

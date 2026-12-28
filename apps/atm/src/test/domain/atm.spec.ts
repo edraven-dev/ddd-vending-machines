@@ -35,11 +35,11 @@ describe('Atm', () => {
   describe('#takeMoney', () => {
     it('should exchange money with commission', async () => {
       const atm = new Atm(Id.generate());
-      atm.loadMoney(Money.Dollar);
+      atm.loadMoney(Money.add(Money.Dollar, Money.TenCent));
 
       atm.takeMoney(new Currency(1.0));
 
-      expect(atm.moneyInside.amount).toEqual(new Currency(0.0));
+      expect(atm.moneyInside).toEqual(Money.TenCent);
       expect(atm.moneyCharged).toEqual(new Currency(1.01));
     });
 

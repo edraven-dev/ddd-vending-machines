@@ -1,17 +1,21 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CoinsAndNotes, Id, Money } from '@vending-machines/shared';
+import Currency from 'currency.js';
 import { BuySnackCommand } from '../../../application/commands/buy-snack.command';
 import { InsertMoneyCommand } from '../../../application/commands/insert-money.command';
 import { LoadSnacksCommand } from '../../../application/commands/load-snacks.command';
 import { ReturnMoneyCommand } from '../../../application/commands/return-money.command';
-import { GetMoneyInMachineQuery } from '../../../application/queries/get-money-in-machine.query';
+import { GetMoneyInMachineQuery, type MoneyInMachine } from '../../../application/queries/get-money-in-machine.query';
 import { GetSnackMachineQuery } from '../../../application/queries/get-snack-machine.query';
+import { SnackMachine } from '../../../domain/snack-machine';
 import { SnackMachineController } from '../../../infrastructure/http/snack-machine.controller';
 
 describe('SnackMachineController', () => {
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const queryBus = { execute: vi.fn<QueryBus['execute']>() };
+  const queryBus = {
+    execute: vi.fn<() => Promise<SnackMachine | MoneyInMachine>>(async () => new SnackMachine(Id.generate())),
+  };
   let controller: SnackMachineController;
 
   beforeAll(async () => {
@@ -100,6 +104,7 @@ describe('SnackMachineController', () => {
   describe('#getMoneyInMachine', () => {
     it('should execute GetMoneyInMachineQuery', async () => {
       const id = Id.generate();
+      queryBus.execute.mockResolvedValueOnce({ moneyInTransaction: new Currency(0), moneyInside: new Currency(0) });
 
       await controller.getMoneyInMachine(id);
 

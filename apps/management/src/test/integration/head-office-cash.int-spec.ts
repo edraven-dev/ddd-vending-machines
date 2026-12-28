@@ -6,7 +6,6 @@ import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
 import { LoggerModule } from '@vending-machines/logger';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
-import { MoneyDto } from '@vending-machines/shared/nest';
 import type { MockInstance } from 'vitest';
 import { z } from 'zod';
 import { CashMovesService } from '../../application/cash-moves.service';
@@ -679,7 +678,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await load;
 
       expect(elapsed).toBeLessThan(1_000);
-      expect(headOffice.cash).toStrictEqual(new MoneyDto(Money.None.amount));
+      expect(headOffice.cash).toStrictEqual(Money.None);
     });
 
     it('should move the cash within a request and let the query of that request see the result', async () => {
@@ -691,7 +690,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         return getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId));
       });
 
-      expect(headOffice.cash).toStrictEqual(new MoneyDto(Money.FiveDollar.amount));
+      expect(headOffice.cash).toStrictEqual(Money.FiveDollar);
       const { cash } = await storedHeadOffice();
       expect(cash).toStrictEqual(Money.FiveDollar);
     });

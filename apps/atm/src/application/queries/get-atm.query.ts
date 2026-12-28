@@ -1,8 +1,8 @@
 import { Query } from '@nestjs/cqrs';
 import type { Id } from '@vending-machines/shared';
-import type { AtmDto } from '../../infrastructure/http/dto/atm.dto';
+import type { Atm } from '../../domain/atm';
 
-export class GetAtmQuery extends Query<AtmDto> {
+export class GetAtmQuery extends Query<Atm> {
   constructor(public readonly id: Id) {
     super();
   }

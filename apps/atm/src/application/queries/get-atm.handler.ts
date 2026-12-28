@@ -1,12 +1,11 @@
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
-import { MoneyDto } from '@vending-machines/shared/nest';
+import type { Atm } from '../../domain/atm';
 import { AtmRepository } from '../../domain/atm.repository';
-import { AtmDto } from '../../infrastructure/http/dto/atm.dto';
 import { GetAtmQuery } from './get-atm.query';
 
 @QueryHandler(GetAtmQuery)
-export class GetAtmHandler implements IQueryHandler<GetAtmQuery, AtmDto> {
+export class GetAtmHandler implements IQueryHandler<GetAtmQuery, Atm> {
   constructor(private readonly atmRepository: AtmRepository) {}
 
   async execute({ id }: GetAtmQuery) {
@@ -16,6 +15,6 @@ export class GetAtmHandler implements IQueryHandler<GetAtmQuery, AtmDto> {
       throw new EntityNotFoundException(`Atm with id ${id.value} not found`);
     }
 
-    return new AtmDto(atm.id.value, new MoneyDto(atm.moneyInside.amount), new MoneyDto(atm.moneyCharged));
+    return atm;
   }
 }

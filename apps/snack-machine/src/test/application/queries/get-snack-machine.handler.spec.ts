@@ -1,11 +1,10 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id, Money } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { GetSnackMachineHandler } from '../../../application/queries/get-snack-machine.handler';
 import { GetSnackMachineQuery } from '../../../application/queries/get-snack-machine.query';
 import { SnackMachine } from '../../../domain/snack-machine';
 import { SnackMachineRepository } from '../../../domain/snack-machine.repository';
-import { SnackMachineDto } from '../../../infrastructure/http/dto/snack-machine.dto';
 
 describe('GetSnackMachineHandler', () => {
   const snackMachine = new SnackMachine(Id.generate());
@@ -18,10 +17,6 @@ describe('GetSnackMachineHandler', () => {
     }).compile();
 
     handler = module.get<GetSnackMachineHandler>(GetSnackMachineHandler);
-  });
-
-  beforeEach(() => {
-    snackMachine.returnMoney();
   });
 
   describe('#execute', () => {
@@ -40,16 +35,8 @@ describe('GetSnackMachineHandler', () => {
       await expect(handler.execute(new GetSnackMachineQuery(id))).rejects.toThrow(EntityNotFoundException);
     });
 
-    it('should return SnackMachineDto with correct data', async () => {
-      snackMachine.insertMoney(Money.FiveDollar);
-      const id = snackMachine.id;
-
-      const result = await handler.execute(new GetSnackMachineQuery(id));
-
-      expect(result).toBeInstanceOf(SnackMachineDto);
-      expect(result.id).toBe(id.value);
-      expect(result.moneyInside.amount).toBe('$5.00');
-      expect(result.moneyInTransaction.amount).toBe('$5.00');
+    it('should return the snack machine it found', async () => {
+      await expect(handler.execute(new GetSnackMachineQuery(snackMachine.id))).resolves.toBe(snackMachine);
     });
   });
 });

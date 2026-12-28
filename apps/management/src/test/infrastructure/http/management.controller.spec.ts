@@ -6,11 +6,14 @@ import { CreateHeadOfficeCommand } from '../../../application/commands/create-he
 import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to-atm.command';
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
 import { GetHeadOfficeQuery } from '../../../application/queries/get-head-office.query';
+import { HeadOffice } from '../../../domain/head-office';
 import { ManagementController } from '../../../infrastructure/http/management.controller';
 
 describe('ManagementController', () => {
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const queryBus = { execute: vi.fn<QueryBus['execute']>() };
+  const queryBus = {
+    execute: vi.fn<() => Promise<HeadOffice>>(async () => new HeadOffice(Id.generate(), [], [], new Date())),
+  };
   let controller: ManagementController;
 
   beforeAll(async () => {

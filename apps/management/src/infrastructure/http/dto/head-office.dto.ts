@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { MoneyDto } from '@vending-machines/shared/nest';
+import type { HeadOffice } from '../../../domain/head-office';
 
 export class HeadOfficeDto {
   @ApiProperty({ type: String, format: 'uuid' })
@@ -20,19 +21,12 @@ export class HeadOfficeDto {
   @ApiProperty({ type: String, format: 'date-time' })
   readonly expiresAt!: string;
 
-  constructor(
-    id: string,
-    balance: MoneyDto,
-    cash: MoneyDto,
-    atmIds: string[],
-    snackMachineIds: string[],
-    expiresAt: string,
-  ) {
-    this.id = id;
-    this.balance = balance;
-    this.cash = cash;
-    this.atmIds = atmIds;
-    this.snackMachineIds = snackMachineIds;
-    this.expiresAt = expiresAt;
+  constructor(headOffice: HeadOffice) {
+    this.id = headOffice.id.value;
+    this.balance = new MoneyDto(headOffice.balance);
+    this.cash = new MoneyDto(headOffice.cash.amount);
+    this.atmIds = headOffice.atmIds.map((atmId) => atmId.value);
+    this.snackMachineIds = headOffice.snackMachineIds.map((snackMachineId) => snackMachineId.value);
+    this.expiresAt = headOffice.expiresAt.toISOString();
   }
 }

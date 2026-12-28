@@ -79,7 +79,7 @@ describe('SnackMachineService', () => {
     it('should return the recorded money without locking the snack machine when the operation was applied before', async () => {
       moneyUnloadsMock.find.mockResolvedValueOnce(recordedMoney);
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [1, 2, 3, 4, 5, 6] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(recordedMoney);
 
       expect(moneyUnloadsMock.find).toHaveBeenCalledOnce();
       expect(repositoryMock.findOne).not.toHaveBeenCalled();
@@ -91,7 +91,7 @@ describe('SnackMachineService', () => {
     it('should return the money recorded while it waited for the lock without unloading the snack machine again', async () => {
       moneyUnloadsMock.find.mockResolvedValueOnce(null).mockResolvedValueOnce(recordedMoney);
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [1, 2, 3, 4, 5, 6] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(recordedMoney);
 
       expect(repositoryMock.findOne).toHaveBeenCalledOnce();
       expect(snackMachine.unloadMoney).not.toHaveBeenCalled();
@@ -154,7 +154,7 @@ describe('SnackMachineService', () => {
     });
 
     it('should return the unloaded money', async () => {
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [0, 0, 0, 0, 0, 1] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(Money.TwentyDollar);
     });
 
     it('should look for the receipt, lock the snack machine, look again, record and save in this order in one transaction', async () => {
@@ -179,7 +179,7 @@ describe('SnackMachineService', () => {
         calls.push(['save', inTransaction]);
       });
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [0, 0, 0, 0, 0, 1] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(Money.TwentyDollar);
 
       expect(transactional).toHaveBeenCalledOnce();
       expect(calls).toEqual([
