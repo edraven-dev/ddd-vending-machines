@@ -5,8 +5,8 @@ import { CashMove, CashMoveKind } from '../domain/cash-move';
 import { CashMoveRepository } from '../domain/cash-move.repository';
 import type { HeadOffice } from '../domain/head-office';
 import { HeadOfficeRepository } from '../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../infrastructure/grpc/snack-machine-proto-service.client';
+import { AtmGateway } from './ports/atm.gateway';
+import { SnackMachineGateway } from './ports/snack-machine.gateway';
 
 @Injectable()
 export class CashMovesService {
@@ -14,8 +14,8 @@ export class CashMovesService {
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeRepository: HeadOfficeRepository,
     private readonly cashMoveRepository: CashMoveRepository,
-    private readonly atmProtoServiceClient: AtmProtoServiceClient,
-    private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
+    private readonly atmGateway: AtmGateway,
+    private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
   startLoadToAtm(headOfficeId: Id, atmId: Id): Promise<CashMove> {
@@ -100,15 +100,10 @@ export class CashMovesService {
 
   private async call(move: CashMove): Promise<CoinsAndNotes> {
     if (move.kind === CashMoveKind.UnloadFromSnackMachine) {
-      const { money } = await this.snackMachineProtoServiceClient.unloadMoney(move.machineId.value, move.id.value);
-      return money;
+      return this.snackMachineGateway.unloadMoney(move.machineId, move.id);
     }
 
-    await this.atmProtoServiceClient.loadMoney({
-      id: move.machineId.value,
-      money: move.money.toCoinsAndNotes(),
-      operationId: move.id.value,
-    });
+    await this.atmGateway.loadMoney(move.machineId, move.money, move.id);
     return Money.None.toCoinsAndNotes();
   }
 

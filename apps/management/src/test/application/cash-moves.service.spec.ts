@@ -4,12 +4,12 @@ import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { z } from 'zod';
 import { CashMovesService } from '../../application/cash-moves.service';
+import { AtmGateway } from '../../application/ports/atm.gateway';
+import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import { CashMove, CashMoveKind } from '../../domain/cash-move';
 import { CashMoveRepository } from '../../domain/cash-move.repository';
 import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 
 describe('CashMovesService', () => {
   const now = new Date('2026-12-10T12:00:00.000Z');
@@ -67,27 +67,27 @@ describe('CashMovesService', () => {
       calls.push(`delete the move ${where()}`);
     }),
   };
-  const atmClient = {
-    loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>(async () => {
+  const atmGateway = {
+    loadMoney: vi.fn<AtmGateway['loadMoney']>(async () => {
       calls.push(`load the atm ${where()}`);
     }),
   };
-  const snackMachineClient = {
-    unloadMoney: vi.fn<SnackMachineProtoServiceClient['unloadMoney']>(async () => {
+  const snackMachineGateway = {
+    unloadMoney: vi.fn<SnackMachineGateway['unloadMoney']>(async () => {
       calls.push(`unload the snack machine ${where()}`);
-      return { money: [0, 0, 0, 1, 1, 0] };
+      return [0, 0, 0, 1, 1, 0];
     }),
   };
 
   const theAtmFails = (error: unknown): void => {
-    atmClient.loadMoney.mockImplementationOnce(async () => {
+    atmGateway.loadMoney.mockImplementationOnce(async () => {
       calls.push(`load the atm ${where()}`);
       throw error;
     });
   };
 
   const theSnackMachineFails = (error: unknown): void => {
-    snackMachineClient.unloadMoney.mockImplementationOnce(async () => {
+    snackMachineGateway.unloadMoney.mockImplementationOnce(async () => {
       calls.push(`unload the snack machine ${where()}`);
       throw error;
     });
@@ -115,8 +115,8 @@ describe('CashMovesService', () => {
         { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeRepository, useValue: headOfficeRepository },
         { provide: CashMoveRepository, useValue: cashMoveRepository },
-        { provide: AtmProtoServiceClient, useValue: atmClient },
-        { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
+        { provide: AtmGateway, useValue: atmGateway },
+        { provide: SnackMachineGateway, useValue: snackMachineGateway },
       ],
     }).compile();
 
@@ -261,11 +261,9 @@ describe('CashMovesService', () => {
 
         await service.run(move);
 
-        expect(atmClient.loadMoney.mock.calls).toStrictEqual([
-          [{ id: atmId.value, money: [1, 2, 3, 4, 5, 6], operationId: move.id.value }],
-        ]);
+        expect(atmGateway.loadMoney.mock.calls).toStrictEqual([[atmId, new Money(1, 2, 3, 4, 5, 6), move.id]]);
         expect(calls[0]).toBe('load the atm outside a transaction');
-        expect(snackMachineClient.unloadMoney).not.toHaveBeenCalled();
+        expect(snackMachineGateway.unloadMoney).not.toHaveBeenCalled();
       });
 
       it('should lock the move and delete it once the atm has loaded the money, without touching the head office', async () => {
@@ -354,9 +352,9 @@ describe('CashMovesService', () => {
 
         await service.run(move);
 
-        expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([[snackMachineId.value, move.id.value]]);
+        expect(snackMachineGateway.unloadMoney.mock.calls).toStrictEqual([[snackMachineId, move.id]]);
         expect(calls[0]).toBe('unload the snack machine outside a transaction');
-        expect(atmClient.loadMoney).not.toHaveBeenCalled();
+        expect(atmGateway.loadMoney).not.toHaveBeenCalled();
       });
 
       it('should lock the head office before the move, credit the unloaded money and delete the move, in one transaction', async () => {
@@ -435,7 +433,7 @@ describe('CashMovesService', () => {
       it('should leave the move for a retry when the snack machine answers with money that is not valid', async () => {
         const move = anUnloadMove();
         storedMove = storedCopyOf(move);
-        snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [-1, 0, 0, 0, 0, 0] }));
+        snackMachineGateway.unloadMoney.mockImplementationOnce(async () => [-1, 0, 0, 0, 0, 0]);
 
         await expect(service.run(move)).rejects.toThrow(
           new InvalidOperationException('Money components cannot be negative'),

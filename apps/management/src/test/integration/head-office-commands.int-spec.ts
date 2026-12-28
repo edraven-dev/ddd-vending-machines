@@ -10,10 +10,10 @@ import { CreateHeadOfficeCommand } from '../../application/commands/create-head-
 import { CreateHeadOfficeHandler } from '../../application/commands/create-head-office.handler';
 import { DeleteHeadOfficeCommand } from '../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../application/commands/delete-head-office.handler';
+import { AtmGateway } from '../../application/ports/atm.gateway';
+import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import { managementEnv } from '../../config/management.env';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import HeadOfficeAtmEntity from '../../infrastructure/persistence/head-office-atm.entity';
 import HeadOfficeSnackMachineEntity from '../../infrastructure/persistence/head-office-snack-machine.entity';
@@ -23,13 +23,13 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
   const id = Id.generate();
   const atmId = Id.generate();
   const snackMachineId = Id.generate();
-  const atmClient = {
-    createAtm: vi.fn<AtmProtoServiceClient['createAtm']>(async () => undefined),
-    deleteAtm: vi.fn<AtmProtoServiceClient['deleteAtm']>(async () => undefined),
+  const atmGateway = {
+    create: vi.fn<AtmGateway['create']>(async () => undefined),
+    delete: vi.fn<AtmGateway['delete']>(async () => undefined),
   };
-  const snackMachineClient = {
-    createSnackMachine: vi.fn<SnackMachineProtoServiceClient['createSnackMachine']>(async () => undefined),
-    deleteSnackMachine: vi.fn<SnackMachineProtoServiceClient['deleteSnackMachine']>(async () => undefined),
+  const snackMachineGateway = {
+    create: vi.fn<SnackMachineGateway['create']>(async () => undefined),
+    delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined),
   };
   let module: TestingModule;
   let orm: MikroORM;
@@ -51,8 +51,8 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
         CreateHeadOfficeHandler,
         DeleteHeadOfficeHandler,
         HeadOfficeFactory,
-        { provide: AtmProtoServiceClient, useValue: atmClient },
-        { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
+        { provide: AtmGateway, useValue: atmGateway },
+        { provide: SnackMachineGateway, useValue: snackMachineGateway },
       ],
     }).compile();
     await module.init();
@@ -72,7 +72,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
 
   it('should commit the head office with its head-office.created event before its machines are created', async () => {
     const storedDuringTheCall: unknown[] = [];
-    atmClient.createAtm.mockImplementationOnce(async () => {
+    atmGateway.create.mockImplementationOnce(async () => {
       storedDuringTheCall.push((await storedHeadOffices()).map((headOffice) => headOffice.id));
       storedDuringTheCall.push(await storedEventTypes());
     });
@@ -86,7 +86,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
 
   it('should store the head office as expired, still with one head-office.created event, if a machine is not created', async () => {
     const error = new ServiceUnavailableException();
-    snackMachineClient.createSnackMachine.mockRejectedValueOnce(error);
+    snackMachineGateway.create.mockRejectedValueOnce(error);
 
     await expect(createHeadOffice()).rejects.toBe(error);
 
@@ -100,8 +100,8 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
 
     await deleteHandler.execute(new DeleteHeadOfficeCommand(id));
 
-    expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[atmId.value]]);
-    expect(snackMachineClient.deleteSnackMachine.mock.calls).toStrictEqual([[snackMachineId.value]]);
+    expect(atmGateway.delete.mock.calls).toStrictEqual([[atmId]]);
+    expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[snackMachineId]]);
     await expect(storedHeadOffices()).resolves.toStrictEqual([]);
     await expect(orm.em.fork().count(HeadOfficeAtmEntity)).resolves.toBe(0);
     await expect(orm.em.fork().count(HeadOfficeSnackMachineEntity)).resolves.toBe(0);

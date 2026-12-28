@@ -3,14 +3,13 @@ import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@n
 import { Test, TestingModule } from '@nestjs/testing';
 import { ConfigService } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
-import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
-import { CoinsAndNotes, InvalidOperationException } from '@vending-machines/shared';
+import type { AtmProtoService } from '@vending-machines/proto';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
-import { randomUUID, randomUUIDv7 } from 'crypto';
 import { of, throwError } from 'rxjs';
-import { ATM_PROTO_SERVICE, AtmProtoServiceClient } from '../../../infrastructure/grpc/atm-proto-service.client';
+import { ATM_PROTO_SERVICE, GrpcAtmGateway } from '../../../infrastructure/grpc/grpc-atm.gateway';
 
-describe('AtmProtoServiceClient', () => {
+describe('GrpcAtmGateway', () => {
   const deadlineMs = 5_000;
   const now = new Date('2026-12-10T12:00:00.000Z').getTime();
   const service = {
@@ -19,25 +18,22 @@ describe('AtmProtoServiceClient', () => {
     deleteAtm: vi.fn<AtmProtoService['deleteAtm']>(() => of(void 0)),
   };
   const deadlineExceeded = { code: status.DEADLINE_EXCEEDED, details: 'Deadline exceeded after 5.001s' };
-  let protoClient: AtmProtoServiceClient;
+  let gateway: GrpcAtmGateway;
 
-  const aLoadMoneyRequest = (id = randomUUID()): LoadMoneyRequest => ({
-    id,
-    money: [1, 1, 1, 1, 1, 1],
-    operationId: randomUUIDv7(),
-  });
+  const loadMoney = (id = Id.generate()): Promise<void> =>
+    gateway.loadMoney(id, new Money(1, 1, 1, 1, 1, 1), Id.generate());
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
-        AtmProtoServiceClient,
+        GrpcAtmGateway,
         { provide: ATM_PROTO_SERVICE, useValue: service },
         { provide: ConfigService, useValue: new ConfigService({ GRPC_DEADLINE_MS: deadlineMs }) },
       ],
     }).compile();
 
-    protoClient = module.get<AtmProtoServiceClient>(AtmProtoServiceClient);
+    gateway = module.get(GrpcAtmGateway);
   });
 
   beforeEach(() => {
@@ -52,27 +48,24 @@ describe('AtmProtoServiceClient', () => {
 
   describe('#loadMoney', () => {
     it('should send the atm id, the money and the operation id, with a deadline 5 s from now', async () => {
-      const id = randomUUID();
-      const money: CoinsAndNotes = [1, 2, 3, 4, 5, 6];
-      const operationId = randomUUIDv7();
+      const id = Id.generate();
+      const operationId = Id.generate();
 
-      await protoClient.loadMoney({ id, money, operationId });
+      await gateway.loadMoney(id, new Money(1, 2, 3, 4, 5, 6), operationId);
 
       expect(service.loadMoney.mock.calls).toStrictEqual([
-        [{ id, money: [1, 2, 3, 4, 5, 6], operationId }, { deadline: now + deadlineMs }],
+        [{ id: id.value, money: [1, 2, 3, 4, 5, 6], operationId: operationId.value }, { deadline: now + deadlineMs }],
       ]);
     });
 
     it('should give every call a deadline of its own', async () => {
-      const dto = aLoadMoneyRequest();
-
-      await protoClient.loadMoney(dto);
+      await loadMoney();
       vi.advanceTimersByTime(60_000);
-      await protoClient.loadMoney(dto);
+      await loadMoney();
 
-      expect(service.loadMoney.mock.calls).toStrictEqual([
-        [dto, { deadline: now + deadlineMs }],
-        [dto, { deadline: now + 60_000 + deadlineMs }],
+      expect(service.loadMoney.mock.calls.map(([, options]) => options)).toStrictEqual([
+        { deadline: now + deadlineMs },
+        { deadline: now + 60_000 + deadlineMs },
       ]);
     });
 
@@ -80,27 +73,27 @@ describe('AtmProtoServiceClient', () => {
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.loadMoney.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(protoClient.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadMoney()).rejects.toBeInstanceOf(GatewayTimeoutException);
 
-      expect(warn).toHaveBeenCalledWith('DEADLINE_EXCEEDED: Deadline exceeded after 5.001s', 'AtmProtoServiceClient');
+      expect(warn).toHaveBeenCalledWith('DEADLINE_EXCEEDED: Deadline exceeded after 5.001s', 'GrpcAtmGateway');
     });
 
     it('should rethrow FAILED_PRECONDITION as InvalidOperationException', async () => {
       const details = 'Money components cannot be negative';
       service.loadMoney.mockReturnValueOnce(throwError(() => ({ code: status.FAILED_PRECONDITION, details })));
 
-      const result = protoClient.loadMoney(aLoadMoneyRequest());
+      const result = loadMoney();
 
       await expect(result).rejects.toBeInstanceOf(InvalidOperationException);
       await expect(result).rejects.toThrow(details);
     });
 
     it('should rethrow NOT_FOUND as EntityNotFoundException', async () => {
-      const id = randomUUID();
-      const details = `Atm with id ${id} not found`;
+      const id = Id.generate();
+      const details = `Atm with id ${id.value} not found`;
       service.loadMoney.mockReturnValueOnce(throwError(() => ({ code: status.NOT_FOUND, details })));
 
-      const result = protoClient.loadMoney(aLoadMoneyRequest(id));
+      const result = loadMoney(id);
 
       await expect(result).rejects.toBeInstanceOf(EntityNotFoundException);
       await expect(result).rejects.toThrow(details);
@@ -110,41 +103,41 @@ describe('AtmProtoServiceClient', () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.loadMoney.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.loadMoney(aLoadMoneyRequest())).rejects.toBe(error);
+      await expect(loadMoney()).rejects.toBe(error);
     });
   });
 
-  describe('#createAtm', () => {
+  describe('#create', () => {
     it('should call grpc client with correct data and a deadline 5 s from now', async () => {
-      const id = randomUUID();
+      const id = Id.generate();
 
-      await protoClient.createAtm(id);
+      await gateway.create(id);
 
-      expect(service.createAtm.mock.calls).toStrictEqual([[{ id }, { deadline: now + deadlineMs }]]);
+      expect(service.createAtm.mock.calls).toStrictEqual([[{ id: id.value }, { deadline: now + deadlineMs }]]);
     });
 
     it('should give every call a deadline of its own', async () => {
-      const id = randomUUID();
+      const id = Id.generate();
 
-      await protoClient.createAtm(id);
+      await gateway.create(id);
       vi.advanceTimersByTime(60_000);
-      await protoClient.createAtm(id);
+      await gateway.create(id);
 
       expect(service.createAtm.mock.calls).toStrictEqual([
-        [{ id }, { deadline: now + deadlineMs }],
-        [{ id }, { deadline: now + 60_000 + deadlineMs }],
+        [{ id: id.value }, { deadline: now + deadlineMs }],
+        [{ id: id.value }, { deadline: now + 60_000 + deadlineMs }],
       ]);
     });
 
     it('should resolve once the atm is created', async () => {
-      await expect(protoClient.createAtm(randomUUID())).resolves.toBeUndefined();
+      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.createAtm.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(protoClient.createAtm(randomUUID())).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(GatewayTimeoutException);
     });
 
     it('should rethrow UNAVAILABLE as ServiceUnavailableException', async () => {
@@ -152,48 +145,48 @@ describe('AtmProtoServiceClient', () => {
       const error = { code: status.UNAVAILABLE, details: 'No connection established' };
       service.createAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.createAtm(randomUUID())).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
     it('should rethrow other errors unchanged', async () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.createAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.createAtm(randomUUID())).rejects.toBe(error);
+      await expect(gateway.create(Id.generate())).rejects.toBe(error);
     });
   });
 
-  describe('#deleteAtm', () => {
+  describe('#delete', () => {
     it('should call grpc client with correct data and a deadline 5 s from now', async () => {
-      const id = randomUUID();
+      const id = Id.generate();
 
-      await protoClient.deleteAtm(id);
+      await gateway.delete(id);
 
-      expect(service.deleteAtm.mock.calls).toStrictEqual([[{ id }, { deadline: now + deadlineMs }]]);
+      expect(service.deleteAtm.mock.calls).toStrictEqual([[{ id: id.value }, { deadline: now + deadlineMs }]]);
     });
 
     it('should give every call a deadline of its own', async () => {
-      const id = randomUUID();
+      const id = Id.generate();
 
-      await protoClient.deleteAtm(id);
+      await gateway.delete(id);
       vi.advanceTimersByTime(60_000);
-      await protoClient.deleteAtm(id);
+      await gateway.delete(id);
 
       expect(service.deleteAtm.mock.calls).toStrictEqual([
-        [{ id }, { deadline: now + deadlineMs }],
-        [{ id }, { deadline: now + 60_000 + deadlineMs }],
+        [{ id: id.value }, { deadline: now + deadlineMs }],
+        [{ id: id.value }, { deadline: now + 60_000 + deadlineMs }],
       ]);
     });
 
     it('should resolve once the atm is deleted', async () => {
-      await expect(protoClient.deleteAtm(randomUUID())).resolves.toBeUndefined();
+      await expect(gateway.delete(Id.generate())).resolves.toBeUndefined();
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.deleteAtm.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(protoClient.deleteAtm(randomUUID())).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(gateway.delete(Id.generate())).rejects.toBeInstanceOf(GatewayTimeoutException);
     });
 
     it('should rethrow UNAVAILABLE as ServiceUnavailableException', async () => {
@@ -201,14 +194,14 @@ describe('AtmProtoServiceClient', () => {
       const error = { code: status.UNAVAILABLE, details: 'No connection established' };
       service.deleteAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.deleteAtm(randomUUID())).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(gateway.delete(Id.generate())).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
     it('should rethrow other errors unchanged', async () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.deleteAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(protoClient.deleteAtm(randomUUID())).rejects.toBe(error);
+      await expect(gateway.delete(Id.generate())).rejects.toBe(error);
     });
   });
 });

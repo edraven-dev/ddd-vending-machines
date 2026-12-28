@@ -3,9 +3,9 @@ import { UnitOfWork } from '@vending-machines/shared/application';
 import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 import { allSettledOrThrow } from '../all-settled-or-throw';
+import { AtmGateway } from '../ports/atm.gateway';
+import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { CreateHeadOfficeCommand } from './create-head-office.command';
 
 @CommandHandler(CreateHeadOfficeCommand)
@@ -14,8 +14,8 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeFactory: HeadOfficeFactory,
     private readonly headOfficeRepository: HeadOfficeRepository,
-    private readonly atmProtoServiceClient: AtmProtoServiceClient,
-    private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
+    private readonly atmGateway: AtmGateway,
+    private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
   async execute({ id, atmId, snackMachineId }: CreateHeadOfficeCommand) {
@@ -23,10 +23,7 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     await this.save(headOffice);
 
     try {
-      await allSettledOrThrow([
-        this.atmProtoServiceClient.createAtm(atmId.value),
-        this.snackMachineProtoServiceClient.createSnackMachine(snackMachineId.value),
-      ]);
+      await allSettledOrThrow([this.atmGateway.create(atmId), this.snackMachineGateway.create(snackMachineId)]);
     } catch (error) {
       await this.expireAndRethrow(headOffice, error);
     }

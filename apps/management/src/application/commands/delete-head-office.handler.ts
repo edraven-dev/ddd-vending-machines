@@ -1,9 +1,9 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 import { allSettledOrThrow } from '../all-settled-or-throw';
+import { AtmGateway } from '../ports/atm.gateway';
+import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { DeleteHeadOfficeCommand } from './delete-head-office.command';
 
 @CommandHandler(DeleteHeadOfficeCommand)
@@ -11,8 +11,8 @@ export class DeleteHeadOfficeHandler implements ICommandHandler<DeleteHeadOffice
   constructor(
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeRepository: HeadOfficeRepository,
-    private readonly atmProtoServiceClient: AtmProtoServiceClient,
-    private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
+    private readonly atmGateway: AtmGateway,
+    private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
   async execute({ id }: DeleteHeadOfficeCommand) {
@@ -22,10 +22,8 @@ export class DeleteHeadOfficeHandler implements ICommandHandler<DeleteHeadOffice
     }
 
     await allSettledOrThrow([
-      ...headOffice.atmIds.map((atmId) => this.atmProtoServiceClient.deleteAtm(atmId.value)),
-      ...headOffice.snackMachineIds.map((snackMachineId) =>
-        this.snackMachineProtoServiceClient.deleteSnackMachine(snackMachineId.value),
-      ),
+      ...headOffice.atmIds.map((atmId) => this.atmGateway.delete(atmId)),
+      ...headOffice.snackMachineIds.map((snackMachineId) => this.snackMachineGateway.delete(snackMachineId)),
     ]);
 
     headOffice.delete();

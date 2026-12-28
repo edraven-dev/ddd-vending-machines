@@ -1,0 +1,54 @@
+import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
+import { ClientProxyFactory, Transport } from '@nestjs/microservices';
+import { ConfigService } from '@vending-machines/config';
+import type { AtmProtoService } from '@vending-machines/proto';
+import type { Id, Money } from '@vending-machines/shared';
+import { join } from 'node:path';
+import { lastValueFrom } from 'rxjs';
+import { AtmGateway } from '../../application/ports/atm.gateway';
+import type { ManagementEnv } from '../../config/management.env';
+import { withDeadline } from './grpc-deadline';
+import { mapGrpcErrors } from './map-grpc-errors';
+
+export const ATM_PROTO_SERVICE = Symbol('ATM_PROTO_SERVICE');
+
+@Injectable()
+export class GrpcAtmGateway implements AtmGateway {
+  constructor(
+    @Inject(ATM_PROTO_SERVICE) private readonly service: AtmProtoService,
+    private readonly config: ConfigService<ManagementEnv, true>,
+    private readonly logger: Logger,
+  ) {}
+
+  create({ value: id }: Id): Promise<void> {
+    return lastValueFrom(this.service.createAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
+  }
+
+  delete({ value: id }: Id): Promise<void> {
+    return lastValueFrom(this.service.deleteAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
+  }
+
+  loadMoney(id: Id, money: Money, operationId: Id): Promise<void> {
+    const request = { id: id.value, money: money.toCoinsAndNotes(), operationId: operationId.value };
+    return lastValueFrom(this.service.loadMoney(request, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
+  }
+}
+
+export const AtmGatewayProvider: Provider = {
+  provide: AtmGateway,
+  useClass: GrpcAtmGateway,
+};
+
+export const AtmProtoServiceProvider: Provider = {
+  provide: ATM_PROTO_SERVICE,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService<ManagementEnv, true>) =>
+    ClientProxyFactory.create({
+      transport: Transport.GRPC,
+      options: {
+        package: 'atm',
+        protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
+        url: config.get('ATM_GRPC_URL', { infer: true }),
+      },
+    }).getService<AtmProtoService>('AtmProtoService'),
+};

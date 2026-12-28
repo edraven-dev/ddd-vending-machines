@@ -5,17 +5,17 @@ import { type ClientGrpcProxy, ClientProxyFactory, Transport } from '@nestjs/mic
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
-import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
-import { Id } from '@vending-machines/shared';
+import type { AtmProtoService } from '@vending-machines/proto';
+import { Id, Money } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
-import { ATM_PROTO_SERVICE, AtmProtoServiceClient } from '../../../infrastructure/grpc/atm-proto-service.client';
+import { ATM_PROTO_SERVICE, GrpcAtmGateway } from '../../../infrastructure/grpc/grpc-atm.gateway';
 
 const isServiceDefinition = (definition: AnyDefinition | undefined): definition is ServiceDefinition =>
   definition !== undefined && !('format' in definition);
 
-describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
+describe('GrpcAtmGateway against a gRPC server - e2e', () => {
   const deadlineMs = 200;
   const timerResolutionMs = 2;
   const protoDir = dirname(createRequire(import.meta.url).resolve('@vending-machines/proto/package.json'));
@@ -24,18 +24,14 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   const deadlinesSeenByServer: number[] = [];
   const loadsSeenByServer: unknown[] = [];
   let grpcClient: ClientGrpcProxy;
-  let client: AtmProtoServiceClient;
+  let gateway: GrpcAtmGateway;
 
   const recordDeadline = (call: ServerUnaryCall<unknown, unknown>): void => {
     const deadline = call.getDeadline();
     deadlinesSeenByServer.push(deadline instanceof Date ? deadline.getTime() : deadline);
   };
 
-  const aLoadMoneyRequest = (): LoadMoneyRequest => ({
-    id: Id.generate().value,
-    money: [1, 1, 1, 1, 1, 1],
-    operationId: Id.generate().value,
-  });
+  const loadMoney = (): Promise<void> => gateway.loadMoney(Id.generate(), new Money(1, 1, 1, 1, 1, 1), Id.generate());
 
   beforeAll(async () => {
     vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
@@ -65,12 +61,12 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
     const module = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
-        AtmProtoServiceClient,
+        GrpcAtmGateway,
         { provide: ATM_PROTO_SERVICE, useValue: service },
         { provide: ConfigService, useValue: new ConfigService({ GRPC_DEADLINE_MS: deadlineMs }) },
       ],
     }).compile();
-    client = module.get(AtmProtoServiceClient);
+    gateway = module.get(GrpcAtmGateway);
   });
 
   beforeEach(() => {
@@ -87,7 +83,7 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   it('should send the server a deadline 200 ms after the call starts', async () => {
     const startedAt = Date.now();
 
-    await expect(client.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+    await expect(loadMoney()).rejects.toBeInstanceOf(GatewayTimeoutException);
 
     await vi.waitFor(() => expect(deadlinesSeenByServer).toHaveLength(1));
     const [deadline] = deadlinesSeenByServer;
@@ -96,18 +92,23 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   });
 
   it('should send the server the atm id, the money and the operation id', async () => {
-    const request = aLoadMoneyRequest();
+    const id = Id.generate();
+    const operationId = Id.generate();
 
-    await expect(client.loadMoney(request)).rejects.toBeInstanceOf(GatewayTimeoutException);
+    await expect(gateway.loadMoney(id, new Money(1, 2, 3, 4, 5, 6), operationId)).rejects.toBeInstanceOf(
+      GatewayTimeoutException,
+    );
 
     await vi.waitFor(() => expect(loadsSeenByServer).toHaveLength(1));
-    expect(loadsSeenByServer).toStrictEqual([request]);
+    expect(loadsSeenByServer).toStrictEqual([
+      { id: id.value, money: [1, 2, 3, 4, 5, 6], operationId: operationId.value },
+    ]);
   });
 
   it('should fail with GatewayTimeoutException once the server has not answered by the deadline', async () => {
     const start = performance.now();
 
-    await expect(client.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+    await expect(loadMoney()).rejects.toBeInstanceOf(GatewayTimeoutException);
 
     const elapsed = performance.now() - start;
     expect(elapsed).toBeGreaterThanOrEqual(deadlineMs - timerResolutionMs);
@@ -115,11 +116,11 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   });
 
   it('should give a call made after a timed-out call a deadline of its own', async () => {
-    await expect(client.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+    await expect(loadMoney()).rejects.toBeInstanceOf(GatewayTimeoutException);
     const startedAt = Date.now();
     const start = performance.now();
 
-    await expect(client.loadMoney(aLoadMoneyRequest())).rejects.toBeInstanceOf(GatewayTimeoutException);
+    await expect(loadMoney()).rejects.toBeInstanceOf(GatewayTimeoutException);
 
     const elapsed = performance.now() - start;
     expect(elapsed).toBeGreaterThanOrEqual(deadlineMs - timerResolutionMs);
@@ -131,7 +132,7 @@ describe('AtmProtoServiceClient against a gRPC server - e2e', () => {
   it('should resolve a call that the server answers before the deadline', async () => {
     const startedAt = Date.now();
 
-    await client.createAtm(Id.generate().value);
+    await gateway.create(Id.generate());
 
     expect(deadlinesSeenByServer).toHaveLength(1);
     const [deadline] = deadlinesSeenByServer;
