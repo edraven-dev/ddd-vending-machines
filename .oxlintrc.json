@@ -203,6 +203,105 @@
       "rules": {
         "no-restricted-properties": "off"
       }
+    },
+    {
+      "files": ["apps/*/src/domain/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./*", "!@vending-machines/shared", "!@vending-machines/events", "!currency.js"],
+                "message": "The domain needs no framework and no other layer, see the section Layers in README.md."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["apps/*/src/application/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@nestjs/common",
+                "allowImportNames": ["Injectable", "Logger", "Type"],
+                "message": "Use cases know nothing of HTTP or gRPC and throw our own errors, see the section Layers in README.md."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**",
+                  "!./**",
+                  "!../**",
+                  "**/infrastructure/**",
+                  "**/config/**",
+                  "**/src/**",
+                  "**/node_modules/**",
+                  "**/*.module*",
+                  "**/main",
+                  "!@nestjs/common",
+                  "!@nestjs/cqrs",
+                  "!@vending-machines/shared",
+                  "!@vending-machines/shared/application",
+                  "!@vending-machines/events",
+                  "!@vending-machines/events/application",
+                  "!currency.js"
+                ],
+                "message": "Use cases reach the infrastructure through a port, see the section Layers in README.md."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["libs/{shared,events}/src/index.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**", "!./lib", "!./lib/*", "!./event-declarations"],
+                "message": "The domain of the apps loads all of this, so it needs no framework, see the section Layers in README.md."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["libs/{shared,events}/src/lib/*.ts", "libs/events/src/event-declarations/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**",
+                  "!./*",
+                  "!./amqp/amqp.util",
+                  "!../../lib/*",
+                  "!@vending-machines/shared",
+                  "!zod",
+                  "!bson",
+                  "!tiny-types",
+                  "!currency.js",
+                  "!node:crypto"
+                ],
+                "message": "The domain of the apps loads this file, so it needs no framework, see the section Layers in README.md."
+              }
+            ]
+          }
+        ]
+      }
     }
   ]
 }

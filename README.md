@@ -39,6 +39,34 @@ pnpm turbo run test --filter=atm   # any task for one package
 
 `--filter=...@vending-machines/shared` selects a lib and every package that depends on it, and `--affected` limits a run to packages changed on the current branch. Pre-commit runs `oxlint --fix` and `oxfmt` on staged files.
 
+## Layers
+
+The source of a NestJS app is sorted into three layers. Imports only point from `infrastructure` to `application` to `domain`:
+
+- `domain`: the aggregates, their factories and the interfaces of their repositories. event-store has none, because it only stores events
+- `application`: the use cases, i.e. the command, query and event handlers and the services, and in `ports` the interfaces of what else they need
+- `infrastructure`: one folder per technology (`http`, `grpc`, `jobs`, `messaging`, `persistence`), with the controllers and jobs that start a use case and the classes that implement the interfaces
+
+`main.ts`, `app.module.ts` and the feature module connect the layers, so they may import all of them. Only they and the infrastructure read the settings of the app in `config`.
+
+The domain needs no framework. Even its factories have no `@Injectable()`: Nest creates them without it as long as their constructor takes nothing. Use cases know Nest's `Injectable` and `Logger` and `@nestjs/cqrs`, but no MikroORM, HTTP or gRPC. They run a transaction through `UnitOfWork`. Only query handlers don't: they read in the database context of an HTTP request, so anything else has to start them inside `UnitOfWork.run`. All use cases throw our own errors, e.g. `EntityNotFoundException`, which the exception filters turn into an HTTP or gRPC answer.
+
+A port is an interface and a symbol of the same name. The class that implements it is provided under that symbol, so a use case gets it by naming the interface in its constructor:
+
+```ts
+export interface AtmGateway {
+  create(id: Id): Promise<void>;
+}
+
+export const AtmGateway = Symbol('AtmGateway');
+```
+
+Import a port with `import`, not `import type`: the type check accepts both, but with the latter Nest can't tell what to inject and the app doesn't start.
+
+The entry points of `libs/shared` and `libs/events` follow the layers: the domain may only import `@vending-machines/shared` and `@vending-machines/events`, use cases also `/application` of both, and the infrastructure all of them.
+
+Lint refuses an import that a layer may not have. What the domain and the use cases may import is listed under `no-restricted-imports` in `.oxlintrc.json`.
+
 ## Database migrations
 
 Each NestJS app has its own MikroORM migrations. The CLI reads the app's `.env` itself, with the same checks as the app, and loads TypeScript through `@oxc-node/core`:
