@@ -65,8 +65,8 @@ describe('CreateHeadOfficeHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should create the head office with its ATM and snack machine, save it, then create both machines', async () => {
-      await handler.execute(command);
+    it('should create the head office with its ATM and snack machine, save it, then create both machines and return it', async () => {
+      await expect(handler.execute(command)).resolves.toBe(headOffice);
 
       expect(factory.create.mock.calls).toStrictEqual([[id, [atmId], [snackMachineId]]]);
       expect(repository.save.mock.calls).toStrictEqual([[headOffice]]);

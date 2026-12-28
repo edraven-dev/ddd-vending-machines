@@ -7,6 +7,7 @@ import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
 import { GetHeadOfficeQuery } from '../../../application/queries/get-head-office.query';
 import { HeadOffice } from '../../../domain/head-office';
+import { HeadOfficeDto } from '../../../infrastructure/http/dto/head-office.dto';
 import { ManagementController } from '../../../infrastructure/http/management.controller';
 
 describe('ManagementController', () => {
@@ -44,6 +45,12 @@ describe('ManagementController', () => {
   });
 
   describe('#create', () => {
+    const headOffice = new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date());
+
+    beforeEach(() => {
+      commandBus.execute.mockResolvedValueOnce(headOffice);
+    });
+
     it('should execute CreateHeadOfficeCommand with three distinct new v7 ids', async () => {
       await controller.create();
 
@@ -55,13 +62,10 @@ describe('ManagementController', () => {
       expect(() => z.array(z.uuidv7()).parse(ids)).not.toThrow();
     });
 
-    it('should execute GetHeadOfficeQuery with the new head office id after the command', async () => {
-      await controller.create();
+    it('should return the head office that the command created, without a query that could fail', async () => {
+      await expect(controller.create()).resolves.toStrictEqual(new HeadOfficeDto(headOffice));
 
-      const command = commandBus.execute.mock.lastCall?.[0];
-      assert(command instanceof CreateHeadOfficeCommand, 'command should be an instance of CreateHeadOfficeCommand');
-      expect(queryBus.execute.mock.lastCall).toStrictEqual([new GetHeadOfficeQuery(command.id)]);
-      expect(commandBus.execute.mock.invocationCallOrder[0]).toBeLessThan(queryBus.execute.mock.invocationCallOrder[0]);
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 

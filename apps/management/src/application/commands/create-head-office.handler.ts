@@ -9,7 +9,7 @@ import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { CreateHeadOfficeCommand } from './create-head-office.command';
 
 @CommandHandler(CreateHeadOfficeCommand)
-export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOfficeCommand, void> {
+export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOfficeCommand, HeadOffice> {
   constructor(
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeFactory: HeadOfficeFactory,
@@ -27,6 +27,7 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     } catch (error) {
       await this.expireAndRethrow(headOffice, error);
     }
+    return headOffice;
   }
 
   private async expireAndRethrow(headOffice: HeadOffice, error: unknown): Promise<never> {

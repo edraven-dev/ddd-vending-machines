@@ -81,7 +81,13 @@ describe('ManagementController - e2e', () => {
 
   describe('POST /', () => {
     it('should return 201 CREATED without a body', () => {
-      return request(app.getHttpServer()).post(testEndpoint('')).expect(HttpStatus.CREATED).expect(headOfficeBody);
+      const { id, atmIds, snackMachineIds, expiresAt } = headOffice;
+      commandBusMock.execute.mockResolvedValueOnce(new HeadOffice(id, atmIds, snackMachineIds, expiresAt));
+
+      return request(app.getHttpServer())
+        .post(testEndpoint(''))
+        .expect(HttpStatus.CREATED)
+        .expect({ ...headOfficeBody, balance: { amount: '¢0' }, cash: { amount: '¢0' } });
     });
   });
 
