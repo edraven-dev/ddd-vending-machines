@@ -1,6 +1,6 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { assertSubscription } from '../../lib/amqp/amqp.topology';
-import { EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../../lib/constants';
+import { EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../../lib/amqp/constants';
 import { Inspector, TestVhost } from './support/broker';
 import { loggedWith, type Logs, muteLogs, sleep, startService, stopService } from './support/service';
 import { TcpProxy } from './support/tcp-proxy';

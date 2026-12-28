@@ -6,11 +6,11 @@ import { EventType, HeadOfficeCreatedEvent, HeadOfficeDeletedEvent } from '@vend
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
-import { DatabaseModule } from '../../app/database/database.module';
-import { HeadOffice } from '../../app/management/head-office';
-import { HeadOfficeFactory } from '../../app/management/head-office.factory';
-import { HeadOfficeRepository } from '../../app/management/head-office.repository.interface';
 import { managementEnv } from '../../config/management.env';
+import { HeadOffice } from '../../domain/head-office';
+import { HeadOfficeFactory } from '../../domain/head-office.factory';
+import { HeadOfficeRepository } from '../../domain/head-office.repository';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 
 describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
   const headOfficeFactory = new HeadOfficeFactory();

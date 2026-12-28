@@ -1,13 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { ConfigService } from '@vending-machines/config';
 import { logCrashes, PinoLogger } from '@vending-machines/logger';
-import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared';
 import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+import { connectGrpcMicroservice, startHybridApp } from '@vending-machines/shared/nest';
 import { join } from 'node:path';
 
-import { AppModule } from './app/app.module';
+import { AppModule } from './app.module';
 import type { SnackMachineEnv } from './config/snack-machine.env';
-import { createSwaggerConfig } from './config/swagger.config';
+import { createSwaggerConfig } from './infrastructure/http/swagger.config';
 
 async function bootstrap() {
   const logger = new PinoLogger();

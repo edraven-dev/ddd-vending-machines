@@ -50,7 +50,7 @@ pnpm --filter atm migration:check             # fail if an entity change has no 
 pnpm --filter atm migration:up
 ```
 
-`migration:generate` and `migration:check` compare the entities with the schema snapshot committed next to the migrations (`src/database/migrations/.snapshot-<db>.json`), not with your local database, so they need no database. Commit the snapshot together with each migration. If it conflicts during a rebase, take the target branch's snapshot, delete your migration and generate it again.
+`migration:generate` and `migration:check` compare the entities with the schema snapshot committed next to the migrations (`src/infrastructure/persistence/migrations/.snapshot-<db>.json`), not with your local database, so they need no database. Commit the snapshot together with each migration. If it conflicts during a rebase, take the target branch's snapshot, delete your migration and generate it again.
 
 The apps also apply pending migrations on startup, in one transaction. Of the limits below only the lock limit applies to it, so a long migration can finish, but one that waits for a lock gives up instead of blocking the table. A migration that opts out of the transaction, e.g. for `create index concurrently`, keeps the statement limit, so apply a long one with the CLI before the deploy.
 

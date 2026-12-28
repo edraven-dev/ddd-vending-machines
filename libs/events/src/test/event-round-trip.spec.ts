@@ -9,10 +9,10 @@ import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../even
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import { EventSubscriber } from '../lib/event-subscriber';
+import { EventSubscriber } from '../lib/amqp/event-subscriber';
+import { type DomainEventHandler, OnDomainEvent } from '../lib/application/on-domain-event.decorator';
 import { EventType } from '../lib/event-type';
 import { InvalidEventError } from '../lib/invalid-event.error';
-import { type DomainEventHandler, OnDomainEvent } from '../lib/on-domain-event.decorator';
 import { type OutboxMessage, toOutboxMessage, toOutboxRecord } from '../lib/outbox/outbox-message';
 
 @OnDomainEvent(BalanceChangedEvent, 'projection')

@@ -1,6 +1,6 @@
 import { EntityManager, raw } from '@mikro-orm/postgresql';
 import { Injectable } from '@nestjs/common';
-import type { Inbox } from './inbox';
+import type { Inbox } from '../application/inbox';
 import { InboxEntity } from './inbox.entity';
 
 @Injectable()

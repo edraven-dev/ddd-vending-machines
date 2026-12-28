@@ -2,7 +2,7 @@ import type { ConfirmChannel, ConsumeMessage } from 'amqplib';
 import type { AmqpOptions } from '../../lib/amqp/amqp.options';
 import { assertEventsExchange, assertSubscription, deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { DEAD_LETTER_EXCHANGE_NAME, EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../../lib/constants';
+import { DEAD_LETTER_EXCHANGE_NAME, EXCHANGE_NAME, UNROUTED_QUEUE_NAME } from '../../lib/amqp/constants';
 import { Inspector, TestVhost } from './support/broker';
 
 const retry = { deliveryLimit: 2, minDelayMs: 200, maxDelayMs: 1_000 };

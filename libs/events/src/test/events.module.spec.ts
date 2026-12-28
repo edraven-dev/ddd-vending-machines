@@ -3,8 +3,8 @@ import { Test } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
 import { AMQP_OPTIONS } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
-import { EventSubscriber } from '../lib/event-subscriber';
-import { EventsModule } from '../lib/events.module';
+import { EventSubscriber } from '../lib/amqp/event-subscriber';
+import { EventsModule } from '../lib/amqp/events.module';
 
 describe('EventsModule', () => {
   it('should provide the AMQP service with the app name and URL, completed with the defaults', async () => {

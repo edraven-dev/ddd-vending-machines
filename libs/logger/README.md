@@ -68,7 +68,7 @@ const app = await NestFactory.create(AppModule, { logger });
 
 `logCrashes` logs an unhandled error as `fatal`, also one that stops the start after `NestFactory.create`, and then exits with code 1. Nest logs an earlier one itself, e.g. a wrong setting, as `error`. If writing to stdout fails, e.g. because the disk is full, the reason goes to stderr. The app needs `pino` and `pino-pretty` in its `dependencies`; the build stops without them.
 
-A library may print its errors itself. BullMQ and grpc-js do, so `time-limited-bull.ts` in management and the `GrpcLogger` provider from `@vending-machines/shared` pass them to a logger.
+A library may print its errors itself. BullMQ and grpc-js do, so `time-limited-bull.ts` in management and the `GrpcLogger` provider from `@vending-machines/shared/nest` pass them to a logger.
 
 Each app has a `main.int-spec.ts`, which builds the app and runs it with settings that stop its start. The spec fails if somebody removes `logCrashes`, the `logger` option, `LoggerModule` or `GrpcLogger`.
 

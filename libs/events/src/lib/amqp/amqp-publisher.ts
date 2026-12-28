@@ -1,11 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import type { AmqpConnectionManager, ChannelWrapper } from 'amqp-connection-manager';
 import type { Channel, Options } from 'amqplib';
-import { EXCHANGE_NAME } from '../constants';
 import { closeConnection, openConnection } from './amqp-connection';
 import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
 import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
+import { EXCHANGE_NAME } from './constants';
 import { PublishRefusedError } from './publish-refused.error';
 
 export type PublishProperties = Pick<Options.Publish, 'messageId' | 'type' | 'timestamp' | 'headers'>;

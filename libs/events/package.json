@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./amqp": "./src/amqp.ts",
+    "./application": "./src/application.ts",
     "./inbox": "./src/inbox.ts",
     "./outbox": "./src/outbox.ts",
     "./package.json": "./package.json"

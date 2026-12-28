@@ -3,15 +3,15 @@ import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
-import { Inbox } from '@vending-machines/events/inbox';
+import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { randomUUIDv7 } from 'node:crypto';
-import { DatabaseModule } from '../../app/database/database.module';
-import { BalanceChangedHandler } from '../../app/management/balance-changed.handler';
-import { HeadOffice } from '../../app/management/head-office';
-import { HeadOfficeRepository } from '../../app/management/head-office.repository.interface';
+import { BalanceChangedHandler } from '../../application/events/balance-changed.handler';
 import { managementEnv } from '../../config/management.env';
+import { HeadOffice } from '../../domain/head-office';
+import { HeadOfficeRepository } from '../../domain/head-office.repository';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 

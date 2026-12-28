@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./database": "./src/database.ts",
     "./http": "./src/http.ts",
+    "./nest": "./src/nest.ts",
     "./shutdown": "./src/shutdown.ts",
     "./package.json": "./package.json"
   },

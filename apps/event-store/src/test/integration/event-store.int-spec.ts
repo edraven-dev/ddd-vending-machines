@@ -7,10 +7,10 @@ import { AmqpService } from '@vending-machines/events/amqp';
 import { LoggerModule } from '@vending-machines/logger';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
-import { DatabaseModule } from '../../app/database/database.module';
-import EventStoreEntity from '../../app/database/event-store/event-store.entity';
-import { EventStoreService } from '../../app/event-store/event-store.service';
 import { eventStoreEnv } from '../../config/event-store.env';
+import { EventStoreService } from '../../infrastructure/messaging/event-store.service';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
+import EventStoreEntity from '../../infrastructure/persistence/event-store.entity';
 
 describe('EventStoreService against PostgreSQL', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>(async () => undefined) };

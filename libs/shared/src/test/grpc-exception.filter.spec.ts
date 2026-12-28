@@ -8,8 +8,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { lastValueFrom } from 'rxjs';
-import { GrpcExceptionFilter } from '../lib/grpc-exception.filter';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
+import { GrpcExceptionFilter } from '../lib/nest/grpc-exception.filter';
 
 describe('GrpcExceptionFilter', () => {
   const catchOverGrpc = (exception: HttpException | InvalidOperationException) =>

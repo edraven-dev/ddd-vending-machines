@@ -195,7 +195,7 @@
     },
     {
       "files": [
-        "apps/*/src/database/mikro-orm-cli.config.ts",
+        "apps/*/src/infrastructure/persistence/mikro-orm-cli.config.ts",
         "apps/frontend/vite.config.ts",
         "libs/events/src/test/integration/support/env.ts",
         "tools/**"
