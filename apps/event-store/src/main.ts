@@ -3,7 +3,7 @@ import { ConfigService } from '@vending-machines/config';
 import { logCrashes, PinoLogger } from '@vending-machines/logger';
 import { GracefulExpressAdapter } from '@vending-machines/shared/http';
 
-import { AppModule } from './app/app.module';
+import { AppModule } from './app.module';
 import type { EventStoreEnv } from './config/event-store.env';
 
 async function bootstrap() {

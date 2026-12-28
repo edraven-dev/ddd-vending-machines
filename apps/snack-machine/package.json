@@ -26,7 +26,7 @@
   },
   "mikro-orm": {
     "configPaths": [
-      "./src/database/mikro-orm-cli.config.ts"
+      "./src/infrastructure/persistence/mikro-orm-cli.config.ts"
     ],
     "tsLoader": "oxc"
   },

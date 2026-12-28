@@ -7,16 +7,16 @@ import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
-import { DatabaseModule } from '../../app/database/database.module';
-import SlotEntity from '../../app/database/snack-machine/slot.entity';
-import SnackMachineEntity from '../../app/database/snack-machine/snack-machine.entity';
-import SnackEntity from '../../app/database/snack/snack.entity';
-import { SnackMachine } from '../../app/snack-machine/snack-machine';
-import { SnackMachineFactory } from '../../app/snack-machine/snack-machine.factory';
-import { SnackMachineRepository } from '../../app/snack-machine/snack-machine.repository.interface';
-import { SnackPile } from '../../app/snack-machine/snack-pile';
-import { Snack } from '../../app/snack/snack';
 import { snackMachineEnv } from '../../config/snack-machine.env';
+import { Snack } from '../../domain/snack';
+import { SnackMachine } from '../../domain/snack-machine';
+import { SnackMachineFactory } from '../../domain/snack-machine.factory';
+import { SnackMachineRepository } from '../../domain/snack-machine.repository';
+import { SnackPile } from '../../domain/snack-pile';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
+import SlotEntity from '../../infrastructure/persistence/slot.entity';
+import SnackMachineEntity from '../../infrastructure/persistence/snack-machine.entity';
+import SnackEntity from '../../infrastructure/persistence/snack.entity';
 
 interface StagedRecord {
   readonly eventId: string;

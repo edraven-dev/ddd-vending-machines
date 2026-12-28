@@ -6,12 +6,12 @@ import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import { EJSON } from 'bson';
-import type { Atm } from '../../app/atm/atm';
-import { AtmFactory } from '../../app/atm/atm.factory';
-import { AtmRepository } from '../../app/atm/atm.repository.interface';
-import AtmEntity from '../../app/database/atm/atm.entity';
-import { DatabaseModule } from '../../app/database/database.module';
 import { atmEnv } from '../../config/atm.env';
+import type { Atm } from '../../domain/atm';
+import { AtmFactory } from '../../domain/atm.factory';
+import { AtmRepository } from '../../domain/atm.repository';
+import AtmEntity from '../../infrastructure/persistence/atm.entity';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 
 describe('MikroOrmAtmRepository against PostgreSQL', () => {
   let module: TestingModule;

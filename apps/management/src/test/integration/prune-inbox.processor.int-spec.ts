@@ -7,9 +7,9 @@ import { InboxEntity } from '@vending-machines/events/inbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { randomUUIDv7 } from 'node:crypto';
 import type { MockInstance } from 'vitest';
-import { DatabaseModule } from '../../app/database/database.module';
-import { PruneInboxProcessor } from '../../app/management/prune-inbox.processor';
 import { managementEnv } from '../../config/management.env';
+import { PruneInboxProcessor } from '../../infrastructure/jobs/prune-inbox.processor';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 
 type InboxRecord = { consumer: string; eventId: string; processedAt: Date };
 

@@ -14,7 +14,14 @@ export default defineConfig({
       provider: 'v8',
       reportsDirectory: './coverage',
       include: ['src/**/*.ts'],
-      exclude: ['src/**/*.module.ts', 'src/main.ts', 'src/**/index.ts', 'src/database/**', 'src/test/**'],
+      exclude: [
+        'src/**/*.module.ts',
+        'src/main.ts',
+        'src/**/index.ts',
+        'src/infrastructure/persistence/{load-env,mikro-orm-*.config}.ts',
+        'src/infrastructure/persistence/migrations/**',
+        'src/test/**',
+      ],
     },
   },
 });

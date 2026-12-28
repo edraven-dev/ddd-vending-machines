@@ -9,16 +9,16 @@ import { Id, Money } from '@vending-machines/shared';
 import { runMigrations } from '@vending-machines/shared/database';
 import Currency from 'currency.js';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { AtmFactory } from '../../app/atm/atm.factory';
-import { AtmRepository } from '../../app/atm/atm.repository.interface';
-import { AtmService } from '../../app/atm/atm.service';
-import { TakeMoneyHandler } from '../../app/atm/commands/handlers/take-money.handler';
-import { TakeMoneyCommand } from '../../app/atm/commands/impl/take-money.command';
-import MoneyLoadEntity from '../../app/database/atm/money-load.entity';
-import { DatabaseModule } from '../../app/database/database.module';
+import { AtmService } from '../../application/atm.service';
+import { TakeMoneyCommand } from '../../application/commands/take-money.command';
+import { TakeMoneyHandler } from '../../application/commands/take-money.handler';
 import { type AtmEnv, atmEnv } from '../../config/atm.env';
-import { MikroOrmConfig } from '../../database/mikro-orm-app.config';
-import defaultConfig from '../../database/mikro-orm-default.config';
+import { AtmFactory } from '../../domain/atm.factory';
+import { AtmRepository } from '../../domain/atm.repository';
+import { DatabaseModule } from '../../infrastructure/persistence/database.module';
+import { MikroOrmConfig } from '../../infrastructure/persistence/mikro-orm-app.config';
+import defaultConfig from '../../infrastructure/persistence/mikro-orm-default.config';
+import MoneyLoadEntity from '../../infrastructure/persistence/money-load.entity';
 
 const { poolTimeoutMs, lockTimeoutMs, statementTimeoutMs, transactionTimeoutMs } = vi.hoisted(() => {
   const limits = { poolTimeoutMs: 500, lockTimeoutMs: 300, statementTimeoutMs: 600, transactionTimeoutMs: 900 };
