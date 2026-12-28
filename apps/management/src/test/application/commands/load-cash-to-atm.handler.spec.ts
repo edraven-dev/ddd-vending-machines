@@ -1,6 +1,7 @@
-import { GatewayTimeoutException, NotFoundException } from '@nestjs/common';
+import { GatewayTimeoutException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { CashMovesService } from '../../../application/cash-moves.service';
 import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to-atm.command';
 import { LoadCashToAtmHandler } from '../../../application/commands/load-cash-to-atm.handler';
@@ -52,7 +53,7 @@ describe('LoadCashToAtmHandler', () => {
     });
 
     it('should rethrow the error of the start and run nothing', async () => {
-      const error = new NotFoundException(`Head office with id ${headOfficeId.value} not found`);
+      const error = new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
       cashMovesService.startLoadToAtm.mockRejectedValueOnce(error);
 
       await expect(handler.execute(new LoadCashToAtmCommand(headOfficeId, atmId))).rejects.toBe(error);

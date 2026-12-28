@@ -1,38 +1,42 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 import { allSettledOrThrow } from '../all-settled-or-throw';
+import { AtmGateway } from '../ports/atm.gateway';
+import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { CreateHeadOfficeCommand } from './create-head-office.command';
 
 @CommandHandler(CreateHeadOfficeCommand)
-export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOfficeCommand, void> {
+export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOfficeCommand, HeadOffice> {
   constructor(
+    private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeFactory: HeadOfficeFactory,
     private readonly headOfficeRepository: HeadOfficeRepository,
-    private readonly atmProtoServiceClient: AtmProtoServiceClient,
-    private readonly snackMachineProtoServiceClient: SnackMachineProtoServiceClient,
+    private readonly atmGateway: AtmGateway,
+    private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
   async execute({ id, atmId, snackMachineId }: CreateHeadOfficeCommand) {
     const headOffice = this.headOfficeFactory.create(id, [atmId], [snackMachineId]);
-    await this.headOfficeRepository.save(headOffice);
+    await this.save(headOffice);
 
     try {
-      await allSettledOrThrow([
-        this.atmProtoServiceClient.createAtm(atmId.value),
-        this.snackMachineProtoServiceClient.createSnackMachine(snackMachineId.value),
-      ]);
+      await allSettledOrThrow([this.atmGateway.create(atmId), this.snackMachineGateway.create(snackMachineId)]);
     } catch (error) {
       await this.expireAndRethrow(headOffice, error);
     }
+    return headOffice;
   }
 
   private async expireAndRethrow(headOffice: HeadOffice, error: unknown): Promise<never> {
     headOffice.expire();
-    await this.headOfficeRepository.save(headOffice);
+    await this.save(headOffice);
     throw error;
+  }
+
+  private save(headOffice: HeadOffice): Promise<void> {
+    return this.unitOfWork.run(async () => this.headOfficeRepository.save(headOffice));
   }
 }

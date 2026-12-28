@@ -1,21 +1,23 @@
 import { HttpStatus, INestApplication } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test } from '@nestjs/testing';
-import { Id, InvalidOperationException } from '@vending-machines/shared';
-import { InvalidOperationExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
+import { DomainExceptionFilterProvider, ValidationProvider } from '@vending-machines/shared/nest';
+import Currency from 'currency.js';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { GetAtmQuery } from '../../../application/queries/get-atm.query';
+import { Atm } from '../../../domain/atm';
 import { AtmController } from '../../../infrastructure/http/atm.controller';
 
 describe('AtmController - e2e', () => {
-  const queryBusMock = {
-    execute: vi.fn<() => Promise<{ moneyCharged: string; moneyInside: string }>>(async () => ({
-      moneyCharged: '$1.00',
-      moneyInside: '$1.00',
-    })),
-  };
+  const atm = new Atm(Id.generate());
+  atm.moneyInside = new Money(0, 0, 1, 2, 0, 0);
+  atm.moneyCharged = new Currency('0.75');
+  const atmBody = { id: atm.id.value, moneyInside: { amount: '$2.25' }, moneyCharged: { amount: '¢75' } };
+  const queryBusMock = { execute: vi.fn<() => Promise<Atm>>(async () => atm) };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const testEndpoint = (id: string) => `/atm/${id}`;
 
@@ -26,7 +28,7 @@ describe('AtmController - e2e', () => {
       controllers: [AtmController],
       providers: [
         ValidationProvider,
-        InvalidOperationExceptionFilterProvider,
+        DomainExceptionFilterProvider,
         { provide: QueryBus, useValue: queryBusMock },
         { provide: CommandBus, useValue: commandBusMock },
       ],
@@ -41,11 +43,8 @@ describe('AtmController - e2e', () => {
   });
 
   describe('GET /:id', () => {
-    it('should return 200 OK', async () => {
-      return request(app.getHttpServer())
-        .get(testEndpoint(Id.generate().value))
-        .expect(HttpStatus.OK)
-        .expect(await queryBusMock.execute());
+    it('should return 200 OK', () => {
+      return request(app.getHttpServer()).get(testEndpoint(Id.generate().value)).expect(HttpStatus.OK).expect(atmBody);
     });
 
     it('should lowercase an uppercase id', async () => {
@@ -82,12 +81,12 @@ describe('AtmController - e2e', () => {
   });
 
   describe('POST /:id/take-money', () => {
-    it('should return 200 OK', async () => {
+    it('should return 200 OK', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/take-money`)
         .send({ amount: '20' })
         .expect(HttpStatus.OK)
-        .expect(await queryBusMock.execute());
+        .expect(atmBody);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
@@ -117,6 +116,17 @@ describe('AtmController - e2e', () => {
         .expect(HttpStatus.BAD_REQUEST);
 
       expect(response.body).toStrictEqual({ statusCode: 400, message: 'Not enough money', error: 'Bad Request' });
+    });
+
+    it('should return 404 NOT FOUND when the ATM does not exist', async () => {
+      commandBusMock.execute.mockRejectedValueOnce(new EntityNotFoundException('Atm not found'));
+
+      const response = await request(app.getHttpServer())
+        .post(`${testEndpoint(Id.generate().value)}/take-money`)
+        .send({ amount: '20' })
+        .expect(HttpStatus.NOT_FOUND);
+
+      expect(response.body).toStrictEqual({ statusCode: 404, message: 'Atm not found', error: 'Not Found' });
     });
   });
 });

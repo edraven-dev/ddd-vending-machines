@@ -8,15 +8,15 @@ import { LoggerModule } from '@vending-machines/logger';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
 import { eventStoreEnv } from '../../config/event-store.env';
-import { EventStoreService } from '../../infrastructure/messaging/event-store.service';
+import { EventStoreConsumer } from '../../infrastructure/messaging/event-store.consumer';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import EventStoreEntity from '../../infrastructure/persistence/event-store.entity';
 
-describe('EventStoreService against PostgreSQL', () => {
+describe('EventStoreConsumer against PostgreSQL', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>(async () => undefined) };
   let module: TestingModule;
   let orm: MikroORM;
-  let service: EventStoreService;
+  let consumer: EventStoreConsumer;
 
   const anEvent = () => ({
     eventId: randomUUIDv7(),
@@ -47,11 +47,11 @@ describe('EventStoreService against PostgreSQL', () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
       imports: [ConfigModule.forRoot(eventStoreEnv), LoggerModule, DatabaseModule],
-      providers: [EventStoreService, { provide: AmqpService, useValue: amqpService }],
+      providers: [EventStoreConsumer, { provide: AmqpService, useValue: amqpService }],
     }).compile();
     await module.init();
     orm = module.get(MikroORM);
-    service = module.get(EventStoreService);
+    consumer = module.get(EventStoreConsumer);
   });
 
   beforeEach(async () => {
@@ -67,7 +67,7 @@ describe('EventStoreService against PostgreSQL', () => {
     const event = anEvent();
     const legacyBody = Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'schemaVersion'));
 
-    await service.storeEvent(bodyOf(legacyBody));
+    await consumer.storeEvent(bodyOf(legacyBody));
 
     await expect(storedEvents()).resolves.toStrictEqual([{ ...legacyBody, schemaVersion: 1 }]);
   });
@@ -75,7 +75,7 @@ describe('EventStoreService against PostgreSQL', () => {
   it('should store the schema version of the event', async () => {
     const event = { ...anEvent(), schemaVersion: 2 };
 
-    await service.storeEvent(bodyOf(event));
+    await consumer.storeEvent(bodyOf(event));
 
     await expect(storedEvents()).resolves.toStrictEqual([event]);
   });
@@ -83,8 +83,8 @@ describe('EventStoreService against PostgreSQL', () => {
   it('should store an event delivered twice once', async () => {
     const event = anEvent();
 
-    await service.storeEvent(bodyOf(event));
-    await service.storeEvent(bodyOf(event));
+    await consumer.storeEvent(bodyOf(event));
+    await consumer.storeEvent(bodyOf(event));
 
     await expect(storedEvents()).resolves.toStrictEqual([event]);
   });
@@ -92,7 +92,7 @@ describe('EventStoreService against PostgreSQL', () => {
   it('should store an event delivered twice at the same time once', async () => {
     const event = anEvent();
 
-    await Promise.all([service.storeEvent(bodyOf(event)), service.storeEvent(bodyOf(event))]);
+    await Promise.all([consumer.storeEvent(bodyOf(event)), consumer.storeEvent(bodyOf(event))]);
 
     await expect(storedEvents()).resolves.toStrictEqual([event]);
   });

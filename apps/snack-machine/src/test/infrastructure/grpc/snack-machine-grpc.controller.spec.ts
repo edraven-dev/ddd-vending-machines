@@ -1,13 +1,13 @@
 import { CommandBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
 import { CreateSnackMachineCommand } from '../../../application/commands/create-snack-machine.command';
 import { DeleteSnackMachineCommand } from '../../../application/commands/delete-snack-machine.command';
 import { SnackMachineService } from '../../../application/snack-machine.service';
 import { SnackMachineGrpcController } from '../../../infrastructure/grpc/snack-machine-grpc.controller';
 
 describe('SnackMachineGrpcController', () => {
-  const service = { unloadMoney: vi.fn<SnackMachineService['unloadMoney']>() };
+  const service = { unloadMoney: vi.fn<SnackMachineService['unloadMoney']>(async () => Money.None) };
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
   let controller: SnackMachineGrpcController;
 
@@ -34,7 +34,7 @@ describe('SnackMachineGrpcController', () => {
     });
 
     it('should return the money unloaded by SnackMachineService.unloadMoney', async () => {
-      service.unloadMoney.mockResolvedValueOnce({ money: [1, 2, 3, 4, 5, 6] });
+      service.unloadMoney.mockResolvedValueOnce(new Money(1, 2, 3, 4, 5, 6));
 
       await expect(controller.unloadMoney({ id: Id.generate(), operationId: Id.generate() })).resolves.toEqual({
         money: [1, 2, 3, 4, 5, 6],

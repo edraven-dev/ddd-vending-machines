@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { SnackPile } from '../../../domain/snack-pile';
 import { SnackDto } from './snack.dto';
 
 export class SnackPileDto {
@@ -11,9 +12,9 @@ export class SnackPileDto {
   @ApiProperty({ type: String, default: '1.00' })
   readonly price!: string;
 
-  constructor(snack: SnackDto, quantity: number, price: string) {
-    this.snack = snack;
-    this.quantity = quantity;
-    this.price = price;
+  constructor(snackPile: SnackPile) {
+    this.snack = new SnackDto(snackPile.snack);
+    this.quantity = snackPile.quantity;
+    this.price = snackPile.price.format();
   }
 }

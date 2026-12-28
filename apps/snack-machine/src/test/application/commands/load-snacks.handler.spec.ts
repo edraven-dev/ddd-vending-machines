@@ -1,7 +1,6 @@
-import { MikroORM } from '@mikro-orm/core';
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { LoadSnacksCommand } from '../../../application/commands/load-snacks.command';
 import { LoadSnacksHandler } from '../../../application/commands/load-snacks.handler';
@@ -33,11 +32,10 @@ describe('LoadSnacksHandler', () => {
   let handler: LoadSnacksHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         LoadSnacksHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
       ],
     }).compile();
@@ -56,13 +54,15 @@ describe('LoadSnacksHandler', () => {
       expect(repositoryMock.findOne).toHaveBeenCalledWith(id, { lock: true });
     });
 
-    it('should throw NotFoundException if SnackMachine not found', async () => {
+    it('should throw EntityNotFoundException if SnackMachine not found', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
       const id = snackMachine.id;
       const position = 1;
       const quantity = 10;
 
-      await expect(handler.execute(new LoadSnacksCommand(id, position, quantity))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new LoadSnacksCommand(id, position, quantity))).rejects.toThrow(
+        EntityNotFoundException,
+      );
     });
 
     it('should get snack pile at correct position', async () => {

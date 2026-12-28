@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import type { Slot } from '../../../domain/slot';
 import { SnackPileDto } from './snack-pile.dto';
 
 export class SlotDto {
@@ -11,9 +12,9 @@ export class SlotDto {
   @ApiProperty({ type: SnackPileDto })
   readonly snackPile!: SnackPileDto;
 
-  constructor(id: string, position: number, snackPile: SnackPileDto) {
-    this.id = id;
-    this.position = position;
-    this.snackPile = snackPile;
+  constructor(slot: Slot) {
+    this.id = slot.id.value;
+    this.position = slot.position;
+    this.snackPile = new SnackPileDto(slot.snackPile);
   }
 }

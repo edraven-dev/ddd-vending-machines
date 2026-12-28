@@ -1,7 +1,6 @@
-import { MikroORM } from '@mikro-orm/core';
-import { ConflictException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityAlreadyExistsException, UnitOfWork } from '@vending-machines/shared/application';
 import { CreateSnackMachineCommand } from '../../../application/commands/create-snack-machine.command';
 import { CreateSnackMachineHandler } from '../../../application/commands/create-snack-machine.handler';
 import { SnackMachine } from '../../../domain/snack-machine';
@@ -27,11 +26,10 @@ describe('CreateSnackMachineHandler', () => {
   let handler: CreateSnackMachineHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CreateSnackMachineHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineFactory, useValue: factoryMock },
         { provide: SnackMachineRepository, useValue: repositoryMock },
       ],
@@ -82,11 +80,11 @@ describe('CreateSnackMachineHandler', () => {
       expect(repositoryMock.save).toHaveBeenCalledWith(snackMachine);
     });
 
-    it('should throw ConflictException and save nothing if the Snack Machine already exists', async () => {
+    it('should throw EntityAlreadyExistsException and save nothing if the Snack Machine already exists', async () => {
       repositoryMock.exists.mockResolvedValueOnce(true);
 
       await expect(handler.execute(new CreateSnackMachineCommand(snackMachine.id))).rejects.toThrow(
-        new ConflictException(`Snack machine with id ${snackMachine.id.value} already exists`),
+        new EntityAlreadyExistsException(`Snack machine with id ${snackMachine.id.value} already exists`),
       );
 
       expect(factoryMock.create).not.toHaveBeenCalled();

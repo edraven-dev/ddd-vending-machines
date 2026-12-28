@@ -1,41 +1,39 @@
-import { MikroORM } from '@mikro-orm/core';
-import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
-import { Injectable, NotFoundException } from '@nestjs/common';
-import type { Id } from '@vending-machines/shared';
-import type { UnloadMoneyDto } from '@vending-machines/shared/nest';
+import { Injectable } from '@nestjs/common';
+import type { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { SnackMachineRepository } from '../domain/snack-machine.repository';
 import { MoneyUnloads } from './ports/money-unloads';
 
 @Injectable()
 export class SnackMachineService {
   constructor(
-    private readonly orm: MikroORM,
+    private readonly unitOfWork: UnitOfWork,
     private readonly snackMachineRepository: SnackMachineRepository,
     private readonly moneyUnloads: MoneyUnloads,
   ) {}
 
-  @CreateRequestContext()
-  @Transactional()
-  async unloadMoney(id: Id, operationId: Id): Promise<UnloadMoneyDto> {
-    const unloaded = await this.moneyUnloads.find(operationId);
-    if (unloaded) {
-      return { money: unloaded.toCoinsAndNotes() };
-    }
+  unloadMoney(id: Id, operationId: Id): Promise<Money> {
+    return this.unitOfWork.run(async () => {
+      const unloaded = await this.moneyUnloads.find(operationId);
+      if (unloaded) {
+        return unloaded;
+      }
 
-    const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
-    if (!snackMachine) {
-      throw new NotFoundException(`Snack machine with id ${id.value} not found`);
-    }
+      const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
+      if (!snackMachine) {
+        throw new EntityNotFoundException(`Snack machine with id ${id.value} not found`);
+      }
 
-    const unloadedWhileWaiting = await this.moneyUnloads.find(operationId);
-    if (unloadedWhileWaiting) {
-      return { money: unloadedWhileWaiting.toCoinsAndNotes() };
-    }
+      const unloadedWhileWaiting = await this.moneyUnloads.find(operationId);
+      if (unloadedWhileWaiting) {
+        return unloadedWhileWaiting;
+      }
 
-    const money = snackMachine.unloadMoney();
-    await this.moneyUnloads.record(operationId, id, money);
-    await this.snackMachineRepository.save(snackMachine);
+      const money = snackMachine.unloadMoney();
+      await this.moneyUnloads.record(operationId, id, money);
+      await this.snackMachineRepository.save(snackMachine);
 
-    return { money: money.toCoinsAndNotes() };
+      return money;
+    });
   }
 }

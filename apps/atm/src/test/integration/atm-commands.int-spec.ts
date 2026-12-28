@@ -1,12 +1,11 @@
 import { MikroORM, RequestContext } from '@mikro-orm/core';
-import { NotFoundException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
-import { MoneyDto } from '@vending-machines/shared/nest';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AtmService } from '../../application/atm.service';
@@ -20,7 +19,6 @@ import { GetAtmQuery } from '../../application/queries/get-atm.query';
 import { atmEnv } from '../../config/atm.env';
 import { AtmFactory } from '../../domain/atm.factory';
 import { AtmRepository } from '../../domain/atm.repository';
-import { AtmDto } from '../../infrastructure/http/dto/atm.dto';
 import AtmEntity from '../../infrastructure/persistence/atm.entity';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import MoneyLoadEntity from '../../infrastructure/persistence/money-load.entity';
@@ -237,7 +235,7 @@ describe('ATM commands against PostgreSQL', () => {
     first.release();
     await first.done;
 
-    expect(answer).toEqual(new AtmDto(id.value, new MoneyDto(new Currency(10)), new MoneyDto(new Currency(0))));
+    expect(answer).toMatchObject({ id, moneyInside: new Money(0, 0, 0, 10, 0, 0), moneyCharged: new Currency(0) });
     expect(found).toMatchObject({ moneyInside: new Money(0, 0, 0, 10, 0, 0) });
   });
 
@@ -268,7 +266,7 @@ describe('ATM commands against PostgreSQL', () => {
 
     await expect(Promise.allSettled([first.done, second])).resolves.toEqual([
       { status: 'fulfilled', value: undefined },
-      { status: 'rejected', reason: expect.any(NotFoundException) },
+      { status: 'rejected', reason: expect.any(EntityNotFoundException) },
     ]);
     await expect(stagedEventTypes()).resolves.toEqual([
       EventType.AtmCreated,
@@ -285,7 +283,7 @@ describe('ATM commands against PostgreSQL', () => {
       return getAtm.execute(new GetAtmQuery(id));
     });
 
-    expect(answer).toEqual(new AtmDto(id.value, new MoneyDto(new Currency(9)), new MoneyDto(new Currency(1.01))));
+    expect(answer).toMatchObject({ id, moneyInside: new Money(0, 0, 0, 9, 0, 0), moneyCharged: new Currency(1.01) });
     await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 9, 0, 0));
   });
 
@@ -468,7 +466,7 @@ describe('ATM commands against PostgreSQL', () => {
       await deleteAtm.execute(new DeleteAtmCommand(id));
 
       await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(
-        new NotFoundException(`Atm with id ${id.value} not found`),
+        new EntityNotFoundException(`Atm with id ${id.value} not found`),
       );
 
       await expect(atmExists(id)).resolves.toBe(false);
@@ -485,9 +483,9 @@ describe('ATM commands against PostgreSQL', () => {
       const id = Id.generate();
       const operationId = Id.generate();
 
-      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(NotFoundException);
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(EntityNotFoundException);
       await expect(receipts()).resolves.toEqual({});
-      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(NotFoundException);
+      await expect(atmService.loadMoney(id, Money.FiveDollar, operationId)).rejects.toThrow(EntityNotFoundException);
       await expect(receipts()).resolves.toEqual({});
     });
   });

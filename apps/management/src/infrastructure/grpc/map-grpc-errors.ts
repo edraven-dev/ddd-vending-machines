@@ -1,11 +1,7 @@
 import { type ServiceError, status } from '@grpc/grpc-js';
-import {
-  GatewayTimeoutException,
-  type LoggerService,
-  NotFoundException,
-  ServiceUnavailableException,
-} from '@nestjs/common';
+import { GatewayTimeoutException, type LoggerService, ServiceUnavailableException } from '@nestjs/common';
 import { InvalidOperationException } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { catchError, type Observable, throwError } from 'rxjs';
 
 const toException = (error: ServiceError, logger: LoggerService) => {
@@ -13,7 +9,7 @@ const toException = (error: ServiceError, logger: LoggerService) => {
     case status.FAILED_PRECONDITION:
       return new InvalidOperationException(error.details);
     case status.NOT_FOUND:
-      return new NotFoundException(error.details);
+      return new EntityNotFoundException(error.details);
     case status.UNAVAILABLE:
       logger.warn(`${status[error.code]}: ${error.details}`);
       return new ServiceUnavailableException();

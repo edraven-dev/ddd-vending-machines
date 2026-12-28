@@ -1,0 +1,14 @@
+import type { CoinsAndNotes, Id } from '@vending-machines/shared';
+
+/**
+ * Rejects with EntityNotFoundException or InvalidOperationException if the snack machine refused the call.
+ * After any other error it is unknown whether the call took effect.
+ */
+export interface SnackMachineGateway {
+  create(id: Id): Promise<void>;
+  delete(id: Id): Promise<void>;
+  /** Returns what the snack machine answered, which may not be valid Money. */
+  unloadMoney(id: Id, operationId: Id): Promise<CoinsAndNotes>;
+}
+
+export const SnackMachineGateway = Symbol('SnackMachineGateway');

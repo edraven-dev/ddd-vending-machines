@@ -1,7 +1,6 @@
-import { MikroORM } from '@mikro-orm/core';
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { MoneyUnloads } from '../../application/ports/money-unloads';
 import { SnackMachineService } from '../../application/snack-machine.service';
 import type { SnackMachine } from '../../domain/snack-machine';
@@ -35,11 +34,10 @@ describe('SnackMachineService', () => {
   let service: SnackMachineService;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SnackMachineService,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
         { provide: MoneyUnloads, useValue: moneyUnloadsMock },
       ],
@@ -81,7 +79,7 @@ describe('SnackMachineService', () => {
     it('should return the recorded money without locking the snack machine when the operation was applied before', async () => {
       moneyUnloadsMock.find.mockResolvedValueOnce(recordedMoney);
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [1, 2, 3, 4, 5, 6] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(recordedMoney);
 
       expect(moneyUnloadsMock.find).toHaveBeenCalledOnce();
       expect(repositoryMock.findOne).not.toHaveBeenCalled();
@@ -93,7 +91,7 @@ describe('SnackMachineService', () => {
     it('should return the money recorded while it waited for the lock without unloading the snack machine again', async () => {
       moneyUnloadsMock.find.mockResolvedValueOnce(null).mockResolvedValueOnce(recordedMoney);
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [1, 2, 3, 4, 5, 6] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(recordedMoney);
 
       expect(repositoryMock.findOne).toHaveBeenCalledOnce();
       expect(snackMachine.unloadMoney).not.toHaveBeenCalled();
@@ -101,11 +99,11 @@ describe('SnackMachineService', () => {
       expect(repositoryMock.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and record nothing when the snack machine does not exist', async () => {
+    it('should throw EntityNotFoundException and record nothing when the snack machine does not exist', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
 
       await expect(service.unloadMoney(snackMachine.id, operationId)).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${snackMachine.id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${snackMachine.id.value} not found`),
       );
 
       expect(moneyUnloadsMock.find).toHaveBeenCalledOnce();
@@ -156,7 +154,7 @@ describe('SnackMachineService', () => {
     });
 
     it('should return the unloaded money', async () => {
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [0, 0, 0, 0, 0, 1] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(Money.TwentyDollar);
     });
 
     it('should look for the receipt, lock the snack machine, look again, record and save in this order in one transaction', async () => {
@@ -181,7 +179,7 @@ describe('SnackMachineService', () => {
         calls.push(['save', inTransaction]);
       });
 
-      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toEqual({ money: [0, 0, 0, 0, 0, 1] });
+      await expect(service.unloadMoney(snackMachine.id, operationId)).resolves.toBe(Money.TwentyDollar);
 
       expect(transactional).toHaveBeenCalledOnce();
       expect(calls).toEqual([

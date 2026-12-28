@@ -67,9 +67,9 @@ describe('SnackMachine', () => {
       const snackMachine = new SnackMachine(Id.generate());
 
       snackMachine.insertMoney(Money.Cent);
-      snackMachine.insertMoney(Money.Dollar);
+      snackMachine.insertMoney(Money.FiveDollar);
 
-      expect(snackMachine.moneyInTransaction).toEqual(new Currency(1.01));
+      expect(snackMachine.moneyInTransaction).toEqual(new Currency(5.01));
     });
 
     it('should prevent inserting more than one coin at a time', () => {

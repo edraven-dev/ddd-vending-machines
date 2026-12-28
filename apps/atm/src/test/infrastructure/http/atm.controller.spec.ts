@@ -4,12 +4,13 @@ import { Id } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { TakeMoneyCommand } from '../../../application/commands/take-money.command';
 import { GetAtmQuery } from '../../../application/queries/get-atm.query';
+import { Atm } from '../../../domain/atm';
 import { AtmController } from '../../../infrastructure/http/atm.controller';
 
 describe('AtmController', () => {
   const id = Id.generate();
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const queryBus = { execute: vi.fn<QueryBus['execute']>() };
+  const queryBus = { execute: vi.fn<() => Promise<Atm>>(async () => new Atm(id)) };
   let controller: AtmController;
 
   beforeAll(async () => {

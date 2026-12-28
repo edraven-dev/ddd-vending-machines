@@ -27,8 +27,8 @@ export class SnackMachineController {
   @ApiOkResponse({ type: SnackMachineDto })
   @ApiBadRequestResponse({ description: 'Invalid UUID provided' })
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
-  getById(@Param('id', { schema: idSchema }) id: Id): Promise<SnackMachineDto> {
-    return this.queryBus.execute(new GetSnackMachineQuery(id));
+  async getById(@Param('id', { schema: idSchema }) id: Id): Promise<SnackMachineDto> {
+    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 
   @Get(':id/money-in-machine')
@@ -36,8 +36,8 @@ export class SnackMachineController {
   @ApiOkResponse({ type: MoneyInMachineDto })
   @ApiBadRequestResponse({ description: 'Invalid UUID provided' })
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
-  getMoneyInMachine(@Param('id', { schema: idSchema }) id: Id): Promise<MoneyInMachineDto> {
-    return this.queryBus.execute(new GetMoneyInMachineQuery(id));
+  async getMoneyInMachine(@Param('id', { schema: idSchema }) id: Id): Promise<MoneyInMachineDto> {
+    return new MoneyInMachineDto(await this.queryBus.execute(new GetMoneyInMachineQuery(id)));
   }
 
   @Put(':id/insert-money')
@@ -50,7 +50,7 @@ export class SnackMachineController {
     @Param('id', { schema: idSchema }) id: Id,
   ): Promise<SnackMachineDto> {
     await this.commandBus.execute(new InsertMoneyCommand(id, new Money(...requestDto.money)));
-    return this.queryBus.execute(new GetSnackMachineQuery(id));
+    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 
   @Post(':id/buy-snack')
@@ -64,7 +64,7 @@ export class SnackMachineController {
     @Param('id', { schema: idSchema }) id: Id,
   ): Promise<SnackMachineDto> {
     await this.commandBus.execute(new BuySnackCommand(id, buySnackDto.position));
-    return this.queryBus.execute(new GetSnackMachineQuery(id));
+    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 
   @Post(':id/return-money')
@@ -75,7 +75,7 @@ export class SnackMachineController {
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
   async returnMoney(@Param('id', { schema: idSchema }) id: Id): Promise<SnackMachineDto> {
     await this.commandBus.execute(new ReturnMoneyCommand(id));
-    return this.queryBus.execute(new GetSnackMachineQuery(id));
+    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 
   @Patch(':id/load-snacks')
@@ -89,6 +89,6 @@ export class SnackMachineController {
     @Param('id', { schema: idSchema }) id: Id,
   ): Promise<SnackMachineDto> {
     await this.commandBus.execute(new LoadSnacksCommand(id, requestDto.position, requestDto.quantity));
-    return this.queryBus.execute(new GetSnackMachineQuery(id));
+    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 }

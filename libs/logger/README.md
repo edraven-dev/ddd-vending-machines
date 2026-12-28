@@ -27,7 +27,7 @@ Pass an error as the second argument instead of putting its stack into the messa
 
 The provider in `logger.module.ts` is the only place that says `new Logger(…)`. Other code gets its logger from there too:
 
-- **A class with special dependencies:** provide the class itself and only its dependencies with a `useFactory`, like `AtmProtoServiceClient`. A logger injected into a `useFactory` has no scope.
+- **A class with special dependencies:** let Nest create the class and provide only its dependencies with a `useFactory`, like `GrpcAtmGateway`. A logger injected into a `useFactory` has no scope.
 - **Options for a library:** write a class for `useClass`, like `MikroOrmConfig` and `BullConfig`. It passes its logger on, e.g. to the queues and workers that Nest's `BullModule` creates, so these log under the name of the config class.
 - **A function:** take the logger of the caller as a parameter, like `closeWithin`.
 

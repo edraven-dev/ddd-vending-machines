@@ -5,7 +5,7 @@ import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import { InboxModule } from '@vending-machines/events/inbox';
 import { OutboxModule } from '@vending-machines/events/outbox';
-import { runMigrations } from '@vending-machines/shared/database';
+import { runMigrations, UnitOfWorkProvider } from '@vending-machines/shared/database';
 import type { ManagementEnv } from '../../config/management.env';
 import CashMoveEntity from './cash-move.entity';
 import HeadOfficeEntity from './head-office.entity';
@@ -21,8 +21,8 @@ import { HeadOfficeRepositoryProvider } from './mikro-orm-head-office.repository
     InboxModule,
     OutboxModule,
   ],
-  providers: [HeadOfficeRepositoryProvider, CashMoveRepositoryProvider],
-  exports: [HeadOfficeRepositoryProvider, CashMoveRepositoryProvider, InboxModule],
+  providers: [UnitOfWorkProvider, HeadOfficeRepositoryProvider, CashMoveRepositoryProvider],
+  exports: [UnitOfWorkProvider, HeadOfficeRepositoryProvider, CashMoveRepositoryProvider, InboxModule],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(

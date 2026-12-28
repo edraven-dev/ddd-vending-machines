@@ -1,15 +1,15 @@
-import { MikroORM, RequestContext } from '@mikro-orm/core';
-import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { z } from 'zod';
 import { CashMovesService } from '../../application/cash-moves.service';
+import { AtmGateway } from '../../application/ports/atm.gateway';
+import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import { CashMove, CashMoveKind } from '../../domain/cash-move';
 import { CashMoveRepository } from '../../domain/cash-move.repository';
 import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../infrastructure/grpc/snack-machine-proto-service.client';
 
 describe('CashMovesService', () => {
   const now = new Date('2026-12-10T12:00:00.000Z');
@@ -30,6 +30,7 @@ describe('CashMovesService', () => {
   const where = (): string => (currentTransaction ? `in transaction ${currentTransaction}` : 'outside a transaction');
 
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    await new Promise((resolve) => setImmediate(resolve)); // a real transaction doesn't start at once either
     transactionCount += 1;
     const outer = currentTransaction;
     currentTransaction = transactionCount;
@@ -39,7 +40,6 @@ describe('CashMovesService', () => {
       currentTransaction = outer;
     }
   });
-  const fork = vi.fn<() => object>(() => ({}));
   const headOfficeRepository = {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async (_id, options) => {
       calls.push(`find the head office${options?.lock ? ' with a lock' : ''} ${where()}`);
@@ -67,27 +67,27 @@ describe('CashMovesService', () => {
       calls.push(`delete the move ${where()}`);
     }),
   };
-  const atmClient = {
-    loadMoney: vi.fn<AtmProtoServiceClient['loadMoney']>(async () => {
+  const atmGateway = {
+    loadMoney: vi.fn<AtmGateway['loadMoney']>(async () => {
       calls.push(`load the atm ${where()}`);
     }),
   };
-  const snackMachineClient = {
-    unloadMoney: vi.fn<SnackMachineProtoServiceClient['unloadMoney']>(async () => {
+  const snackMachineGateway = {
+    unloadMoney: vi.fn<SnackMachineGateway['unloadMoney']>(async () => {
       calls.push(`unload the snack machine ${where()}`);
-      return { money: [0, 0, 0, 1, 1, 0] };
+      return [0, 0, 0, 1, 1, 0];
     }),
   };
 
   const theAtmFails = (error: unknown): void => {
-    atmClient.loadMoney.mockImplementationOnce(async () => {
+    atmGateway.loadMoney.mockImplementationOnce(async () => {
       calls.push(`load the atm ${where()}`);
       throw error;
     });
   };
 
   const theSnackMachineFails = (error: unknown): void => {
-    snackMachineClient.unloadMoney.mockImplementationOnce(async () => {
+    snackMachineGateway.unloadMoney.mockImplementationOnce(async () => {
       calls.push(`unload the snack machine ${where()}`);
       throw error;
     });
@@ -109,15 +109,14 @@ describe('CashMovesService', () => {
     new CashMove(move.id, move.kind, move.headOfficeId, move.machineId, move.money, attempts, move.lastAttemptAt);
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork, transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         CashMovesService,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeRepository, useValue: headOfficeRepository },
         { provide: CashMoveRepository, useValue: cashMoveRepository },
-        { provide: AtmProtoServiceClient, useValue: atmClient },
-        { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
+        { provide: AtmGateway, useValue: atmGateway },
+        { provide: SnackMachineGateway, useValue: snackMachineGateway },
       ],
     }).compile();
 
@@ -159,7 +158,6 @@ describe('CashMovesService', () => {
       expect(move.money).toStrictEqual(headOfficeCash);
       expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should give every move a new UUID v7 as its operation id', async () => {
@@ -180,22 +178,22 @@ describe('CashMovesService', () => {
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
     });
 
-    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+    it('should throw EntityNotFoundException and save nothing when the head office does not exist', async () => {
       storedHeadOffice = null;
 
       await expect(service.startLoadToAtm(headOfficeId, atmId)).rejects.toThrow(
-        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+        new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`),
       );
 
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException, save nothing and keep the cash when the atm is not in the head office', async () => {
+    it('should throw EntityNotFoundException, save nothing and keep the cash when the atm is not in the head office', async () => {
       const otherAtmId = Id.generate();
 
       await expect(service.startLoadToAtm(headOfficeId, otherAtmId)).rejects.toThrow(
-        new NotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${headOfficeId.value}`),
+        new EntityNotFoundException(`Atm with id ${otherAtmId.value} not found in head office ${headOfficeId.value}`),
       );
 
       expect(storedHeadOffice?.cash).toStrictEqual(headOfficeCash);
@@ -220,7 +218,6 @@ describe('CashMovesService', () => {
       expect(move.money).toStrictEqual(Money.None);
       expect(move.attempts).toBe(1);
       expect(move.lastAttemptAt).toStrictEqual(now);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should leave the cash of the head office alone until the snack machine is unloaded', async () => {
@@ -230,21 +227,21 @@ describe('CashMovesService', () => {
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and save nothing when the head office does not exist', async () => {
+    it('should throw EntityNotFoundException and save nothing when the head office does not exist', async () => {
       storedHeadOffice = null;
 
       await expect(service.startUnloadFromSnackMachine(headOfficeId, snackMachineId)).rejects.toThrow(
-        new NotFoundException(`Head office with id ${headOfficeId.value} not found`),
+        new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`),
       );
 
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
     });
 
-    it('should throw NotFoundException and save nothing when the snack machine is not in the head office', async () => {
+    it('should throw EntityNotFoundException and save nothing when the snack machine is not in the head office', async () => {
       const otherSnackMachineId = Id.generate();
 
       await expect(service.startUnloadFromSnackMachine(headOfficeId, otherSnackMachineId)).rejects.toThrow(
-        new NotFoundException(
+        new EntityNotFoundException(
           `Snack machine with id ${otherSnackMachineId.value} not found in head office ${headOfficeId.value}`,
         ),
       );
@@ -264,11 +261,9 @@ describe('CashMovesService', () => {
 
         await service.run(move);
 
-        expect(atmClient.loadMoney.mock.calls).toStrictEqual([
-          [{ id: atmId.value, money: [1, 2, 3, 4, 5, 6], operationId: move.id.value }],
-        ]);
+        expect(atmGateway.loadMoney.mock.calls).toStrictEqual([[atmId, new Money(1, 2, 3, 4, 5, 6), move.id]]);
         expect(calls[0]).toBe('load the atm outside a transaction');
-        expect(snackMachineClient.unloadMoney).not.toHaveBeenCalled();
+        expect(snackMachineGateway.unloadMoney).not.toHaveBeenCalled();
       });
 
       it('should lock the move and delete it once the atm has loaded the money, without touching the head office', async () => {
@@ -286,11 +281,10 @@ describe('CashMovesService', () => {
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
         expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
         expect(headOfficeRepository.save).not.toHaveBeenCalled();
-        expect(fork).toHaveBeenCalledOnce();
       });
 
       it.each([
-        { name: 'NotFoundException', error: new NotFoundException('Atm with id 1 not found') },
+        { name: 'EntityNotFoundException', error: new EntityNotFoundException('Atm with id 1 not found') },
         { name: 'InvalidOperationException', error: new InvalidOperationException('Money cannot be negative') },
       ])(
         'should lock the head office before the move, refund the money of the move and delete the move on $name, then rethrow it',
@@ -336,7 +330,7 @@ describe('CashMovesService', () => {
         storedHeadOffice = null;
         const move = aLoadMove();
         storedMove = storedCopyOf(move);
-        const error = new NotFoundException('Atm with id 1 not found');
+        const error = new EntityNotFoundException('Atm with id 1 not found');
         theAtmFails(error);
 
         await expect(service.run(move)).rejects.toBe(error);
@@ -358,9 +352,9 @@ describe('CashMovesService', () => {
 
         await service.run(move);
 
-        expect(snackMachineClient.unloadMoney.mock.calls).toStrictEqual([[snackMachineId.value, move.id.value]]);
+        expect(snackMachineGateway.unloadMoney.mock.calls).toStrictEqual([[snackMachineId, move.id]]);
         expect(calls[0]).toBe('unload the snack machine outside a transaction');
-        expect(atmClient.loadMoney).not.toHaveBeenCalled();
+        expect(atmGateway.loadMoney).not.toHaveBeenCalled();
       });
 
       it('should lock the head office before the move, credit the unloaded money and delete the move, in one transaction', async () => {
@@ -381,11 +375,10 @@ describe('CashMovesService', () => {
         expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
         expect(savedHeadOfficeCash).toStrictEqual([Money.add(headOfficeCash, new Money(0, 0, 0, 1, 1, 0))]);
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
-        expect(fork).toHaveBeenCalledOnce();
       });
 
       it.each([
-        { name: 'NotFoundException', error: new NotFoundException('Snack machine with id 1 not found') },
+        { name: 'EntityNotFoundException', error: new EntityNotFoundException('Snack machine with id 1 not found') },
         {
           name: 'InvalidOperationException',
           error: new InvalidOperationException('Cannot unload money during transaction'),
@@ -440,7 +433,7 @@ describe('CashMovesService', () => {
       it('should leave the move for a retry when the snack machine answers with money that is not valid', async () => {
         const move = anUnloadMove();
         storedMove = storedCopyOf(move);
-        snackMachineClient.unloadMoney.mockImplementationOnce(async () => ({ money: [-1, 0, 0, 0, 0, 0] }));
+        snackMachineGateway.unloadMoney.mockImplementationOnce(async () => [-1, 0, 0, 0, 0, 0]);
 
         await expect(service.run(move)).rejects.toThrow(
           new InvalidOperationException('Money components cannot be negative'),
@@ -475,7 +468,7 @@ describe('CashMovesService', () => {
       });
 
       it('should change nothing and rethrow when the machine refuses the move', async () => {
-        const error = new NotFoundException('not found');
+        const error = new EntityNotFoundException('not found');
         kind.theMachineFails(error);
 
         await expect(service.run(kind.aMove())).rejects.toBe(error);
@@ -520,7 +513,7 @@ describe('CashMovesService', () => {
     it('should refund a load and delete its move when a retry finds the atm gone, then rethrow it', async () => {
       const move = storedCopyOf(aLoadMove(), 2);
       storedMove = storedCopyOf(move);
-      const error = new NotFoundException('Atm with id 1 not found');
+      const error = new EntityNotFoundException('Atm with id 1 not found');
       theAtmFails(error);
 
       await expect(service.run(move)).rejects.toBe(error);
@@ -532,7 +525,7 @@ describe('CashMovesService', () => {
     it('should delete the move of an unload when a retry finds the snack machine gone, then rethrow it', async () => {
       const move = storedCopyOf(anUnloadMove(), 2);
       storedMove = storedCopyOf(move);
-      const error = new NotFoundException('Snack machine with id 1 not found');
+      const error = new EntityNotFoundException('Snack machine with id 1 not found');
       theSnackMachineFails(error);
 
       await expect(service.run(move)).rejects.toBe(error);
@@ -572,7 +565,6 @@ describe('CashMovesService', () => {
       expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
       expect(savedMoveAttempts).toStrictEqual([{ attempts: 3, lastAttemptAt: later }]);
-      expect(fork).toHaveBeenCalledOnce();
     });
 
     it('should return null and save nothing when the move is gone', async () => {
@@ -599,20 +591,18 @@ describe('CashMovesService', () => {
   });
 
   describe('#findStale', () => {
-    it('should find the moves last attempted before the given time, in a request context of its own', async () => {
+    it('should find the moves last attempted before the given time, in one transaction', async () => {
       const before = new Date('2026-12-10T11:59:30.000Z');
       const moves = [aLoadMove(), anUnloadMove()];
-      let inRequestContext = false;
       cashMoveRepository.findStale.mockImplementationOnce(async () => {
-        inRequestContext = RequestContext.currentRequestContext() !== undefined;
+        calls.push(`find the stale moves ${where()}`);
         return moves;
       });
 
       await expect(service.findStale(before)).resolves.toBe(moves);
 
       expect(cashMoveRepository.findStale.mock.calls).toStrictEqual([[before]]);
-      expect(inRequestContext).toBe(true);
-      expect(transactional).not.toHaveBeenCalled();
+      expect(calls).toStrictEqual(['find the stale moves in transaction 1']);
     });
   });
 });

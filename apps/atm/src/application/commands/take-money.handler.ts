@@ -1,26 +1,24 @@
-import { MikroORM } from '@mikro-orm/core';
-import { CreateRequestContext, Transactional } from '@mikro-orm/decorators/legacy';
-import { NotFoundException } from '@nestjs/common';
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { AtmRepository } from '../../domain/atm.repository';
 import { TakeMoneyCommand } from './take-money.command';
 
 @CommandHandler(TakeMoneyCommand)
 export class TakeMoneyHandler implements ICommandHandler<TakeMoneyCommand, void> {
   constructor(
-    private readonly orm: MikroORM,
+    private readonly unitOfWork: UnitOfWork,
     private readonly atmRepository: AtmRepository,
   ) {}
 
-  @CreateRequestContext()
-  @Transactional()
-  async execute({ id, amount }: TakeMoneyCommand) {
-    const atm = await this.atmRepository.findOne(id, { lock: true });
-    if (!atm) {
-      throw new NotFoundException(`Atm with id ${id.value} not found`);
-    }
+  execute({ id, amount }: TakeMoneyCommand) {
+    return this.unitOfWork.run(async () => {
+      const atm = await this.atmRepository.findOne(id, { lock: true });
+      if (!atm) {
+        throw new EntityNotFoundException(`Atm with id ${id.value} not found`);
+      }
 
-    atm.takeMoney(amount);
-    await this.atmRepository.save(atm);
+      atm.takeMoney(amount);
+      await this.atmRepository.save(atm);
+    });
   }
 }

@@ -1,11 +1,12 @@
 import { isRaw, MikroORM, RequestContext, UniqueConstraintViolationException } from '@mikro-orm/core';
-import { Logger, NotFoundException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { BuySnackCommand } from '../../application/commands/buy-snack.command';
 import { BuySnackHandler } from '../../application/commands/buy-snack.handler';
@@ -320,7 +321,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       await waitsForTheLock(inserting);
       held.release();
 
-      await expect(unloading).resolves.toEqual({ money: [10, 10, 10, 10, 10, 10] });
+      await expect(unloading).resolves.toEqual(new Money(10, 10, 10, 10, 10, 10));
       await expect(inserting).resolves.toBeUndefined();
       await expect(stateOf(id)).resolves.toEqual({
         moneyInside: [0, 0, 0, 1, 0, 0],
@@ -363,12 +364,12 @@ describe('Snack machine commands against PostgreSQL', () => {
 
       expect(answeredWhileHeld).toBe(true);
       await expect(snackMachine).resolves.toMatchObject({
-        moneyInside: { amount: '$263.60' },
-        moneyInTransaction: { amount: '¢0' },
+        moneyInside: new Money(10, 10, 10, 10, 10, 10),
+        moneyInTransaction: new Currency(0),
       });
       await expect(moneyInMachine).resolves.toEqual({
-        moneyInside: { amount: '$263.60' },
-        moneyInTransaction: { amount: '¢0' },
+        moneyInside: new Currency(263.6),
+        moneyInTransaction: new Currency(0),
       });
       await expect(inserting).resolves.toBeUndefined();
     });
@@ -435,22 +436,22 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(deleting).resolves.toBeUndefined();
-      await expect(buying).rejects.toThrow(new NotFoundException(`Snack machine with id ${id.value} not found`));
+      await expect(buying).rejects.toThrow(new EntityNotFoundException(`Snack machine with id ${id.value} not found`));
       await expect(snackMachinesWith(id)).resolves.toBe(0);
       await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
     });
   });
 
   describe('when the money of a snack machine is unloaded under an operation id', () => {
-    const allMoney = [10, 10, 10, 10, 10, 10];
-    const noMoney = [0, 0, 0, 0, 0, 0];
+    const allMoney: CoinsAndNotes = [10, 10, 10, 10, 10, 10];
+    const noMoney: CoinsAndNotes = [0, 0, 0, 0, 0, 0];
 
     it('should unload once and return the same money when the operation is applied twice in a row', async () => {
       const id = await aSnackMachine();
       const operationId = Id.generate();
 
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual(new Money(...allMoney));
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual(new Money(...allMoney));
 
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded]);
@@ -468,8 +469,8 @@ describe('Snack machine commands against PostgreSQL', () => {
       await waitsForTheLock(second);
       held.release();
 
-      await expect(first).resolves.toEqual({ money: allMoney });
-      await expect(second).resolves.toEqual({ money: allMoney });
+      await expect(first).resolves.toEqual(new Money(...allMoney));
+      await expect(second).resolves.toEqual(new Money(...allMoney));
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded]);
       await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
@@ -480,8 +481,8 @@ describe('Snack machine commands against PostgreSQL', () => {
       const firstOperationId = Id.generate();
       const secondOperationId = Id.generate();
 
-      await expect(snackMachineService.unloadMoney(id, firstOperationId)).resolves.toEqual({ money: allMoney });
-      await expect(snackMachineService.unloadMoney(id, secondOperationId)).resolves.toEqual({ money: noMoney });
+      await expect(snackMachineService.unloadMoney(id, firstOperationId)).resolves.toEqual(new Money(...allMoney));
+      await expect(snackMachineService.unloadMoney(id, secondOperationId)).resolves.toEqual(new Money(...noMoney));
 
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.MoneyUnloaded]);
@@ -505,7 +506,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       await expect(receipts()).resolves.toEqual({});
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: allMoney });
       await expect(stagedEvents()).resolves.toEqual([]);
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual(new Money(...allMoney));
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: noMoney });
       await expect(receipts()).resolves.toEqual({ [operationId.value]: { snackMachineId: id.value, money: allMoney } });
     });
@@ -529,11 +530,11 @@ describe('Snack machine commands against PostgreSQL', () => {
     it('should refuse a repeat of an operation whose snack machine was deleted since, and record nothing', async () => {
       const id = await aSnackMachine();
       const operationId = Id.generate();
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual(new Money(...allMoney));
       await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
 
       await expect(snackMachineService.unloadMoney(id, operationId)).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
       );
 
       await expect(snackMachinesWith(id)).resolves.toBe(0);
@@ -552,7 +553,9 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(deleting).resolves.toBeUndefined();
-      await expect(unloading).rejects.toThrow(new NotFoundException(`Snack machine with id ${id.value} not found`));
+      await expect(unloading).rejects.toThrow(
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
+      );
       await expect(snackMachinesWith(id)).resolves.toBe(0);
       await expect(receipts()).resolves.toEqual({});
       await expect(stagedEvents()).resolves.toEqual([EventType.SnackMachineDeleted]);
@@ -561,7 +564,7 @@ describe('Snack machine commands against PostgreSQL', () => {
     it('should answer a repeated operation at once while another command holds the lock of the snack machine', async () => {
       const id = await aSnackMachine();
       const operationId = Id.generate();
-      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual({ money: allMoney });
+      await expect(snackMachineService.unloadMoney(id, operationId)).resolves.toEqual(new Money(...allMoney));
       const held = holdNext('save');
       const inserting = track(insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar)));
       await reachesTheHold(inserting, held);
@@ -573,7 +576,7 @@ describe('Snack machine commands against PostgreSQL', () => {
 
       expect(answeredWhileHeld).toBe(true);
       expect(waitersWhileHeld).toBe(0);
-      await expect(repeat).resolves.toEqual({ money: allMoney });
+      await expect(repeat).resolves.toEqual(new Money(...allMoney));
       await expect(inserting).resolves.toBeUndefined();
       await expect(stateOf(id)).resolves.toMatchObject({ moneyInside: [0, 0, 0, 1, 0, 0] });
       await expect(stagedEvents()).resolves.toEqual([EventType.MoneyUnloaded, EventType.MoneyInserted]);
@@ -583,7 +586,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       const id = Id.generate();
 
       await expect(snackMachineService.unloadMoney(id, Id.generate())).rejects.toThrow(
-        new NotFoundException(`Snack machine with id ${id.value} not found`),
+        new EntityNotFoundException(`Snack machine with id ${id.value} not found`),
       );
 
       await expect(receipts()).resolves.toEqual({});
@@ -681,9 +684,9 @@ describe('Snack machine commands against PostgreSQL', () => {
       const id = await aSnackMachine();
       const operationId = Id.generate();
 
-      await expect(within(async () => snackMachineService.unloadMoney(id, operationId))).resolves.toEqual({
-        money: [10, 10, 10, 10, 10, 10],
-      });
+      await expect(within(async () => snackMachineService.unloadMoney(id, operationId))).resolves.toEqual(
+        new Money(10, 10, 10, 10, 10, 10),
+      );
 
       await expect(stateOf(id)).resolves.toEqual({
         moneyInside: [0, 0, 0, 0, 0, 0],
@@ -725,11 +728,11 @@ describe('Snack machine commands against PostgreSQL', () => {
     await expect(
       respond(async () => insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar))),
     ).resolves.toMatchObject({
-      moneyInside: { amount: '$264.60' },
-      moneyInTransaction: { amount: '$1.00' },
+      moneyInside: new Money(10, 10, 10, 11, 10, 10),
+      moneyInTransaction: new Currency(1),
     });
     await expect(respond(async () => buySnack.execute(new BuySnackCommand(id, gumPosition)))).resolves.toMatchObject({
-      moneyInTransaction: { amount: '¢0' },
+      moneyInTransaction: new Currency(0),
       slots: [{ snackPile: { quantity: 10 } }, { snackPile: { quantity: 10 } }, { snackPile: { quantity: 9 } }],
     });
     await expect(
@@ -740,11 +743,11 @@ describe('Snack machine commands against PostgreSQL', () => {
     await expect(
       respond(async () => insertMoney.execute(new InsertMoneyCommand(id, Money.Quarter))),
     ).resolves.toMatchObject({
-      moneyInTransaction: { amount: '¢25' },
+      moneyInTransaction: new Currency(0.25),
     });
     await expect(respond(async () => returnMoney.execute(new ReturnMoneyCommand(id)))).resolves.toMatchObject({
-      moneyInside: { amount: '$264.60' },
-      moneyInTransaction: { amount: '¢0' },
+      moneyInside: new Money(10, 10, 10, 11, 10, 10),
+      moneyInTransaction: new Currency(0),
     });
   });
 

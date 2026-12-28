@@ -4,7 +4,7 @@ import { PostgreSqlDriver } from '@mikro-orm/postgresql';
 import { Global, Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import { OutboxModule } from '@vending-machines/events/outbox';
-import { runMigrations } from '@vending-machines/shared/database';
+import { runMigrations, UnitOfWorkProvider } from '@vending-machines/shared/database';
 import type { AtmEnv } from '../../config/atm.env';
 import AtmEntity from './atm.entity';
 import { MikroOrmConfig } from './mikro-orm-app.config';
@@ -19,8 +19,8 @@ import MoneyLoadEntity from './money-load.entity';
     MikroOrmModule.forFeature([AtmEntity, MoneyLoadEntity]),
     OutboxModule,
   ],
-  providers: [AtmRepositoryProvider, MoneyLoadsProvider],
-  exports: [AtmRepositoryProvider, MoneyLoadsProvider],
+  providers: [UnitOfWorkProvider, AtmRepositoryProvider, MoneyLoadsProvider],
+  exports: [UnitOfWorkProvider, AtmRepositoryProvider, MoneyLoadsProvider],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(

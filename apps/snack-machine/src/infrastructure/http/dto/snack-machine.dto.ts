@@ -1,5 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { MoneyDto } from '@vending-machines/shared/nest';
+import type { SnackMachine } from '../../../domain/snack-machine';
 import { SlotDto } from './slot.dto';
 
 export class SnackMachineDto {
@@ -15,10 +16,10 @@ export class SnackMachineDto {
   @ApiProperty({ type: SlotDto, isArray: true })
   readonly slots!: SlotDto[];
 
-  constructor(id: string, moneyInside: MoneyDto, moneyInTransaction: MoneyDto, slots: SlotDto[]) {
-    this.id = id;
-    this.moneyInside = moneyInside;
-    this.moneyInTransaction = moneyInTransaction;
-    this.slots = slots;
+  constructor(snackMachine: SnackMachine) {
+    this.id = snackMachine.id.value;
+    this.moneyInside = new MoneyDto(snackMachine.moneyInside.amount);
+    this.moneyInTransaction = new MoneyDto(snackMachine.moneyInTransaction);
+    this.slots = snackMachine.slots.map((slot) => new SlotDto(slot));
   }
 }

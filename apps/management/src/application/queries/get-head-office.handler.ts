@@ -1,28 +1,20 @@
-import { NotFoundException } from '@nestjs/common';
 import { IQueryHandler, QueryHandler } from '@nestjs/cqrs';
-import { MoneyDto } from '@vending-machines/shared/nest';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
+import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { HeadOfficeDto } from '../../infrastructure/http/dto/head-office.dto';
 import { GetHeadOfficeQuery } from './get-head-office.query';
 
 @QueryHandler(GetHeadOfficeQuery)
-export class GetHeadOfficeHandler implements IQueryHandler<GetHeadOfficeQuery, HeadOfficeDto> {
+export class GetHeadOfficeHandler implements IQueryHandler<GetHeadOfficeQuery, HeadOffice> {
   constructor(private readonly headOfficeRepository: HeadOfficeRepository) {}
 
   async execute({ id }: GetHeadOfficeQuery) {
     const headOffice = await this.headOfficeRepository.findOne(id);
 
     if (!headOffice) {
-      throw new NotFoundException(`Head office with id ${id.value} not found`);
+      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
     }
 
-    return new HeadOfficeDto(
-      headOffice.id.value,
-      new MoneyDto(headOffice.balance),
-      new MoneyDto(headOffice.cash.amount),
-      headOffice.atmIds.map((atmId) => atmId.value),
-      headOffice.snackMachineIds.map((snackMachineId) => snackMachineId.value),
-      headOffice.expiresAt.toISOString(),
-    );
+    return headOffice;
   }
 }

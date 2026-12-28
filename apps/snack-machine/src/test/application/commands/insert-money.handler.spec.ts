@@ -1,7 +1,6 @@
-import { MikroORM } from '@mikro-orm/core';
-import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { InsertMoneyCommand } from '../../../application/commands/insert-money.command';
 import { InsertMoneyHandler } from '../../../application/commands/insert-money.handler';
 import type { SnackMachine } from '../../../domain/snack-machine';
@@ -28,11 +27,10 @@ describe('InsertMoneyHandler', () => {
   let handler: InsertMoneyHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         InsertMoneyHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
       ],
     }).compile();
@@ -50,12 +48,12 @@ describe('InsertMoneyHandler', () => {
       expect(repositoryMock.findOne).toHaveBeenCalledWith(id, { lock: true });
     });
 
-    it('should throw NotFoundException if SnackMachine not found', async () => {
+    it('should throw EntityNotFoundException if SnackMachine not found', async () => {
       repositoryMock.findOne.mockResolvedValueOnce(null);
       const id = snackMachine.id;
       const money = Money.Dollar;
 
-      await expect(handler.execute(new InsertMoneyCommand(id, money))).rejects.toThrow(NotFoundException);
+      await expect(handler.execute(new InsertMoneyCommand(id, money))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should call snackMachine.insertMoney', async () => {

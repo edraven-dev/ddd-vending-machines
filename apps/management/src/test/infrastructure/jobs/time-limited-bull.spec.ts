@@ -1,10 +1,10 @@
-import { MikroORM } from '@mikro-orm/core';
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
 import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
 import type { MockInstance } from 'vitest';
@@ -17,7 +17,7 @@ import {
   PRUNE_INBOX_QUEUE_NAME,
   RETRY_CASH_MOVES_QUEUE_NAME,
 } from '../../../infrastructure/jobs/bull.config';
-import { ManagementService } from '../../../infrastructure/jobs/management.service';
+import { JobSchedulerService } from '../../../infrastructure/jobs/job-scheduler.service';
 import { PruneHeadOfficesProcessor } from '../../../infrastructure/jobs/prune-head-offices.processor';
 import { PruneInboxProcessor } from '../../../infrastructure/jobs/prune-inbox.processor';
 import { RetryCashMovesProcessor } from '../../../infrastructure/jobs/retry-cash-moves.processor';
@@ -33,7 +33,7 @@ vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
 }));
 
-const providedByDatabaseModule: unknown[] = [MikroORM, HeadOfficeRepository, CashMoveRepository, Inbox];
+const providedByDatabaseModule: unknown[] = [UnitOfWork, HeadOfficeRepository, CashMoveRepository, Inbox];
 
 const ignore = (): void => undefined;
 
@@ -214,7 +214,7 @@ describe('Time-limited BullMQ', () => {
         ],
       })
         .useMocker((token) => (providedByDatabaseModule.includes(token) ? {} : undefined))
-        .overrideProvider(ManagementService)
+        .overrideProvider(JobSchedulerService)
         .useValue({})
         .compile();
       await module.init();

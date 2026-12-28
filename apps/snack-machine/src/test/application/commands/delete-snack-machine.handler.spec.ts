@@ -1,7 +1,7 @@
-import { MikroORM } from '@mikro-orm/core';
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, SnackMachineDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteSnackMachineCommand } from '../../../application/commands/delete-snack-machine.command';
 import { DeleteSnackMachineHandler } from '../../../application/commands/delete-snack-machine.handler';
 import { SnackMachine } from '../../../domain/snack-machine';
@@ -25,11 +25,10 @@ describe('DeleteSnackMachineHandler', () => {
   let handler: DeleteSnackMachineHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}), transactional } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeleteSnackMachineHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: SnackMachineRepository, useValue: repositoryMock },
       ],
     }).compile();

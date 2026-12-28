@@ -1,14 +1,14 @@
-import { MikroORM } from '@mikro-orm/core';
-import { GatewayTimeoutException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
+import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteHeadOfficeCommand } from '../../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../../application/commands/delete-head-office.handler';
+import { AtmGateway } from '../../../application/ports/atm.gateway';
+import { SnackMachineGateway } from '../../../application/ports/snack-machine.gateway';
 import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
-import { AtmProtoServiceClient } from '../../../infrastructure/grpc/atm-proto-service.client';
-import { SnackMachineProtoServiceClient } from '../../../infrastructure/grpc/snack-machine-proto-service.client';
 
 describe('DeleteHeadOfficeHandler', () => {
   const [firstAtmId, secondAtmId] = [Id.generate(), Id.generate()];
@@ -18,26 +18,32 @@ describe('DeleteHeadOfficeHandler', () => {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
     delete: vi.fn<HeadOfficeRepository['delete']>(),
   };
-  const atmClient = { deleteAtm: vi.fn<AtmProtoServiceClient['deleteAtm']>(async () => undefined) };
-  const snackMachineClient = {
-    deleteSnackMachine: vi.fn<SnackMachineProtoServiceClient['deleteSnackMachine']>(async () => undefined),
-  };
-  const failingFor = (failingId: Id, error: Error) => async (id: string) => {
-    if (id === failingId.value) {
+  const atmGateway = { delete: vi.fn<AtmGateway['delete']>(async () => undefined) };
+  const snackMachineGateway = { delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined) };
+  const failingFor = (failingId: Id, error: Error) => async (id: Id) => {
+    if (id.equals(failingId)) {
       throw error;
     }
   };
+  let inTransaction = false;
+  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+    inTransaction = true;
+    try {
+      return await callback();
+    } finally {
+      inTransaction = false;
+    }
+  });
   let handler: DeleteHeadOfficeHandler;
 
   beforeAll(async () => {
-    const orm = Object.setPrototypeOf({ em: { name: 'default', fork: () => ({}) } }, MikroORM.prototype);
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         DeleteHeadOfficeHandler,
-        { provide: MikroORM, useValue: orm },
+        { provide: UnitOfWork, useValue: { run: transactional } },
         { provide: HeadOfficeRepository, useValue: repository },
-        { provide: AtmProtoServiceClient, useValue: atmClient },
-        { provide: SnackMachineProtoServiceClient, useValue: snackMachineClient },
+        { provide: AtmGateway, useValue: atmGateway },
+        { provide: SnackMachineGateway, useValue: snackMachineGateway },
       ],
     }).compile();
 
@@ -65,12 +71,14 @@ describe('DeleteHeadOfficeHandler', () => {
       expect(repository.findOne).toHaveBeenCalledWith(headOffice.id);
     });
 
-    it('should throw NotFoundException and delete nothing if HeadOffice not found', async () => {
+    it('should throw EntityNotFoundException and delete nothing if HeadOffice not found', async () => {
       repository.findOne.mockResolvedValueOnce(null);
 
-      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toThrow(NotFoundException);
-      expect(atmClient.deleteAtm).not.toHaveBeenCalled();
-      expect(snackMachineClient.deleteSnackMachine).not.toHaveBeenCalled();
+      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toThrow(
+        EntityNotFoundException,
+      );
+      expect(atmGateway.delete).not.toHaveBeenCalled();
+      expect(snackMachineGateway.delete).not.toHaveBeenCalled();
       expect(repository.delete).not.toHaveBeenCalled();
     });
 
@@ -82,11 +90,8 @@ describe('DeleteHeadOfficeHandler', () => {
 
       await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
 
-      expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[firstAtmId.value], [secondAtmId.value]]);
-      expect(snackMachineClient.deleteSnackMachine.mock.calls).toStrictEqual([
-        [firstSnackMachineId.value],
-        [secondSnackMachineId.value],
-      ]);
+      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId]]);
+      expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[firstSnackMachineId], [secondSnackMachineId]]);
       expect(repository.delete.mock.calls).toStrictEqual([[headOffice]]);
       expect(eventsWhenDeleted).toStrictEqual([expect.any(HeadOfficeDeletedEvent)]);
       expect(eventsWhenDeleted).toMatchObject([{ aggregateId: headOffice.id.value }]);
@@ -94,7 +99,7 @@ describe('DeleteHeadOfficeHandler', () => {
 
     it('should delete the head office only once every machine delete has finished', async () => {
       let finishAtmDelete: () => void = () => undefined;
-      atmClient.deleteAtm.mockReturnValueOnce(
+      atmGateway.delete.mockReturnValueOnce(
         new Promise<void>((resolve) => {
           finishAtmDelete = resolve;
         }),
@@ -110,39 +115,62 @@ describe('DeleteHeadOfficeHandler', () => {
       expect(repository.delete).toHaveBeenCalledOnce();
     });
 
+    it('should delete the machines outside of the transactions that find and delete the head office', async () => {
+      const calls: { call: string; inTransaction: boolean }[] = [];
+      repository.findOne.mockImplementationOnce(async () => {
+        calls.push({ call: 'findOne', inTransaction });
+        return headOffice;
+      });
+      atmGateway.delete.mockImplementation(async () => {
+        calls.push({ call: 'deleteAtm', inTransaction });
+      });
+      snackMachineGateway.delete.mockImplementation(async () => {
+        calls.push({ call: 'deleteSnackMachine', inTransaction });
+      });
+      repository.delete.mockImplementationOnce(async () => {
+        calls.push({ call: 'delete', inTransaction });
+      });
+
+      await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
+
+      expect(transactional).toHaveBeenCalledTimes(2);
+      expect(calls).toEqual([
+        { call: 'findOne', inTransaction: true },
+        { call: 'deleteAtm', inTransaction: false },
+        { call: 'deleteAtm', inTransaction: false },
+        { call: 'deleteSnackMachine', inTransaction: false },
+        { call: 'deleteSnackMachine', inTransaction: false },
+        { call: 'delete', inTransaction: true },
+      ]);
+    });
+
     it('should rethrow a failed ATM delete and keep the head office, after still deleting every other machine', async () => {
       const error = new ServiceUnavailableException();
-      atmClient.deleteAtm.mockImplementation(failingFor(firstAtmId, error));
+      atmGateway.delete.mockImplementation(failingFor(firstAtmId, error));
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
-      expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[firstAtmId.value], [secondAtmId.value]]);
-      expect(snackMachineClient.deleteSnackMachine.mock.calls).toStrictEqual([
-        [firstSnackMachineId.value],
-        [secondSnackMachineId.value],
-      ]);
+      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId]]);
+      expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[firstSnackMachineId], [secondSnackMachineId]]);
       expect(repository.delete).not.toHaveBeenCalled();
       expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
     });
 
     it('should rethrow a failed snack machine delete and keep the head office, after still deleting every other machine', async () => {
       const error = new GatewayTimeoutException();
-      snackMachineClient.deleteSnackMachine.mockImplementation(failingFor(secondSnackMachineId, error));
+      snackMachineGateway.delete.mockImplementation(failingFor(secondSnackMachineId, error));
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
-      expect(atmClient.deleteAtm.mock.calls).toStrictEqual([[firstAtmId.value], [secondAtmId.value]]);
-      expect(snackMachineClient.deleteSnackMachine.mock.calls).toStrictEqual([
-        [firstSnackMachineId.value],
-        [secondSnackMachineId.value],
-      ]);
+      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId]]);
+      expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[firstSnackMachineId], [secondSnackMachineId]]);
       expect(repository.delete).not.toHaveBeenCalled();
       expect(headOffice.getUncommittedEvents()).toStrictEqual([]);
     });
 
     it('should wait for every machine delete before failing', async () => {
       const error = new ServiceUnavailableException();
-      atmClient.deleteAtm.mockRejectedValueOnce(error);
+      atmGateway.delete.mockRejectedValueOnce(error);
       let finishSnackMachineDelete: () => void = () => undefined;
-      snackMachineClient.deleteSnackMachine.mockReturnValueOnce(
+      snackMachineGateway.delete.mockReturnValueOnce(
         new Promise<void>((resolve) => {
           finishSnackMachineDelete = resolve;
         }),
@@ -162,10 +190,8 @@ describe('DeleteHeadOfficeHandler', () => {
 
     it('should rethrow the first failure in machine order, ATMs first, if several machine deletes fail', async () => {
       const atmError = new ServiceUnavailableException();
-      atmClient.deleteAtm.mockImplementation(failingFor(secondAtmId, atmError));
-      snackMachineClient.deleteSnackMachine.mockImplementation(
-        failingFor(firstSnackMachineId, new GatewayTimeoutException()),
-      );
+      atmGateway.delete.mockImplementation(failingFor(secondAtmId, atmError));
+      snackMachineGateway.delete.mockImplementation(failingFor(firstSnackMachineId, new GatewayTimeoutException()));
 
       await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(atmError);
       expect(repository.delete).not.toHaveBeenCalled();

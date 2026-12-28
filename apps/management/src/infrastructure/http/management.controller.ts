@@ -27,8 +27,8 @@ export class ManagementController {
   @ApiOperation({ summary: 'Get head office by id', description: 'Returns head office by id' })
   @ApiOkResponse({ type: HeadOfficeDto })
   @ApiNotFoundResponse()
-  getById(@Param('id', { schema: idSchema }) id: Id): Promise<HeadOfficeDto> {
-    return this.queryBus.execute(new GetHeadOfficeQuery(id));
+  async getById(@Param('id', { schema: idSchema }) id: Id): Promise<HeadOfficeDto> {
+    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
   }
 
   @Post()
@@ -38,9 +38,8 @@ export class ManagementController {
   })
   @ApiCreatedResponse({ type: HeadOfficeDto })
   async create(): Promise<HeadOfficeDto> {
-    const id = Id.generate();
-    await this.commandBus.execute(new CreateHeadOfficeCommand(id, Id.generate(), Id.generate()));
-    return this.queryBus.execute(new GetHeadOfficeQuery(id));
+    const command = new CreateHeadOfficeCommand(Id.generate(), Id.generate(), Id.generate());
+    return new HeadOfficeDto(await this.commandBus.execute(command));
   }
 
   @Post(':id/load-cash-to-atm/:atmId')
@@ -54,7 +53,7 @@ export class ManagementController {
     @Param('atmId', { schema: idSchema }) atmId: Id,
   ): Promise<HeadOfficeDto> {
     await this.commandBus.execute(new LoadCashToAtmCommand(id, atmId));
-    return this.queryBus.execute(new GetHeadOfficeQuery(id));
+    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
   }
 
   @Post(':id/unload-cash-from-snack-machine/:snackMachineId')
@@ -68,6 +67,6 @@ export class ManagementController {
     @Param('snackMachineId', { schema: idSchema }) snackMachineId: Id,
   ): Promise<HeadOfficeDto> {
     await this.commandBus.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-    return this.queryBus.execute(new GetHeadOfficeQuery(id));
+    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
   }
 }
