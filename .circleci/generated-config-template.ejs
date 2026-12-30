@@ -100,7 +100,8 @@ jobs:
       - image: postgres:19.0-alpine
         environment:
           POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
+          POSTGRES_PASSWORD: postgres<% if (integration_projects[i].id === 'management') { %>
+      - image: valkey/valkey:9.2.2-alpine<% } %>
     steps:
       - checkout_and_install
       - run:

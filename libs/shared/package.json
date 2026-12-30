@@ -27,6 +27,7 @@
     "@nestjs/microservices": "catalog:",
     "@nestjs/platform-express": "catalog:",
     "@nestjs/swagger": "catalog:",
+    "@opentelemetry/api": "catalog:",
     "@vending-machines/config": "workspace:*",
     "currency.js": "catalog:",
     "reflect-metadata": "catalog:",

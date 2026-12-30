@@ -3,7 +3,9 @@ import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { MikroORM } from '@mikro-orm/postgresql';
 import { Test } from '@nestjs/testing';
+import { trace } from '@opentelemetry/api';
 import { Id, Money } from '@vending-machines/shared';
+import { recordSpans } from '../../../../../../tools/vitest/record-spans';
 import { CashMove, CashMoveKind } from '../../../domain/cash-move';
 import CashMoveEntity from '../../../infrastructure/persistence/cash-move.entity';
 import { CashMoveMapper } from '../../../infrastructure/persistence/cash-move.mapper';
@@ -33,6 +35,7 @@ const anEntityOf = (move: CashMove): CashMoveEntity =>
   orm.em.fork().create(CashMoveEntity, CashMoveMapper.toPersistence(move));
 
 describe('MikroOrmCashMoveRepository', () => {
+  recordSpans();
   const entityManager = {
     flush: vi.fn<EntityManager['flush']>(),
     getReference: vi.fn<EntityManager['getReference']>(),
@@ -126,19 +129,24 @@ describe('MikroOrmCashMoveRepository', () => {
   });
 
   describe('#save', () => {
-    it('should create the move when it is not stored yet, then flush', async () => {
+    it('should create the move with the current trace when it is not stored yet, then flush', async () => {
       const move = aMove();
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
       const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new CashMoveEntity());
 
-      await repository.save(move);
+      const { traceId, spanId } = await trace.getTracer('spec').startActiveSpan('request', async (span) => {
+        await repository.save(move);
+        return span.spanContext();
+      });
 
-      expect(create.mock.calls).toStrictEqual([[CashMoveMapper.toPersistence(move)]]);
+      expect(create.mock.calls).toStrictEqual([
+        [{ ...CashMoveMapper.toPersistence(move), traceContext: { traceparent: `00-${traceId}-${spanId}-01` } }],
+      ]);
       expect(entityManager.flush).toHaveBeenCalledOnce();
       expect(create.mock.invocationCallOrder[0]).toBeLessThan(entityManager.flush.mock.invocationCallOrder[0]);
     });
 
-    it('should assign the move to the stored entity, then flush', async () => {
+    it('should assign the move without another trace to the stored entity, then flush', async () => {
       const move = aMove();
       const entity = anEntityOf(move);
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => entity);

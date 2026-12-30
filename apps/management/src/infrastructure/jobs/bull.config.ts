@@ -21,6 +21,8 @@ export class BullConfig implements SharedBullConfigurationFactory, RegisterQueue
       connection: {
         host: this.config.get('REDIS_HOST', { infer: true }),
         port: this.config.get('REDIS_PORT', { infer: true }),
+        // The integration specs run jobs, so these are never the ones of the app
+        db: this.config.get('NODE_ENV', { infer: true }) === 'test' ? 1 : 0,
       },
     };
   }

@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { context, propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import type { AmqpConnectionManager, ChannelWrapper } from 'amqp-connection-manager';
 import type { Channel, Options } from 'amqplib';
 import { closeConnection, openConnection } from './amqp-connection';
@@ -73,19 +74,30 @@ export class AmqpPublisher {
     if (!channel || this.closing) {
       throw new Error(`Publishing ${routingKey} failed: the publisher is ${this.closing ? 'closed' : 'not open'}`);
     }
+    const span = trace.getTracer('events').startSpan(`publish ${routingKey}`, {
+      kind: SpanKind.PRODUCER,
+      attributes: { 'messaging.system': 'rabbitmq' },
+    });
+    // After an outage, the client sends the message again with the same headers, but outside of the trace
+    const headers = { ...properties.headers };
+    propagation.inject(trace.setSpan(context.active(), span), headers);
     const publishing = channel.publish(EXCHANGE_NAME, routingKey, content, {
       persistent: true,
       contentType: 'application/json',
       appId: this.options.appName,
       ...properties,
+      headers,
     });
     this.pending.add(publishing);
     try {
       await publishing;
     } catch (error) {
-      const message = `Publishing ${routingKey} failed: ${messageOf(error)}`;
+      const reason = messageOf(error);
+      span.setStatus({ code: SpanStatusCode.ERROR, message: reason });
+      const message = `Publishing ${routingKey} failed: ${reason}`;
       throw isNack(error) ? new PublishRefusedError(message, { cause: error }) : new Error(message, { cause: error });
     } finally {
+      span.end();
       this.pending.delete(publishing);
     }
   }

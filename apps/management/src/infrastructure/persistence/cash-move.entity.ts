@@ -1,6 +1,6 @@
 import { BaseEntity, type Rel } from '@mikro-orm/core';
 import { Embedded, Entity, Index, ManyToOne, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
-import { MoneyEmbeddable } from '@vending-machines/shared/database';
+import { MoneyEmbeddable, type TraceContext } from '@vending-machines/shared/database';
 import type { CashMoveKind } from '../../domain/cash-move';
 import HeadOfficeEntity from './head-office.entity';
 
@@ -27,4 +27,7 @@ export default class CashMoveEntity extends BaseEntity {
   @Index()
   @Property({ type: 'datetime' })
   lastAttemptAt!: Date;
+
+  @Property({ type: 'jsonb', nullable: true })
+  traceContext?: TraceContext | null;
 }

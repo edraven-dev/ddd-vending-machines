@@ -245,6 +245,7 @@
                   "**/node_modules/**",
                   "**/*.module*",
                   "**/main",
+                  "**/bootstrap",
                   "!@nestjs/common",
                   "!@nestjs/cqrs",
                   "!@vending-machines/shared",

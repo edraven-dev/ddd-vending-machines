@@ -30,6 +30,8 @@ this.config.get('GRPC_URL', { infer: true });
 
 Lint refuses `process.env`. Code that runs outside Nest, such as the MikroORM CLI configs, parses it with the schema instead and is listed as an exception in `.oxlintrc.json`.
 
+The schema doesn't have `NEST_LOG_LEVEL` and the `OTEL_*` variables. Nest and OpenTelemetry read those themselves, and a wrong one doesn't stop the app.
+
 A test imports `ConfigModule.forRoot(atmEnv)`, or provides `new ConfigService<AtmEnv, true>({ … })` with every value the tested code reads, because that one knows no defaults.
 
 ## Relating limits

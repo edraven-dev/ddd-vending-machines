@@ -10,6 +10,7 @@ import {
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared/nest';
+import { TelemetryShutdown } from '@vending-machines/telemetry';
 import { type SnackMachineEnv, snackMachineEnv } from './config/snack-machine.env';
 import { DatabaseModule } from './infrastructure/persistence/database.module';
 import { SnackMachineModule } from './snack-machine.module';
@@ -30,7 +31,7 @@ import { SnackMachineModule } from './snack-machine.module';
     SnackMachineModule,
     HealthModule.forRoot([]),
   ],
-  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger],
+  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger, TelemetryShutdown],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

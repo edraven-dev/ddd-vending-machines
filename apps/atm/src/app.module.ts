@@ -10,6 +10,7 @@ import {
   LoggerMiddleware,
   ValidationProvider,
 } from '@vending-machines/shared/nest';
+import { TelemetryShutdown } from '@vending-machines/telemetry';
 import { AtmModule } from './atm.module';
 import { type AtmEnv, atmEnv } from './config/atm.env';
 import { DatabaseModule } from './infrastructure/persistence/database.module';
@@ -30,7 +31,7 @@ import { DatabaseModule } from './infrastructure/persistence/database.module';
     AtmModule,
     HealthModule.forRoot([]),
   ],
-  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger],
+  providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger, TelemetryShutdown],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

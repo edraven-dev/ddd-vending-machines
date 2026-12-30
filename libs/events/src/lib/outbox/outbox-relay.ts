@@ -1,5 +1,6 @@
 import { type EntityManager, LockMode, MikroORM } from '@mikro-orm/core';
 import { BeforeApplicationShutdown, Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { continueTrace } from '@vending-machines/shared/database';
 import { closeWithin } from '@vending-machines/shared/shutdown';
 import { AmqpService } from '../amqp/amqp.service';
 import { messageOf } from '../amqp/amqp.util';
@@ -130,7 +131,7 @@ export class OutboxRelay implements OnApplicationBootstrap, BeforeApplicationShu
 
   private async publish(row: OutboxEntity): Promise<void> {
     const { routingKey, content, properties } = toOutboxMessage(row);
-    await this.amqpService.publish(routingKey, content, properties);
+    await continueTrace(row.traceContext, () => this.amqpService.publish(routingKey, content, properties));
   }
 
   private reportRefusal(refusal: string | undefined): void {

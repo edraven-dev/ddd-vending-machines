@@ -13,13 +13,9 @@ export class PruneHeadOfficesProcessor extends WorkerHost {
     super();
   }
 
-  async process(): Promise<void> {
-    await this.pruneHeadOfficesService.pruneExpired();
-  }
-
-  @OnWorkerEvent('active')
-  onActive(job: Job): void {
+  async process(job: Job): Promise<void> {
     this.logger.debug(`Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)}...`);
+    await this.pruneHeadOfficesService.pruneExpired();
   }
 
   @OnWorkerEvent('failed')

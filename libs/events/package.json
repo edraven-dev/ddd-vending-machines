@@ -26,6 +26,7 @@
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/terminus": "catalog:",
+    "@opentelemetry/api": "catalog:",
     "@vending-machines/health": "workspace:*",
     "@vending-machines/shared": "workspace:*",
     "amqp-connection-manager": "catalog:",
@@ -37,6 +38,7 @@
   },
   "devDependencies": {
     "@nestjs/testing": "catalog:",
+    "@opentelemetry/sdk-metrics": "catalog:",
     "@types/node": "catalog:",
     "@vending-machines/config": "workspace:*",
     "@vending-machines/logger": "workspace:*",

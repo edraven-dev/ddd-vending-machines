@@ -68,8 +68,6 @@ export const nestApp = ({ protos = [] }: NestAppOptions = {}) =>
         ...options,
         transform: { ...options.transform, decorator: { legacy: true, emitDecoratorMetadata: true } },
       }),
-      // One file.
-      outputOptions: { codeSplitting: false },
       plugins: [
         {
           name: 'vending-machines:declared-dependencies',

@@ -1,6 +1,8 @@
 import { EntityManager } from '@mikro-orm/core';
 import { Test } from '@nestjs/testing';
+import { trace } from '@opentelemetry/api';
 import { Id } from '@vending-machines/shared';
+import { recordSpans } from '../../../../tools/vitest/record-spans';
 import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { MikroOrmOutbox } from '../lib/outbox/mikro-orm-outbox';
@@ -10,6 +12,7 @@ import { OutboxEntity } from '../lib/outbox/outbox.entity';
 class PlainEvent {}
 
 describe('MikroOrmOutbox', () => {
+  recordSpans();
   const entityManager = {
     create: vi.fn<(entityName: typeof OutboxEntity, data: OutboxRecord, options: { persist: boolean }) => void>(),
   };
@@ -45,8 +48,19 @@ describe('MikroOrmOutbox', () => {
       outbox.persist([balanceChanged, moneyLoaded]);
 
       expect(entityManager.create.mock.calls).toStrictEqual([
-        [OutboxEntity, toOutboxRecord(balanceChanged), { persist: true }],
-        [OutboxEntity, toOutboxRecord(moneyLoaded), { persist: true }],
+        [OutboxEntity, { ...toOutboxRecord(balanceChanged), traceContext: {} }, { persist: true }],
+        [OutboxEntity, { ...toOutboxRecord(moneyLoaded), traceContext: {} }, { persist: true }],
+      ]);
+    });
+
+    it('should keep the trace that the events belong to', () => {
+      const { traceId, spanId } = trace.getTracer('spec').startActiveSpan('request', (span) => {
+        outbox.persist([aMoneyLoadedEvent()]);
+        return span.spanContext();
+      });
+
+      expect(entityManager.create.mock.calls).toMatchObject([
+        [OutboxEntity, { traceContext: { traceparent: `00-${traceId}-${spanId}-01` } }, { persist: true }],
       ]);
     });
 

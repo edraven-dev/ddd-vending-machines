@@ -16,7 +16,7 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       exclude: [
         'src/**/*.module.ts',
-        'src/main.ts',
+        'src/{main,bootstrap}.ts',
         'src/**/index.ts',
         'src/infrastructure/persistence/{load-env,mikro-orm-*.config}.ts',
         'src/infrastructure/persistence/migrations/**',

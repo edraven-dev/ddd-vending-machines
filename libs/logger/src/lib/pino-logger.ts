@@ -1,4 +1,5 @@
 import { ConsoleLogger, type LogLevel } from '@nestjs/common';
+import { isSpanContextValid, trace } from '@opentelemetry/api';
 import { stripVTControlCharacters } from 'node:util';
 import { type Level, type Logger, pino } from 'pino';
 import { prettyFactory } from 'pino-pretty';
@@ -10,6 +11,11 @@ const PINO_LEVELS: Record<LogLevel, Level> = {
   warn: 'warn',
   error: 'error',
   fatal: 'fatal',
+};
+
+const traceFields = () => {
+  const span = trace.getActiveSpan()?.spanContext();
+  return span && isSpanContextValid(span) ? { trace_id: span.traceId, span_id: span.spanId } : {};
 };
 
 export interface LogOutput {
@@ -26,7 +32,8 @@ export class PinoLogger extends ConsoleLogger {
     super({ json: true });
     this.readable = output.isTTY === true;
     const prettify = prettyFactory({
-      ignore: 'pid,hostname,context',
+      ignore: 'pid,hostname,context,trace_id,span_id',
+      customPrettifiers: { params: (params) => JSON.stringify(params) },
       // Without a function, pino-pretty breaks the colours in a message, e.g. those of MikroORM's SQL
       messageFormat: ({ msg }) => String(msg),
     });
@@ -44,6 +51,7 @@ export class PinoLogger extends ConsoleLogger {
         level: 'trace',
         timestamp: pino.stdTimeFunctions.isoTime,
         formatters: { level: (level) => ({ level }) },
+        mixin: traceFields,
         serializers: {
           err: serializeError,
           params: (params: Record<string, unknown>) =>

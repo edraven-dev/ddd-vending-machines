@@ -1,16 +1,21 @@
+import { EntityManager } from '@mikro-orm/core';
 import { BullModule } from '@nestjs/bullmq';
 import { GatewayTimeoutException, Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { trace } from '@opentelemetry/api';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { EventEmitter } from 'node:events';
 import type { MockInstance } from 'vitest';
+import { recordSpans } from '../../../../../../tools/vitest/record-spans';
 import { CashMovesService } from '../../../application/cash-moves.service';
 import { CashMove, CashMoveKind } from '../../../domain/cash-move';
 import { RetryCashMovesProcessor } from '../../../infrastructure/jobs/retry-cash-moves.processor';
+import CashMoveEntity from '../../../infrastructure/persistence/cash-move.entity';
 
 describe('RetryCashMovesProcessor', () => {
+  recordSpans();
   const lastAttemptAt = new Date('2026-12-10T11:59:00.000Z');
   const now = new Date('2026-12-10T12:00:00.000Z');
   const moves = [
@@ -35,6 +40,9 @@ describe('RetryCashMovesProcessor', () => {
     claim: vi.fn<CashMovesService['claim']>(async (id) => claimed.find((move) => move.id.equals(id)) ?? null),
     run: vi.fn<CashMovesService['run']>(async () => undefined),
   };
+  const findRow = vi.fn<
+    (entity: typeof CashMoveEntity, where: { id: string }) => Promise<Pick<CashMoveEntity, 'traceContext'> | null>
+  >(async () => null);
   let processor: RetryCashMovesProcessor;
   let log: MockInstance<typeof Logger.log>;
 
@@ -45,7 +53,11 @@ describe('RetryCashMovesProcessor', () => {
     BullModule.workerClass = EventEmitter;
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule, BullModule.forRoot({ connection: {} }), BullModule.registerQueue()],
-      providers: [RetryCashMovesProcessor, { provide: CashMovesService, useValue: cashMovesService }],
+      providers: [
+        RetryCashMovesProcessor,
+        { provide: CashMovesService, useValue: cashMovesService },
+        { provide: EntityManager, useValue: { fork: () => ({ findOne: findRow }) } },
+      ],
     }).compile();
     await module.init();
 
@@ -91,6 +103,20 @@ describe('RetryCashMovesProcessor', () => {
       expect(steps).toStrictEqual(
         moves.flatMap(({ id }) => [`claim ${id.value}`, `start ${id.value}`, `end ${id.value}`]),
       );
+    });
+
+    it('should run a move in the trace of the request that started it', async () => {
+      const traceId = '0af7651916cd43dd8448eb211c80319c';
+      findRow.mockResolvedValueOnce({ traceContext: { traceparent: `00-${traceId}-b7ad6b7169203331-01` } });
+      const ranIn: (string | undefined)[] = [];
+      cashMovesService.run.mockImplementation(async () => {
+        ranIn.push(trace.getActiveSpan()?.spanContext().traceId);
+      });
+
+      await processor.process();
+
+      expect(findRow.mock.calls).toStrictEqual(moves.map(({ id }) => [CashMoveEntity, { id: id.value }]));
+      expect(ranIn).toStrictEqual([traceId, undefined, undefined]);
     });
 
     it('should skip a move that cannot be claimed and still run the next ones', async () => {

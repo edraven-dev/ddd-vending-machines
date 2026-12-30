@@ -5,6 +5,7 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
+    globalSetup: [`${import.meta.dirname}/../../libs/events/src/test/integration/support/global-setup.ts`],
     setupFiles: [`${import.meta.dirname}/logger.setup.ts`],
     include: ['src/**/*.int-spec.ts'],
     // The specs empty their database. From the shell, NODE_ENV could make it the one of the app, and DB_NAME the same

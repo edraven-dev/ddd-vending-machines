@@ -1,8 +1,10 @@
 import { ChangeSetType, LockMode, MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { trace } from '@opentelemetry/api';
 import { LoggerModule } from '@vending-machines/logger';
 import type { Mock, MockInstance } from 'vitest';
+import { recordSpans } from '../../../../tools/vitest/record-spans';
 import { AmqpService } from '../lib/amqp/amqp.service';
 import { type Deferred, deferred } from '../lib/amqp/amqp.util';
 import { PublishRefusedError } from '../lib/amqp/publish-refused.error';
@@ -23,6 +25,7 @@ const connectionLost = 'Connection terminated unexpectedly';
 const aRefusal = () => new PublishRefusedError('Publishing event.atm.created failed: message nacked');
 
 describe('OutboxRelay', () => {
+  recordSpans();
   let table: FakeOutboxTable;
   let amqpService: { publish: Mock<AmqpService['publish']> };
   let testingModule: TestingModule | undefined;
@@ -109,6 +112,21 @@ describe('OutboxRelay', () => {
 
       expect(table.batchStarts).toStrictEqual([0]);
       expect(table.statements).toStrictEqual(['begin', 'select', 'delete 1, 2', 'commit']);
+    });
+
+    it('should publish each event in the trace it was recorded in', async () => {
+      const [first] = table.insert(1, 2);
+      first.traceContext = { traceparent: '00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01' };
+      const publishedIn: (string | undefined)[] = [];
+      amqpService.publish.mockImplementation(async () => {
+        publishedIn.push(trace.getActiveSpan()?.spanContext().traceId);
+      });
+      const relay = await createRelay();
+
+      relay.onApplicationBootstrap();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(publishedIn).toStrictEqual(['0af7651916cd43dd8448eb211c80319c', undefined]);
     });
 
     it('should be woken when a commit staged events', async () => {

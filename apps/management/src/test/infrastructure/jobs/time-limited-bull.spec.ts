@@ -1,13 +1,16 @@
+import { EntityManager } from '@mikro-orm/core';
 import { BullModule, getQueueToken, type WorkerHost } from '@nestjs/bullmq';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { type SpanContext, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ConfigModule } from '@vending-machines/config';
 import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { UnitOfWork } from '@vending-machines/shared/application';
-import { Queue, Worker } from 'bullmq';
+import { Job, type Processor, Queue, Worker } from 'bullmq';
 import { once } from 'node:events';
 import type { MockInstance } from 'vitest';
+import { recordSpans } from '../../../../../../tools/vitest/record-spans';
 import { managementEnv } from '../../../config/management.env';
 import { CashMoveRepository } from '../../../domain/cash-move.repository';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
@@ -33,7 +36,13 @@ vi.mock('@nestjs/microservices', async (importOriginal) => ({
   ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
 }));
 
-const providedByDatabaseModule: unknown[] = [UnitOfWork, HeadOfficeRepository, CashMoveRepository, Inbox];
+const providedByDatabaseModule: unknown[] = [
+  UnitOfWork,
+  HeadOfficeRepository,
+  CashMoveRepository,
+  Inbox,
+  EntityManager,
+];
 
 const ignore = (): void => undefined;
 
@@ -160,6 +169,57 @@ describe('Time-limited BullMQ', () => {
     await worker.close(true);
 
     expect(close.mock.calls).toStrictEqual([[true]]);
+  });
+
+  describe('running a job', () => {
+    const spans = recordSpans();
+
+    const run = async (processor: Processor, onFailed: () => void = ignore): Promise<void> => {
+      const worker = new TimeLimitedWorker('jobs', processor, { ...workerOptions, autorun: false });
+      worker.on('failed', onFailed);
+      const job = new Job(new TimeLimitedQueue('jobs', { connection: refused, logger: Logger }), 'prune', null);
+      vi.spyOn(job, 'moveToCompleted').mockResolvedValue(undefined);
+      vi.spyOn(job, 'moveToFailed').mockResolvedValue(undefined);
+      await worker.processJob(job, 'token');
+    };
+
+    it('should give each run a trace of its own', async () => {
+      let ranIn: SpanContext | undefined;
+
+      await trace.getTracer('spec').startActiveSpan('earlier run', () =>
+        run(async () => {
+          ranIn = trace.getActiveSpan()?.spanContext();
+        }),
+      );
+
+      const [span] = spans.getFinishedSpans();
+      expect(span).toMatchObject({
+        name: 'process prune',
+        kind: SpanKind.CONSUMER,
+        attributes: { 'messaging.system': 'bullmq' },
+        status: { code: SpanStatusCode.UNSET },
+      });
+      expect(span.parentSpanContext).toBeUndefined();
+      expect(ranIn).toStrictEqual(span.spanContext());
+    });
+
+    it('should mark the span of a failed run without the text of the error, and report the failure in the same trace', async () => {
+      let reportedIn: SpanContext | undefined;
+
+      await run(
+        async () => {
+          throw new TypeError('Key (id)=(1) already exists');
+        },
+        () => {
+          reportedIn = trace.getActiveSpan()?.spanContext();
+        },
+      );
+
+      const [span] = spans.getFinishedSpans();
+      expect(span.status).toStrictEqual({ code: SpanStatusCode.ERROR });
+      expect(span.attributes).toMatchObject({ 'error.type': 'TypeError' });
+      expect(reportedIn).toStrictEqual(span.spanContext());
+    });
   });
 
   describe('while Redis is unreachable', () => {

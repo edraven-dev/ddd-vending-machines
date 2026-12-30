@@ -1,7 +1,9 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
+import { recordSpans } from '../../../../tools/vitest/record-spans';
 import { AmqpPublisher } from '../lib/amqp/amqp-publisher';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
@@ -34,6 +36,7 @@ const exchangeDeclarations = [
 ];
 
 describe('AmqpPublisher', () => {
+  const spans = recordSpans();
   let publisher: AmqpPublisher;
   let logInfo: MockInstance<typeof Logger.log>;
   let logWarn: MockInstance<typeof Logger.warn>;
@@ -205,8 +208,42 @@ describe('AmqpPublisher', () => {
           messageId: 'event-1',
           type: 'atm.created',
           timestamp: 1_796_724_000,
+          headers: { traceparent: expect.any(String) },
         },
       );
+    });
+
+    it('should pass the trace of the caller on in the headers', async () => {
+      await openAndConnect();
+
+      const caller = await trace.getTracer('spec').startActiveSpan('caller', async (span) => {
+        await publisher.publish('event.atm.created', Buffer.from('{}'), { headers: { own: 'header' } });
+        return span.spanContext();
+      });
+
+      const [span] = spans.getFinishedSpans();
+      expect(span).toMatchObject({
+        name: 'publish event.atm.created',
+        kind: SpanKind.PRODUCER,
+        parentSpanContext: caller,
+        attributes: { 'messaging.system': 'rabbitmq' },
+        status: { code: SpanStatusCode.UNSET },
+      });
+      const [[, , , properties]] = lastConnection().wrapper.publish.mock.calls;
+      expect(properties?.headers).toStrictEqual({
+        own: 'header',
+        traceparent: `00-${caller.traceId}-${span.spanContext().spanId}-01`,
+      });
+    });
+
+    it('should mark the span as failed, with the reason', async () => {
+      await openAndConnect();
+      lastConnection().wrapper.publish.mockRejectedValueOnce(new Error('timeout'));
+
+      await expect(publisher.publish('event.atm.created', Buffer.from('{}'))).rejects.toThrow('timeout');
+
+      const [span] = spans.getFinishedSpans();
+      expect(span.status).toStrictEqual({ code: SpanStatusCode.ERROR, message: 'timeout' });
     });
 
     it.each(['timeout', 'message nacked', 'channel closed'])(

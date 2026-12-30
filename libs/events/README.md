@@ -50,6 +50,8 @@ The relay publishes the rows after their transaction commits: at once, woken by 
 
 The routing key is `event.<eventType>`; the message id is the event id, the message type is the event type, and the timestamp is the event's, in seconds. The body is the event as extended JSON: `eventId`, `eventType`, `schemaVersion`, `timestamp`, `aggregateId`, `aggregateType` and `payload`.
 
+The row also keeps the [trace](../../README.md#traces-and-metrics) of the request in `trace_context`. The event is published in it and carries it in its `traceparent` header, so that its handlers belong to the same trace, however long it waited.
+
 Each event class declares a static `eventType`, `schemaVersion` and zod `payloadSchema`; the constructor refuses a payload the schema rejects.
 
 ### Schema versions
@@ -111,7 +113,7 @@ The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue o
 ## Operating
 
 - Watch the `*.dlx` queues and `q.unrouted`. A full `*.dlx` queue loses its oldest message with every new one, and RabbitMQ logs nothing. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
-- Watch the outbox of each publishing app (the atm, snack-machine and management databases): `select count(*) as pending, count(retry_at) as refused, min(occurred_at) as oldest from outbox;`. It is empty at rest. While it grows with RabbitMQ up, the relay logs the reason. For refused events that is `The broker refused n of m events, retrying them in … ms: <reason>`, at most once every 5 minutes. For anything else it is `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
+- Watch the outbox of each publishing app (atm, snack-machine and management) with the metrics `outbox.events.pending`, `outbox.events.refused` and `outbox.events.oldest_age`. It is empty at rest. While it grows with RabbitMQ up, the relay logs the reason. For refused events that is `The broker refused n of m events, retrying them in … ms: <reason>`, at most once every 5 minutes. For anything else it is `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
 - An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox and is published again every `maxRetryDelayMs`. It holds back no other event. Fix the cause and it goes out on its own; deleting its row drops the event.
 - Watch each queue's depth against its limit. A full queue means its consumer is down or too slow; a growing `q.unrouted` means `q.event-store` is missing.
 - management prunes inbox records older than 30 days once a day (`PRUNE_INBOX_CRON`, default `0 3 * * *`) through `Inbox.prune(olderThan, limit)`, in batches of 10,000. Move dead letters back within those 30 days: a redriven duplicate whose record was already pruned would be applied a second time.

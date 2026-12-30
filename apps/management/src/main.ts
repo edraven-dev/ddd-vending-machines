@@ -1,30 +1,11 @@
-import { NestFactory } from '@nestjs/core';
-import { ConfigService } from '@vending-machines/config';
+import { GrpcInstrumentation } from '@opentelemetry/instrumentation-grpc';
 import { logCrashes, PinoLogger } from '@vending-machines/logger';
-import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+import { startTelemetry, stopTelemetry } from '@vending-machines/telemetry';
 
-import { AppModule } from './app.module';
-import type { ManagementEnv } from './config/management.env';
-import { createSwaggerConfig } from './infrastructure/http/swagger.config';
+const logger = new PinoLogger();
+logCrashes(logger, stopTelemetry);
+startTelemetry('management', logger, { '@grpc/grpc-js': new GrpcInstrumentation() });
 
-async function bootstrap() {
-  const logger = new PinoLogger();
-  logCrashes(logger);
-  const adapter = new GracefulExpressAdapter(logger);
-  const app = await NestFactory.create(AppModule, adapter, { logger });
-  const config = app.get<ConfigService<ManagementEnv, true>>(ConfigService);
-  adapter.drainTimeoutMs = config.get('HTTP_DRAIN_TIMEOUT_MS', { infer: true });
-  const globalPrefix = 'api';
-  app.setGlobalPrefix(globalPrefix);
-  app.enableShutdownHooks([], { useProcessExit: true });
-
-  if (config.get('NODE_ENV', { infer: true }) === 'development') {
-    createSwaggerConfig(app);
-  }
-
-  const port = config.get('PORT', { infer: true });
-  await app.listen(port);
-  logger.log(`🚀 Application is running on: http://localhost:${port}/${globalPrefix}`);
-}
-
-await bootstrap();
+// Loaded only now, so that its packages are patched. Not awaited: if the bundler moved shared code into this file, both
+// would wait for each other
+void import('./bootstrap').then(({ bootstrap }) => bootstrap(logger));

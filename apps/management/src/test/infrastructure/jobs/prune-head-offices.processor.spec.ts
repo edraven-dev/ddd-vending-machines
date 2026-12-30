@@ -7,6 +7,7 @@ import { PruneHeadOfficesProcessor } from '../../../infrastructure/jobs/prune-he
 
 describe('PruneHeadOfficesProcessor', () => {
   const pruneHeadOfficesService = { pruneExpired: vi.fn<PruneHeadOfficesService['pruneExpired']>() };
+  const job = { id: 'prune-head-offices', name: 'prune-head-offices', data: {} } as Job;
   let processor: PruneHeadOfficesProcessor;
 
   beforeAll(async () => {
@@ -25,7 +26,7 @@ describe('PruneHeadOfficesProcessor', () => {
 
   describe('#process', () => {
     it('should prune the expired head offices', async () => {
-      await processor.process();
+      await processor.process(job);
 
       expect(pruneHeadOfficesService.pruneExpired).toHaveBeenCalledOnce();
     });
@@ -34,16 +35,13 @@ describe('PruneHeadOfficesProcessor', () => {
       const error = new Error('connection lost');
       pruneHeadOfficesService.pruneExpired.mockRejectedValueOnce(error);
 
-      await expect(processor.process()).rejects.toBe(error);
+      await expect(processor.process(job)).rejects.toBe(error);
     });
-  });
 
-  describe('#onActive', () => {
-    it('should log debug message', () => {
+    it('should log debug message', async () => {
       const loggerDebug = vi.spyOn(Logger, 'debug').mockImplementation(() => undefined);
-      const job = { id: 'prune-head-offices', name: 'prune-head-offices', data: {} } as Job;
 
-      processor.onActive(job);
+      await processor.process(job);
 
       expect(loggerDebug).toHaveBeenCalledWith(
         `Processing job ${job.id} of type ${job.name} with data ${JSON.stringify(job.data)}...`,
@@ -55,7 +53,6 @@ describe('PruneHeadOfficesProcessor', () => {
   describe('#onFailed', () => {
     it('should log error message', () => {
       const loggerError = vi.spyOn(Logger, 'error').mockImplementation(() => undefined);
-      const job = { id: 'prune-head-offices', name: 'prune-head-offices', data: {} } as Job;
       const error = new Error('test');
 
       processor.onFailed(job, error);

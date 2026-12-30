@@ -2,9 +2,9 @@
 
 A pnpm workspace orchestrated by [Turborepo](https://turborepo.com). Everything is ESM:
 
-- `apps/atm`, `apps/management`, `apps/snack-machine`, `apps/event-store`: NestJS 12 services, each bundled by [tsdown](https://tsdown.dev) (Rolldown + Oxc) into a single `dist/main.mjs`
+- `apps/atm`, `apps/management`, `apps/snack-machine`, `apps/event-store`: NestJS 12 services, each bundled by [tsdown](https://tsdown.dev) (Rolldown + Oxc) into `dist` and started with `dist/main.mjs`
 - `apps/frontend`: SvelteKit 3 static app
-- `libs/config`, `libs/events`, `libs/health`, `libs/logger`, `libs/proto`, `libs/shared`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
+- `libs/config`, `libs/events`, `libs/health`, `libs/logger`, `libs/proto`, `libs/shared`, `libs/telemetry`: TypeScript source packages (`@vending-machines/*`) that the apps bundle
 
 Relative imports don't use `.js` suffixes: tsdown and Vitest resolve them, and TypeScript uses `moduleResolution: "bundler"`.
 
@@ -32,7 +32,7 @@ pnpm build                         # build everything (Turborepo caches unchange
 pnpm lint                          # oxlint, type-aware
 pnpm typecheck                     # tsc (svelte-check for the frontend)
 pnpm test                          # Vitest
-pnpm turbo run test:integration    # suites against RabbitMQ and Postgres (docker compose up -d)
+pnpm turbo run test:integration    # suites against RabbitMQ, Postgres and Valkey (docker compose up -d)
 pnpm format                        # oxfmt (pnpm format:check in CI)
 pnpm turbo run test --filter=atm   # any task for one package
 ```
@@ -47,7 +47,7 @@ The source of a NestJS app is sorted into three layers. Imports only point from 
 - `application`: the use cases, i.e. the command, query and event handlers and the services, and in `ports` the interfaces of what else they need
 - `infrastructure`: one folder per technology (`http`, `grpc`, `jobs`, `messaging`, `persistence`), with the controllers and jobs that start a use case and the classes that implement the interfaces
 
-`main.ts`, `app.module.ts` and the feature module connect the layers, so they may import all of them. Only they and the infrastructure read the settings of the app in `config`.
+`bootstrap.ts`, `app.module.ts` and the feature module connect the layers, so they may import all of them. Only they and the infrastructure read the settings of the app in `config`. `main.ts` starts the [telemetry](libs/telemetry/README.md) and loads `bootstrap.ts` after it.
 
 The domain needs no framework. Even its factories have no `@Injectable()`: Nest creates them without it as long as their constructor takes nothing. Use cases know Nest's `Injectable` and `Logger` and `@nestjs/cqrs`, but no MikroORM, HTTP or gRPC. They run a transaction through `UnitOfWork`. Only query handlers don't: they read in the database context of an HTTP request, so anything else has to start them inside `UnitOfWork.run`. All use cases throw our own errors, e.g. `EntityNotFoundException`, which the exception filters turn into an HTTP or gRPC answer.
 
@@ -110,11 +110,124 @@ event-store listens on `PORT` for these routes only. The request logger skips bo
 
 ## Logging
 
-The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. with `pnpm dev`, the lines are readable instead. `context` names the class that logged, and `err` is the error with its stack.
+The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. with `pnpm dev`, the lines are readable instead. `context` names the class that logged, `err` is the error with its stack, and `trace_id` belongs to the [trace](#traces-and-metrics) of the request, event or job (a terminal doesn't show it). Each answered HTTP request under `/api` ends with a line such as `GET /api/atm/1 200`, with its details and its duration in `params`. Only a request whose body can't be read, e.g. broken JSON, has none.
 
 `NEST_LOG_LEVEL` sets the lowest level to log: `verbose`, `debug`, `log`, `warn`, `error` or `fatal`. Unset, the apps log everything. Nest reads this variable itself, so unlike an invalid setting of ours a wrong value doesn't stop the app: Nest warns about it and logs everything.
 
 [libs/logger](libs/logger/README.md) describes how a class logs and how to test it.
+
+## Traces and metrics
+
+The NestJS apps record traces and metrics with [OpenTelemetry](https://opentelemetry.io). Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of a collector, e.g. `http://localhost:4318`, and they send them there. Without it they send nothing. Any backend that takes OTLP works.
+
+A trace holds everything that a request caused, however late: the calls to other apps, the SQL, the events and what their handlers did, also after an event waited in the outbox or a job retried a cash move. Each run of a job has a trace of its own. Health checks have none.
+
+- **Finding a request:** every HTTP answer except those of the health checks has the id of its trace in the `X-Trace-Id` header. The log lines of the request have it in `trace_id`, even when nothing is sent.
+- **Clients:** a request with a `traceparent` header continues the trace of its client. So a client can also choose the id, or switch off the spans of its own requests.
+- **Values:** the SQL in the spans has `?` instead of them. Request lines and HTTP spans have the IP address and the user agent of the client.
+- **Losses:** an app that crashes sends its traces first. One that is killed can't, and loses its running spans, the finished ones of the last 5 s and up to a minute of metrics. If the collector is away for more than a few seconds, the traces and metrics of that time are lost.
+
+The metrics cover the HTTP requests, the SQL, and Node's event loop, memory and garbage collection. These ones show work that piles up:
+
+| Metric                     | Meaning                                           | Alert on                                                         |
+| -------------------------- | ------------------------------------------------- | ---------------------------------------------------------------- |
+| `outbox.events.oldest_age` | seconds that the oldest event in the outbox waits | a few minutes: RabbitMQ is down or refuses the event             |
+| `outbox.events.pending`    | events in the outbox                              | –                                                                |
+| `outbox.events.refused`    | how many of them RabbitMQ has refused             | more than 0 for a few minutes: a queue is full                   |
+| `cash_moves.in_flight`     | cash moves that have not ended                    | –                                                                |
+| `cash_moves.max_attempts`  | attempts of the move that was tried most often    | 10, i.e. about 10 minutes: atm or snack-machine is down or fails |
+
+atm, snack-machine and management measure their outbox, and management also its cash moves. All replicas of an app report the same numbers, so take the maximum of them, not the sum.
+
+Only RabbitMQ knows the depth of its queues. Its [Prometheus endpoint](https://www.rabbitmq.com/docs/prometheus) reports it for each queue under `/metrics/per-object`; `/metrics` only has the totals. Alert on messages in the `*.dlx` queues and in `q.unrouted`.
+
+The SDK reads its [`OTEL_*` variables](https://opentelemetry.io/docs/languages/sdk-configuration/) itself, so unlike an invalid setting of ours a wrong one doesn't stop the app. [libs/telemetry](libs/telemetry/README.md) describes how the apps set it up.
+
+### Elastic in Kubernetes
+
+The apps need only settings for this. It is written for Elastic 9.6 and its [collector chart](https://www.elastic.co/docs/solutions/observability/get-started/opentelemetry/quickstart/self-managed/k8s), whose collector takes the traces and metrics over OTLP and reads the log lines from the stdout of the containers.
+
+The Deployment of each app:
+
+```yaml
+spec:
+  template:
+    metadata:
+      annotations:
+        resource.opentelemetry.io/service.name: atm
+    spec:
+      containers:
+        - name: atm
+          env:
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://opentelemetry-kube-stack-daemon-collector.opentelemetry-operator-system.svc.cluster.local:4318
+            - name: OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE
+              value: delta
+            - name: POD_NAME
+              valueFrom: { fieldRef: { fieldPath: metadata.name } }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - name: OTEL_RESOURCE_ATTRIBUTES # after the two variables that it uses
+              value: k8s.pod.name=$(POD_NAME),k8s.namespace.name=$(POD_NAMESPACE)
+```
+
+A second values file for the chart, after the one of Elastic:
+
+```yaml
+collectors:
+  daemon:
+    config:
+      processors:
+        k8s_attributes:
+          extract:
+            otel_annotations: true
+      receivers:
+        filelog:
+          operators:
+            - id: container-parser # from Elastic's file, because this list replaces that one
+              type: container
+            - type: json_parser # what Node prints itself is no JSON and stays text
+              if: body startsWith "{"
+              on_error: send_quiet
+              body: attributes.msg
+              timestamp:
+                parse_from: attributes.time
+                layout: '%Y-%m-%dT%H:%M:%S.%LZ'
+              severity:
+                parse_from: attributes.level
+              trace:
+                trace_id:
+                  parse_from: attributes.trace_id
+                span_id:
+                  parse_from: attributes.span_id
+            - type: flatten
+              if: attributes.params != nil
+              field: attributes.params
+            - type: move
+              if: attributes.err?.type != nil
+              from: attributes.err.type
+              to: attributes["exception.type"]
+            - type: move
+              if: attributes.err?.message != nil
+              from: attributes.err.message
+              to: attributes["exception.message"]
+            - type: move
+              if: attributes.err?.stack != nil
+              from: attributes.err.stack
+              to: attributes["exception.stacktrace"]
+```
+
+What is missing without each of them:
+
+| Setting                           | Without it                                                                                               |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| the endpoint                      | nothing is sent                                                                                          |
+| `delta`                           | Elasticsearch before 9.5 drops the durations, and a gauge whose query fails repeats its last value       |
+| the resource attributes           | traces and metrics may have no namespace, Deployment or node                                             |
+| annotation and `otel_annotations` | log lines can get another service name than the traces                                                   |
+| the operators                     | log lines have no trace id, status and duration are only text, and the Errors page of Kibana stays empty |
+
+The annotation and the pod attributes are untested so far, because they need a cluster. Kibana shows its service map only with a Platinum licence.
 
 ## Shutdown
 
@@ -125,9 +238,10 @@ On SIGTERM or SIGINT an app lets the work it has started finish, then exits with
 - the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each). If RabbitMQ has stopped answering, stopping the consumers also takes until its heartbeat times out, at most 15 s after it went silent
 - HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
 - atm and snack-machine refuse new gRPC calls as soon as the outbox relay is done and let the calls in flight finish, for at most `HTTP_DRAIN_TIMEOUT_MS`; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
+- the traces and metrics that are left go out, for at most 3 s
 - the connections to Postgres and RabbitMQ close last and get 1 s each, so an app also exits when one of them has stopped answering. An unfinished outbox batch is published after the next start, and an unfinished message is delivered again
 
-The delay before the signal and the time allowed before a kill are deployment settings. If everything hangs at once, the limits above add up to about 45 s for management, more than the 30 s that Kubernetes allows by default.
+The delay before the signal and the time allowed before a kill are deployment settings. If everything hangs at once, the limits above add up to about 48 s for management, more than the 30 s that Kubernetes allows by default.
 
 ## Cash moves
 
@@ -141,12 +255,12 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 - **Retries:** a call that fails with anything but 404 or 400 (a timeout, an outage) leaves the row. A job (`RETRY_CASH_MOVES_CRON`, every minute by default) calls again with the same id until it succeeds or gets a 404. A 504 or 503 from load-cash or unload-cash therefore means the move finishes in the background. The number of attempts has no limit; a move that never succeeds is deleted with its head office.
 - **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
 - **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
-- **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs.
+- **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs. All attempts are in the [trace](#traces-and-metrics) of the request that started the move, and two metrics show whether moves pile up.
 - **Schedules:** Valkey holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Valkey loses its data.
 
 ## CI and Docker
 
-CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
+CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers, and with Valkey for management. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
 
 ## Upgrade note: Compose services and Valkey
 

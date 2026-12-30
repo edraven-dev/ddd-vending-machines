@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { type SpanContext, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
 import type { Replies } from 'amqplib';
+import { recordSpans } from '../../../../tools/vitest/record-spans';
 import { AmqpConsumer, type Subscription } from '../lib/amqp/amqp-consumer';
 import { AMQP_OPTIONS, type AmqpOptions, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
@@ -48,6 +50,7 @@ const declarationsOf = (queue: string): string[] => [
 ];
 
 describe('AmqpConsumer', () => {
+  const spans = recordSpans();
   let consumer: AmqpConsumer;
   let logWarn: MockInstance<typeof Logger.warn>;
   let logError: MockInstance<typeof Logger.error>;
@@ -315,6 +318,51 @@ describe('AmqpConsumer', () => {
           context,
         ),
       );
+    });
+
+    it('should handle a message in the trace that its headers name', async () => {
+      const publisher = { traceId: '0af7651916cd43dd8448eb211c80319c', spanId: 'b7ad6b7169203331' };
+      let handledIn: SpanContext | undefined;
+      const channel = await connectWith(
+        aSubscription('q.one', () => {
+          handledIn = trace.getActiveSpan()?.spanContext();
+        }),
+      );
+
+      channel.deliver('q.one', 'event', {
+        headers: { traceparent: `00-${publisher.traceId}-${publisher.spanId}-01` },
+      });
+      await settled();
+
+      const [span] = spans.getFinishedSpans();
+      expect(span).toMatchObject({
+        name: 'process q.one',
+        kind: SpanKind.CONSUMER,
+        parentSpanContext: publisher,
+        attributes: { 'messaging.system': 'rabbitmq' },
+        status: { code: SpanStatusCode.UNSET },
+      });
+      expect(handledIn).toStrictEqual(span.spanContext());
+    });
+
+    it('should mark the span of a failed message without the text of the error, and log that in the same trace', async () => {
+      let loggedIn: SpanContext | undefined;
+      logError.mockImplementation(() => {
+        loggedIn = trace.getActiveSpan()?.spanContext();
+      });
+      const channel = await connectWith(
+        aSubscription('q.one', () => {
+          throw new InvalidEventError('Key (id)=(1) already exists');
+        }),
+      );
+
+      channel.deliver('q.one');
+      await settled();
+
+      const [span] = spans.getFinishedSpans();
+      expect(span.status).toStrictEqual({ code: SpanStatusCode.ERROR });
+      expect(span.attributes).toMatchObject({ 'error.type': 'InvalidEventError' });
+      expect(loggedIn).toStrictEqual(span.spanContext());
     });
 
     it('should neither reject a message whose ack failed nor fail itself', async () => {
