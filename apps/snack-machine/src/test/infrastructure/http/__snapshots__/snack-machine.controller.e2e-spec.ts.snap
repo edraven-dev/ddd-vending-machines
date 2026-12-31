@@ -96,6 +96,54 @@ exports[`SnackMachineController - e2e > POST /:id/buy-snack > should return 400 
 ]
 `;
 
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when id is not a valid uuid 1`] = `
+[
+  "Invalid UUID",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is an array of non-integer numbers 1`] = `
+[
+  "money.0: Invalid input: expected int, received number",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is an array with <6 elements 1`] = `
+[
+  "money: Too small: expected array to have >=6 items",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is an array with >6 elements 1`] = `
+[
+  "money: Too big: expected array to have <=6 items",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is not an array 1`] = `
+[
+  "money: Invalid input: expected tuple, received string",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is not an array of 0 and 1 integers 1`] = `
+[
+  "money.0: Too small: expected number to be >=0",
+  "money.5: Too big: expected number to be <=1",
+]
+`;
+
+exports[`SnackMachineController - e2e > POST /:id/insert-money > should return 400 BAD REQUEST when payload is not an array of integers 1`] = `
+[
+  "money.0: Invalid input: expected number, received string",
+  "money.1: Invalid input: expected number, received string",
+  "money.2: Invalid input: expected number, received string",
+  "money.3: Invalid input: expected number, received string",
+  "money.4: Invalid input: expected number, received string",
+  "money.5: Invalid input: expected number, received string",
+]
+`;
+
 exports[`SnackMachineController - e2e > POST /:id/return-money > should return 400 BAD REQUEST when id is not a valid uuid 1`] = `
 [
   "Invalid UUID",
@@ -105,53 +153,5 @@ exports[`SnackMachineController - e2e > POST /:id/return-money > should return 4
 exports[`SnackMachineController - e2e > POST /:id/return-money > should return 400 BAD REQUEST when id is the nil uuid 1`] = `
 [
   "Invalid UUID",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when id is not a valid uuid 1`] = `
-[
-  "Invalid UUID",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is an array of non-integer numbers 1`] = `
-[
-  "money.0: Invalid input: expected int, received number",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is an array with <6 elements 1`] = `
-[
-  "money: Too small: expected array to have >=6 items",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is an array with >6 elements 1`] = `
-[
-  "money: Too big: expected array to have <=6 items",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is not an array 1`] = `
-[
-  "money: Invalid input: expected tuple, received string",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is not an array of 0 and 1 integers 1`] = `
-[
-  "money.0: Too small: expected number to be >=0",
-  "money.5: Too big: expected number to be <=1",
-]
-`;
-
-exports[`SnackMachineController - e2e > PUT /:id/insert-money > should return 400 BAD REQUEST when payload is not an array of integers 1`] = `
-[
-  "money.0: Invalid input: expected number, received string",
-  "money.1: Invalid input: expected number, received string",
-  "money.2: Invalid input: expected number, received string",
-  "money.3: Invalid input: expected number, received string",
-  "money.4: Invalid input: expected number, received string",
-  "money.5: Invalid input: expected number, received string",
 ]
 `;

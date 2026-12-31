@@ -261,7 +261,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(inserting).resolves.toBeUndefined();
-      await expect(buying).resolves.toBeUndefined();
+      await expect(buying).resolves.toEqual(Money.None);
       await expect(stateOf(id)).resolves.toEqual({
         moneyInside: [10, 10, 10, 11, 10, 10],
         moneyInTransaction: 0,
@@ -280,7 +280,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       await waitsForTheLock(secondPurchase);
       held.release();
 
-      await expect(firstPurchase).resolves.toBeUndefined();
+      await expect(firstPurchase).resolves.toEqual(new Money(0, 0, 0, 4, 0, 0));
       await expect(secondPurchase).rejects.toBeInstanceOf(InvalidOperationException);
       await expect(secondPurchase).rejects.toThrow('The snack pile is empty');
       await expect(stateOf(id)).resolves.toEqual({
@@ -302,7 +302,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(loading).resolves.toBeUndefined();
-      await expect(buying).resolves.toBeUndefined();
+      await expect(buying).resolves.toEqual(Money.None);
       await expect(stateOf(id)).resolves.toEqual({
         moneyInside: [10, 10, 10, 11, 10, 10],
         moneyInTransaction: 0,
@@ -342,7 +342,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       held.release();
 
       await expect(inserting).resolves.toBeUndefined();
-      await expect(returning).resolves.toBeUndefined();
+      await expect(returning).resolves.toEqual(Money.Dollar);
       await expect(stateOf(id)).resolves.toEqual({
         moneyInside: [10, 10, 10, 10, 10, 10],
         moneyInTransaction: 0,
@@ -386,7 +386,7 @@ describe('Snack machine commands against PostgreSQL', () => {
       const soldWhileHeld = await settlesWithin(buyingFromSecond, 5_000);
       const waitersWhileHeld = await lockWaiters();
       held.release();
-      await expect(buyingFromFirst).resolves.toBeUndefined();
+      await expect(buyingFromFirst).resolves.toEqual(Money.None);
 
       expect(soldWhileHeld).toBe(true);
       expect(waitersWhileHeld).toBe(0);
@@ -719,7 +719,7 @@ describe('Snack machine commands against PostgreSQL', () => {
 
   it('should answer the query that follows a command in the same request with the committed state', async () => {
     const id = await aSnackMachine();
-    const respond = (command: () => Promise<void>) =>
+    const respond = (command: () => Promise<unknown>) =>
       inRequest(async () => {
         await command();
         return getSnackMachine.execute(new GetSnackMachineQuery(id));

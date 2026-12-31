@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { BuySnackCommand } from '../../../application/commands/buy-snack.command';
 import { BuySnackHandler } from '../../../application/commands/buy-snack.handler';
@@ -80,6 +80,12 @@ describe('BuySnackHandler', () => {
       expect(snackMachine.buySnack.mock.invocationCallOrder[0]).toBeLessThan(
         repositoryMock.save.mock.invocationCallOrder[0],
       );
+    });
+
+    it('should return the change', async () => {
+      snackMachine.buySnack.mockReturnValueOnce(Money.Quarter);
+
+      await expect(handler.execute(new BuySnackCommand(snackMachine.id, 1))).resolves.toBe(Money.Quarter);
     });
 
     it('should lock and save the snack machine in one transaction', async () => {

@@ -33,6 +33,7 @@ describe('mapGrpcErrors', () => {
 
   it.each([
     { name: 'UNAVAILABLE', code: status.UNAVAILABLE, exception: ServiceUnavailableException, httpStatus: 503 },
+    { name: 'UNKNOWN', code: status.UNKNOWN, exception: ServiceUnavailableException, httpStatus: 503 },
     { name: 'DEADLINE_EXCEEDED', code: status.DEADLINE_EXCEEDED, exception: GatewayTimeoutException, httpStatus: 504 },
   ])(
     'should map $name to $httpStatus and log the details instead of exposing them',

@@ -27,7 +27,7 @@
 
   const insertMoney = async (money: [number, number, number, number, number, number]) => {
     try {
-      await callApi('PUT', 'insert-money', { money });
+      await callApi('POST', 'insert-money', { money });
     } catch (error) {
       failureFrom(error);
     }
