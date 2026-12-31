@@ -5,15 +5,13 @@ import { traced } from './tracing';
 
 const DOUBLE_CLICK_MS = 400;
 
-/** A text for the display, or a function if the text changes later */
-type Answer = string | (() => string);
-type Work = (fetch: Fetch) => Promise<Answer>;
+type Work = (fetch: Fetch) => Promise<string>;
 
 /** Runs the presses on the keys of a machine and keeps the answer for its display */
 export class Action {
+  message = $state('');
   failed = $state(false);
   readonly #changes: () => Resource<unknown>[];
-  #answer = $state.raw<Answer>('');
   #waiting = $state(0);
   #last = Promise.resolve();
   #running = false;
@@ -22,10 +20,6 @@ export class Action {
   /** The resources that a press may change are loaded again after each one. */
   constructor(changes: () => Resource<unknown>[]) {
     this.#changes = changes;
-  }
-
-  get message(): string {
-    return typeof this.#answer === 'function' ? this.#answer() : this.#answer;
   }
 
   get busy(): boolean {
@@ -63,12 +57,12 @@ export class Action {
     return this.#last;
   }
 
-  async #show(answer: Promise<Answer>): Promise<void> {
+  async #show(answer: Promise<string>): Promise<void> {
     try {
-      this.#answer = await answer;
+      this.message = await answer;
       this.failed = false;
     } catch (thrown) {
-      this.#answer = isHttpError(thrown) ? thrown.body.message : String(thrown);
+      this.message = isHttpError(thrown) ? thrown.body.message : String(thrown);
       this.failed = true;
     }
     this.#waiting -= 1;

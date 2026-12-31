@@ -15,7 +15,10 @@ import { ManagementController } from '../../../infrastructure/http/management.co
 describe('ManagementController', () => {
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
   const queryBus = {
-    execute: vi.fn<() => Promise<HeadOffice>>(async () => new HeadOffice(Id.generate(), [], [], new Date())),
+    execute: vi.fn<QueryBus['execute']>(async () => ({
+      headOffice: new HeadOffice(Id.generate(), [], [], new Date()),
+      cashMoves: [],
+    })),
   };
   const response = { status: vi.fn<Response['status']>() } as unknown as Response;
   let controller: ManagementController;
@@ -61,7 +64,7 @@ describe('ManagementController', () => {
     });
 
     it('should return the head office that the command created, without a query that could fail', async () => {
-      await expect(controller.create()).resolves.toStrictEqual(new HeadOfficeDto(headOffice));
+      await expect(controller.create()).resolves.toStrictEqual(new HeadOfficeDto(headOffice, []));
 
       expect(queryBus.execute).not.toHaveBeenCalled();
     });

@@ -2,7 +2,6 @@
   import { Action } from './action.svelte';
   import { type Atm, type Fetch, type HeadOffice, isZero, loadCashToAtm } from './api';
   import CardDisplay from './card-display.svelte';
-  import { cashOnItsWay } from './cash-on-its-way';
   import { machineSign } from './machine-sign';
   import type { Resource } from './resource.svelte';
 
@@ -12,9 +11,8 @@
   const sign = $derived(machineSign('ATM', atm.id));
 
   const loadCash = async (fetch: Fetch) => {
-    const onItsWay = cashOnItsWay(() => atm.current?.moneyInside.amount);
     const { cashMoved } = await loadCashToAtm(fetch, headOffice.id, atm.id);
-    return cashMoved ? `${cashMoved.amount} loaded` : onItsWay;
+    return cashMoved ? `${cashMoved.amount} loaded` : '';
   };
 </script>
 
@@ -25,7 +23,7 @@
   ]}
 >
   <h3 class="sign">{sign}</h3>
-  <CardDisplay machine={atm} {action} />
+  <CardDisplay {headOffice} machine={atm} {action} />
   <div class="grid grid-cols-2 gap-3">
     <button
       class="key office-key"

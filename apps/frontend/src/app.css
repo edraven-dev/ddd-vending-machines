@@ -6,9 +6,11 @@
   --animate-eject: eject 0.6s ease-out;
   --animate-drop: drop 0.5s ease-in;
 
+  /* A line without height doesn't move the keys below it when it goes before anybody has seen it */
   @keyframes appear {
     from {
-      opacity: 0;
+      visibility: hidden;
+      height: 0;
     }
   }
 

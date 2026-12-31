@@ -2,7 +2,6 @@
   import { Action } from './action.svelte';
   import * as api from './api';
   import CardDisplay from './card-display.svelte';
-  import { cashOnItsWay } from './cash-on-its-way';
   import { machineSign } from './machine-sign';
   import type { Resource } from './resource.svelte';
   import SnackPicture from './snack-picture.svelte';
@@ -18,9 +17,8 @@
   const sign = $derived(machineSign('Snack machine', snackMachine.id));
 
   const unloadCash = async (fetch: api.Fetch) => {
-    const onItsWay = cashOnItsWay(() => headOffice.current.cash.amount);
     const { cashMoved } = await api.unloadCashFromSnackMachine(fetch, headOffice.id, snackMachine.id);
-    return cashMoved ? `${cashMoved.amount} unloaded` : onItsWay;
+    return cashMoved ? `${cashMoved.amount} unloaded` : '';
   };
 
   const loadSnacks = async (fetch: api.Fetch, { position, snackPile }: api.Slot) => {
@@ -36,7 +34,7 @@
   ]}
 >
   <h3 class="sign">{sign}</h3>
-  <CardDisplay machine={snackMachine} {action} />
+  <CardDisplay {headOffice} machine={snackMachine} {action} />
   <ul class="glass grid min-h-44.5 grid-cols-3 text-center text-sm">
     {#each snackMachine.current?.slots as slot (slot.id)}
       <li class="grid content-between">

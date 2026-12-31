@@ -3,6 +3,8 @@ export enum EventType {
   AtmDeleted = 'atm.deleted',
   MoneyTaken = 'atm.money-taken',
   AtmAdded = 'head-office.atm-added',
+  CashMoveEnded = 'head-office.cash-move-ended',
+  CashMoveStarted = 'head-office.cash-move-started',
   HeadOfficeBalanceChanged = 'head-office.balance-changed',
   HeadOfficeCreated = 'head-office.created',
   HeadOfficeDeleted = 'head-office.deleted',

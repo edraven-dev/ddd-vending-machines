@@ -29,6 +29,12 @@ export class MikroOrmCashMoveRepository implements CashMoveRepository {
     return CashMoveMapper.toDomain(cashMoveEntity);
   }
 
+  async findByHeadOffice(headOfficeId: Id): Promise<CashMove[]> {
+    const cashMoveEntities = await this.cashMoveRepository.find({ headOffice: headOfficeId.value });
+
+    return cashMoveEntities.map((cashMoveEntity) => CashMoveMapper.toDomain(cashMoveEntity));
+  }
+
   async findStale(before: Date): Promise<CashMove[]> {
     const cashMoveEntities = await this.cashMoveRepository.find(
       { lastAttemptAt: { $lt: before } },

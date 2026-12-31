@@ -26,6 +26,7 @@ const headOffice = (cash: string, atmIds = ['atm-0001'], snackMachineIds = ['sna
   atmIds,
   snackMachineIds,
   maxMachines: 2,
+  cashOnItsWay: [] as string[],
 });
 const atm = (id: string, moneyInside: string) => ({
   id,
@@ -217,6 +218,7 @@ describe('start page', () => {
   describe.each([
     {
       move: 'Load cash into ATM 0001',
+      machine: 'atm-0001',
       path: 'load-cash-to-atm/atm-0001',
       from: { [HEAD_OFFICE]: headOffice('¢0') },
       to: { [ATM]: atm('atm-0001', '$9.00') },
@@ -224,12 +226,13 @@ describe('start page', () => {
     },
     {
       move: 'Unload cash from Snack machine 0001',
+      machine: 'snack-machine-0001',
       path: 'unload-cash-from-snack-machine/snack-machine-0001',
       from: { [SNACK_MACHINE]: snackMachine('snack-machine-0001', '¢0') },
       to: { [HEAD_OFFICE]: headOffice('$9.00') },
       done: 'unloaded',
     },
-  ])('$move', ({ move, path, from, to, done }) => {
+  ])('$move', ({ move, machine, path, from, to, done }) => {
     it.each([
       ['the cash that moved', { cashMoved: { amount: '$528.20' } }, `$528.20 ${done}`],
       [
@@ -252,23 +255,44 @@ describe('start page', () => {
       expect(document.body.textContent).toContain('¢0');
     });
 
-    it('should say that the cash is on its way until it arrives', async () => {
+    it('should say that the cash is on its way until the move ends, whatever happens to the other cash', async () => {
       await open();
       await vi.waitFor(() => expect(button(move).disabled).toBe(false));
       answers[`POST /api/management/head-office-1/${path}`] = () => {
-        Object.assign(answers, from);
+        answers[HEAD_OFFICE] = { ...headOffice('$5.00'), cashOnItsWay: [machine] };
         return { cashMoved: null };
       };
 
       button(move).click();
 
-      await vi.waitFor(() => expect(document.body.textContent).toContain('¢0'));
+      await vi.waitFor(() => expect(message(move)).toBe('The cash is on its way'));
+      answers[HEAD_OFFICE] = { ...headOffice('$7.00'), cashOnItsWay: [machine] };
+      FakeEventSource.last.tell('head-office-1');
+      await vi.waitFor(() => expect(headOfficeDisplays()).toContain('$7.00'));
       expect(message(move)).toBe('The cash is on its way');
-      Object.assign(answers, to);
-      FakeEventSource.last.emit('open');
-      await vi.waitFor(() => expect(document.body.textContent).toContain('$9.00'));
+      answers[HEAD_OFFICE] = headOffice('$9.00');
+      FakeEventSource.last.tell('head-office-1');
+      await vi.waitFor(() => expect(headOfficeDisplays()).toContain('$9.00'));
       expect(message(move)).toBe('');
     });
+  });
+
+  it('should say that cash is on its way when somebody else moves it, next to the answer of a press', async () => {
+    answers[HEAD_OFFICE] = { ...headOffice('¢0'), cashOnItsWay: ['snack-machine-0001'] };
+    answers['PATCH /api/snack-machine/snack-machine-0001/load-snacks'] = null;
+
+    await open();
+
+    await vi.waitFor(() =>
+      expect(cards()).toStrictEqual([
+        'ATM 0001: Money inside $1.00',
+        'Snack machine 0001: Money inside $3.00 The cash is on its way',
+      ]),
+    );
+    button('Load 10 Soda into Snack machine 0001').click();
+    await vi.waitFor(() =>
+      expect(message('Load 10 Soda into Snack machine 0001')).toBe('10 Soda loaded The cash is on its way'),
+    );
   });
 
   it('should offer no cash move that cannot move anything', async () => {

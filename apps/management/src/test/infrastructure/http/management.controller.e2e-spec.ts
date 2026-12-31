@@ -10,6 +10,7 @@ import { AddAtmCommand } from '../../../application/commands/add-atm.command';
 import { AddSnackMachineCommand } from '../../../application/commands/add-snack-machine.command';
 import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to-atm.command';
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
+import { CashMoveKind } from '../../../domain/cash-move';
 import { HeadOffice } from '../../../domain/head-office';
 import { ManagementController } from '../../../infrastructure/http/management.controller';
 
@@ -31,8 +32,13 @@ describe('ManagementController - e2e', () => {
     atmIds: [firstAtmId.value, secondAtmId.value],
     snackMachineIds: [firstSnackMachineId.value, secondSnackMachineId.value],
     maxMachines: 10,
+    cashOnItsWay: [secondAtmId.value, firstSnackMachineId.value],
   };
-  const queryBusMock = { execute: async () => headOffice };
+  const cashMoves = [
+    headOffice.startCashMove(CashMoveKind.LoadToAtm, secondAtmId, Money.Dollar),
+    headOffice.startCashMove(CashMoveKind.UnloadFromSnackMachine, firstSnackMachineId, Money.None),
+  ];
+  const queryBusMock = { execute: async () => ({ headOffice, cashMoves }) };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const testEndpoint = (id: string) => `/management/${id}`;
 
@@ -89,7 +95,7 @@ describe('ManagementController - e2e', () => {
       return request(app.getHttpServer())
         .post(testEndpoint(''))
         .expect(HttpStatus.CREATED)
-        .expect({ ...headOfficeBody, balance: { amount: '¢0' }, cash: { amount: '¢0' } });
+        .expect({ ...headOfficeBody, balance: { amount: '¢0' }, cash: { amount: '¢0' }, cashOnItsWay: [] });
     });
   });
 
