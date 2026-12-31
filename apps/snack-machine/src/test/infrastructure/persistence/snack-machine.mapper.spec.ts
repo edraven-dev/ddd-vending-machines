@@ -20,7 +20,6 @@ describe('SnackMachineMapper', () => {
   const anEntity = (slots: { position: number; snack: string | null; quantity: number }[]) =>
     em.create(SnackMachineEntity, {
       id: Id.generate().value,
-      number: 57,
       money: {
         oneCentCount: 1,
         tenCentCount: 0,
@@ -47,7 +46,6 @@ describe('SnackMachineMapper', () => {
       const snackMachine = SnackMachineMapper.toDomain(entity);
 
       expect(snackMachine.id).toEqual(Id.from(entity.id));
-      expect(snackMachine.number).toBe(57);
       expect(snackMachine.moneyInside).toEqual(new Money(1, 0, 0, 2, 0, 0));
       expect(snackMachine.moneyInTransaction).toEqual(new Currency('1.00'));
     });

@@ -1,4 +1,4 @@
-import { BaseEntity, type Opt } from '@mikro-orm/core';
+import { BaseEntity } from '@mikro-orm/core';
 import { Embedded, Entity, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { MoneyEmbeddable } from '@vending-machines/shared/database';
 
@@ -6,9 +6,6 @@ import { MoneyEmbeddable } from '@vending-machines/shared/database';
 export default class AtmEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
-
-  @Property({ type: 'int', generated: 'identity' })
-  number!: Opt<number>;
 
   @Property({ type: 'varchar', length: 255 })
   moneyCharged!: string;

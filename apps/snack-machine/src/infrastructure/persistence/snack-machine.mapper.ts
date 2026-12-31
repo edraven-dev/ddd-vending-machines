@@ -20,7 +20,6 @@ export class SnackMachineMapper {
         .map((slot) => new Slot(Id.from(slot.id), slot.position, SnackMachineMapper.toSnackPile(slot.snackPile)))
         .toSorted((a, b) => a.position - b.position),
     );
-    snackMachine.number = entity.number;
     snackMachine.moneyInside = new Money(
       entity.money.oneCentCount,
       entity.money.tenCentCount,

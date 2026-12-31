@@ -10,7 +10,6 @@ export class AtmMapper {
 
   static toDomain(entity: AtmEntity): Atm {
     const atm = new Atm(Id.from(entity.id));
-    atm.number = entity.number;
     atm.moneyInside = new Money(
       entity.money.oneCentCount,
       entity.money.tenCentCount,

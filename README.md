@@ -269,8 +269,7 @@ A head office starts with one ATM and one snack machine and can have up to 10 of
 
 A new head office gets its first two machines in the same way: management creates both, then saves the head office with their ids.
 
-- **Failures:** if the head office refuses the machine in step 3, because it filled up, expired or was deleted in the meantime, management deletes the machine again. After any other failure, such as a lost answer or a crash, a machine that no head office lists can stay in the database of atm or snack-machine. Nobody knows its id and it doesn't count towards the 10, so nothing cleans it up.
-- **Numbers:** Postgres numbers the ATMs and the snack machines, each across all head offices, so a number can be above 10. It never changes, and it isn't used again once the machine is deleted.
+If the head office refuses the machine in step 3, because it filled up, expired or was deleted in the meantime, management deletes the machine again. After any other failure, such as a lost answer or a crash, a machine that no head office lists can stay in the database of atm or snack-machine. Nobody knows its id and it doesn't count towards the 10, so nothing cleans it up.
 
 ## CI and Docker
 
