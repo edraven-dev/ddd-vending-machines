@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id, Money } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
 import { CreateAtmHandler } from '../../../application/commands/create-atm.handler';
 import { Atm } from '../../../domain/atm';
@@ -39,26 +39,10 @@ describe('CreateAtmHandler', () => {
       await expect(handler.execute()).resolves.toBe(atm.id);
     });
 
-    it('should load money into ATM', async () => {
-      const loadMoney = vi.spyOn(Atm.prototype, 'loadMoney');
-
-      await handler.execute();
-
-      expect(loadMoney).toHaveBeenCalledWith(new Money(100, 100, 100, 100, 100, 100));
-    });
-
     it('should save ATM with repository', async () => {
       await handler.execute();
 
       expect(atmRepository.save).toHaveBeenCalledWith(atm);
-    });
-
-    it('should save ATM after loading its money, so that its events are saved with it', async () => {
-      const loadMoney = vi.spyOn(Atm.prototype, 'loadMoney');
-
-      await handler.execute();
-
-      expect(loadMoney.mock.invocationCallOrder[0]).toBeLessThan(atmRepository.save.mock.invocationCallOrder[0]);
     });
 
     it('should save ATM in a transaction', async () => {

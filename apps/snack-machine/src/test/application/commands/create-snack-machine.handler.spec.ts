@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id, Money } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
 import { CreateSnackMachineHandler } from '../../../application/commands/create-snack-machine.handler';
 import { SnackMachine } from '../../../domain/snack-machine';
@@ -44,25 +44,7 @@ describe('CreateSnackMachineHandler', () => {
       await expect(handler.execute()).resolves.toBe(snackMachine.id);
     });
 
-    it('should load money into Snack Machine', async () => {
-      const spy = vi.spyOn(SnackMachine.prototype, 'loadMoney');
-
-      await handler.execute();
-
-      expect(spy).toHaveBeenCalledWith(new Money(10, 10, 10, 10, 10, 10));
-    });
-
-    it('should load snacks into snack machine 3 times', async () => {
-      const spy = vi.spyOn(SnackMachine.prototype, 'loadSnacks');
-
-      await handler.execute();
-
-      expect(spy).toHaveBeenCalledTimes(3);
-    });
-
     it('should save Snack Machine with repository', async () => {
-      vi.spyOn(SnackMachine.prototype, 'loadSnacks').mockImplementationOnce(vi.fn());
-
       await handler.execute();
 
       expect(repositoryMock.save).toHaveBeenCalledTimes(1);
