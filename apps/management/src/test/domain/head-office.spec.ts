@@ -1,4 +1,4 @@
-import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
+import { AggregateType, EventType, HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOffice } from '../../domain/head-office';
@@ -10,6 +10,11 @@ describe('HeadOffice', () => {
   const secondSnackMachineId = Id.generate();
   const aHeadOffice = (expiresAt = new Date()) =>
     new HeadOffice(Id.generate(), [firstAtmId, secondAtmId], [firstSnackMachineId, secondSnackMachineId], expiresAt);
+  const eventsOf = (headOffice: HeadOffice) =>
+    headOffice.getUncommittedEvents().map((event) => {
+      expect(event).toMatchObject({ aggregateId: headOffice.id.value, aggregateType: AggregateType.HeadOffice });
+      return event;
+    });
 
   describe('#hasAtm', () => {
     it('should return true for each owned atm id, given as a separate but equal Id', () => {
@@ -51,6 +56,7 @@ describe('HeadOffice', () => {
       idsOf: ({ atmIds }: HeadOffice) => atmIds,
       add: (headOffice: HeadOffice, id: Id) => headOffice.addAtm(id),
       assertCanAdd: (headOffice: HeadOffice) => headOffice.assertCanAddAtm(),
+      eventOf: (id: Id) => ({ eventType: EventType.AtmAdded, payload: { atmId: id.value } }),
     },
     {
       name: 'a snack machine',
@@ -59,8 +65,9 @@ describe('HeadOffice', () => {
       idsOf: ({ snackMachineIds }: HeadOffice) => snackMachineIds,
       add: (headOffice: HeadOffice, id: Id) => headOffice.addSnackMachine(id),
       assertCanAdd: (headOffice: HeadOffice) => headOffice.assertCanAddSnackMachine(),
+      eventOf: (id: Id) => ({ eventType: EventType.SnackMachineAdded, payload: { snackMachineId: id.value } }),
     },
-  ])('adding $name', ({ machines, withMachines, idsOf, add, assertCanAdd }) => {
+  ])('adding $name', ({ machines, withMachines, idsOf, add, assertCanAdd, eventOf }) => {
     const inAMinute = new Date(Date.now() + 60_000);
     const newId = Id.generate();
     const idsOfMachines = (count: number) => Array.from({ length: count }, () => Id.generate());
@@ -73,6 +80,7 @@ describe('HeadOffice', () => {
       add(headOffice, newId);
 
       expect(idsOf(headOffice)).toEqual([...ids, newId]);
+      expect(eventsOf(headOffice)).toMatchObject([eventOf(newId)]);
     });
 
     it.each([
@@ -86,6 +94,7 @@ describe('HeadOffice', () => {
       expect(() => add(headOffice, newId)).toThrow(new InvalidOperationException(message));
 
       expect(idsOf(headOffice)).toEqual(ids);
+      expect(eventsOf(headOffice)).toEqual([]);
     });
   });
 
@@ -111,6 +120,9 @@ describe('HeadOffice', () => {
       headOffice.changeBalance(new Currency(10));
 
       expect(headOffice.balance).toEqual(new Currency(20));
+      expect(eventsOf(headOffice)).toMatchObject([
+        { eventType: EventType.HeadOfficeBalanceChanged, payload: { delta: '10.00' } },
+      ]);
     });
   });
 
@@ -119,9 +131,12 @@ describe('HeadOffice', () => {
       const headOffice = aHeadOffice();
       headOffice.cash = new Money(1, 1, 1, 1, 1, 1);
 
-      headOffice.loadCash(new Money(1, 1, 1, 1, 1, 1));
+      headOffice.loadCash(new Money(1, 0, 0, 1, 0, 0));
 
-      expect(headOffice.cash).toEqual(new Money(2, 2, 2, 2, 2, 2));
+      expect(headOffice.cash).toEqual(new Money(2, 1, 1, 2, 1, 1));
+      expect(eventsOf(headOffice)).toMatchObject([
+        { eventType: EventType.MoneyLoaded, payload: { loadedMoney: [1, 0, 0, 1, 0, 0] } },
+      ]);
     });
   });
 
@@ -134,6 +149,9 @@ describe('HeadOffice', () => {
 
       expect(result).toEqual(new Money(1, 1, 1, 1, 1, 1));
       expect(headOffice.cash).toEqual(Money.None);
+      expect(eventsOf(headOffice)).toMatchObject([
+        { eventType: EventType.MoneyUnloaded, payload: { unloadedMoney: [1, 1, 1, 1, 1, 1] } },
+      ]);
     });
 
     it('should return None if cash is None', () => {

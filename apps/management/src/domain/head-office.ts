@@ -1,4 +1,12 @@
-import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
+import {
+  AggregateType,
+  AtmAddedEvent,
+  HeadOfficeBalanceChangedEvent,
+  HeadOfficeDeletedEvent,
+  MoneyLoadedEvent,
+  MoneyUnloadedEvent,
+  SnackMachineAddedEvent,
+} from '@vending-machines/events';
 import { AggregateRoot, type Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 
@@ -33,6 +41,13 @@ export class HeadOffice extends AggregateRoot {
   addAtm(atmId: Id): void {
     this.assertCanAddAtm();
     this.atmIds = [...this.atmIds, atmId];
+    this.apply(
+      new AtmAddedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { atmId: atmId.value },
+      }),
+    );
   }
 
   assertCanAddSnackMachine(): void {
@@ -42,19 +57,47 @@ export class HeadOffice extends AggregateRoot {
   addSnackMachine(snackMachineId: Id): void {
     this.assertCanAddSnackMachine();
     this.snackMachineIds = [...this.snackMachineIds, snackMachineId];
+    this.apply(
+      new SnackMachineAddedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { snackMachineId: snackMachineId.value },
+      }),
+    );
   }
 
   changeBalance(delta: Currency): void {
     this.balance = this.balance.add(delta);
+    this.apply(
+      new HeadOfficeBalanceChangedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { delta: delta.toString() },
+      }),
+    );
   }
 
   loadCash(cash: Money): void {
     this.cash = Money.add(this.cash, cash);
+    this.apply(
+      new MoneyLoadedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { loadedMoney: cash.toCoinsAndNotes() },
+      }),
+    );
   }
 
   unloadCash(): Money {
     const moneyToReturn = this.cash;
     this.cash = Money.None;
+    this.apply(
+      new MoneyUnloadedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { unloadedMoney: moneyToReturn.toCoinsAndNotes() },
+      }),
+    );
     return moneyToReturn;
   }
 
