@@ -105,15 +105,18 @@ The decorator and the interface come from `@vending-machines/events/application`
 
 ## Topology
 
-- `ex.vending-machines.events` (topic), with the alternate exchange `ex.vending-machines.events.unrouted` (fanout) and its queue `q.unrouted`, which keeps events that no queue is bound for. Its length limit is fixed, because every app declares it.
+- `ex.vending-machines.events` (topic), with the alternate exchange `ex.vending-machines.events.unrouted` (fanout) and its queue `q.unrouted`, which keeps events that no queue is bound for. An event that reaches at least one queue doesn't get there. Its length limit is fixed, because every app declares it.
 - One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `<queue>.dlx` queue has the same length limit, but drops its oldest message when it is full, so it never holds back its queue.
 
 The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. `maxQueueLength` also applies to the `*.dlx` queues, so empty and delete those too. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
+
+Each app declares only its own queues, and only once it reaches RabbitMQ. If another queue takes an event before that, the app misses it without a trace, e.g. management or event-store a withdrawal. So with a new or emptied RabbitMQ, start event-store and management first, and atm and snack-machine once `q.event-store` and `q.management.atm.balance-changed.head-office-balance` exist.
 
 ## Operating
 
 - Watch the `*.dlx` queues and `q.unrouted`. A full `*.dlx` queue loses its oldest message with every new one, and RabbitMQ logs nothing. After fixing the cause, move dead letters back to their queue, e.g. with the management UI's "Move messages" (shovel plugin) to the default exchange with the queue name as routing key.
 - Watch the outbox of each publishing app (atm, snack-machine and management) with the metrics `outbox.events.pending`, `outbox.events.refused` and `outbox.events.oldest_age`. It is empty at rest. While it grows with RabbitMQ up, the relay logs the reason. For refused events that is `The broker refused n of m events, retrying them in … ms: <reason>`, at most once every 5 minutes. For anything else it is `Relaying the outbox failed (attempt n), retrying in … ms: <reason>` on the first failed attempt and every tenth after it, and `Relaying the outbox works again after n failed attempts` once it recovers.
+- If RabbitMQ has lost its data, stop atm and snack-machine before it is back, and start them once both queues exist (see Topology). The apps connect again by themselves within seconds, so atm could otherwise publish before management has its queue.
 - An event the broker keeps refusing (for example while one of its queues is full) stays in the outbox and is published again every `maxRetryDelayMs`. It holds back no other event. Fix the cause and it goes out on its own; deleting its row drops the event.
 - Watch each queue's depth against its limit. A full queue means its consumer is down or too slow; a growing `q.unrouted` means `q.event-store` is missing.
 - management prunes inbox records older than 30 days once a day (`PRUNE_INBOX_CRON`, default `0 3 * * *`) through `Inbox.prune(olderThan, limit)`, in batches of 10,000. Move dead letters back within those 30 days: a redriven duplicate whose record was already pruned would be applied a second time.

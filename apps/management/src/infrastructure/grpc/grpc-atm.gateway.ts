@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
-import { ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { ConfigService } from '@vending-machines/config';
 import type { AtmProtoService } from '@vending-machines/proto';
 import type { Id, Money } from '@vending-machines/shared';
@@ -7,6 +6,7 @@ import { join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
 import { AtmGateway } from '../../application/ports/atm.gateway';
 import type { ManagementEnv } from '../../config/management.env';
+import { connectPerCall } from './grpc-connection';
 import { withDeadline } from './grpc-deadline';
 import { mapGrpcErrors } from './map-grpc-errors';
 
@@ -42,13 +42,16 @@ export const AtmGatewayProvider: Provider = {
 export const AtmProtoServiceProvider: Provider = {
   provide: ATM_PROTO_SERVICE,
   inject: [ConfigService],
-  useFactory: (config: ConfigService<ManagementEnv, true>) =>
-    ClientProxyFactory.create({
-      transport: Transport.GRPC,
-      options: {
-        package: 'atm',
-        protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
-        url: config.get('ATM_GRPC_URL', { infer: true }),
-      },
-    }).getService<AtmProtoService>('AtmProtoService'),
+  useFactory: (config: ConfigService<ManagementEnv, true>): AtmProtoService => {
+    const connect = connectPerCall<AtmProtoService>('AtmProtoService', {
+      package: 'atm',
+      protoPath: join(import.meta.dirname, 'assets/atm/atm.proto'),
+      url: config.get('ATM_GRPC_URL', { infer: true }),
+    });
+    return {
+      loadMoney: (...args) => connect((atm) => atm.loadMoney(...args)),
+      createAtm: (...args) => connect((atm) => atm.createAtm(...args)),
+      deleteAtm: (...args) => connect((atm) => atm.deleteAtm(...args)),
+    };
+  },
 };

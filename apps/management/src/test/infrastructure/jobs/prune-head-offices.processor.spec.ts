@@ -31,6 +31,19 @@ describe('PruneHeadOfficesProcessor', () => {
       expect(pruneHeadOfficesService.pruneExpired).toHaveBeenCalledOnce();
     });
 
+    it('should tell when the worker closes, so that pruning stops after the running deletions', async () => {
+      const closing: boolean[] = [];
+      pruneHeadOfficesService.pruneExpired.mockImplementationOnce(async (isClosing) => {
+        closing.push(isClosing());
+        processor.onClosing();
+        closing.push(isClosing());
+      });
+
+      await processor.process(job);
+
+      expect(closing).toEqual([false, true]);
+    });
+
     it('should fail the job if the expired head offices cannot be found', async () => {
       const error = new Error('connection lost');
       pruneHeadOfficesService.pruneExpired.mockRejectedValueOnce(error);

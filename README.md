@@ -97,6 +97,7 @@ The apps limit how long they wait for Postgres, so a stuck query fails and rolls
 - An app starts only if lock < statement < transaction. Otherwise the shorter limit would always come first and the longer one would never apply.
 - It also starts only if pool + transaction is at least 1 s below `HTTP_DRAIN_TIMEOUT_MS`. A request can still arrive during the first second of that time, and it should roll back before its connection is cut. The defaults leave exactly that second, so raise `HTTP_DRAIN_TIMEOUT_MS` together with either limit.
 - The outbox relay has no transaction limit, because its transaction stays open while RabbitMQ confirms a batch. The MikroORM CLI has none of the limits.
+- Postgres enforces these limits itself, except the one for the pool, so they end nothing once it is gone. An app therefore closes a connection that has been silent for 30 s longer than the transaction limit (36 s with the defaults), except while it applies its migrations at startup.
 - The transaction limit needs Postgres 17 or newer. An older server refuses the connection.
 
 ## Health checks
@@ -234,7 +235,7 @@ The annotation and the pod attributes are untested so far, because they need a c
 On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
 
 - both health checks answer 503 at once, and every response says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
-- management stops a running job after the cash move or the batch of inbox records in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. The app starts only if this limit is at least 1 s above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
+- management stops a running job after the cash move, or the batch of head offices or inbox records, in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. The app starts only if this limit is at least 1 s above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
 - the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each). If RabbitMQ has stopped answering, stopping the consumers also takes until its heartbeat times out, at most 15 s after it went silent
 - HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
 - atm and snack-machine refuse new gRPC calls as soon as the outbox relay is done and let the calls in flight finish, for at most `HTTP_DRAIN_TIMEOUT_MS`; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
@@ -282,9 +283,9 @@ The events lib now declares its queues with broker-side retry and its exchange w
 
 1. Stop publishing (atm, snack-machine and management traffic), let management and event-store drain their queues, then stop all four apps, so that no old instance declares the exchange again.
 2. Delete the exchange `ex.vending-machines.events` and the queues `q.event-store` and `q.management.atm.balance-changed.head-office-balance`, e.g. in the management UI. Their `*.dlx` queues have a length limit now, so handle the messages in them and delete those too. Keep `ex.vending-machines.events.dlx`.
-3. Deploy and start the apps; they declare everything again.
+3. Deploy and start event-store and management; they declare everything again. Start atm and snack-machine once both queues exist. Otherwise an event can reach only one of the two, and `q.unrouted` doesn't get it.
 
-Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Valkey volume.
+Locally, `docker compose down -v` also works, but it drops every RabbitMQ, Postgres and Valkey volume. Start the apps in the same order afterwards.
 
 ## Upgrade note: BullMQ 6
 

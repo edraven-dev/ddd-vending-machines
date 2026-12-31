@@ -49,6 +49,13 @@ export class TcpProxy {
     this.frozen = true;
   }
 
+  /** The open connections carry nothing more, as if the machine behind them were gone. New ones work. */
+  silence(): void {
+    for (const socket of this.sockets) {
+      socket.pause();
+    }
+  }
+
   blackhole(): void {
     this.blackholed = true;
   }

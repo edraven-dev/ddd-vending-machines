@@ -154,4 +154,13 @@ describe('The built app once it runs', () => {
     expect(metrics.get('cash_moves.in_flight')).toBe(2);
     expect(metrics.get('cash_moves.max_attempts')).toBe(7);
   });
+
+  it('should log what grpc-js reports', async () => {
+    // It can't use such a proxy, says so and goes on without it
+    const { entries } = await startApp({ ...machinesEnv, grpc_proxy: 'socks5://127.0.0.1:1' }, async ({ url }) => {
+      await createHeadOffice(url);
+    });
+
+    expect(entries).toContainEqual(expect.objectContaining({ level: 'error', context: 'GrpcLogger' }));
+  });
 });

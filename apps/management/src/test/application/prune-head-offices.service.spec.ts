@@ -53,13 +53,13 @@ describe('PruneHeadOfficesService', () => {
       vi.useFakeTimers();
       vi.setSystemTime(now);
 
-      await service.pruneExpired();
+      await service.pruneExpired(() => false);
 
       expect(repository.findExpired).toHaveBeenCalledWith(now);
     });
 
     it('should dispatch one DeleteHeadOfficeCommand per expired head office', async () => {
-      await service.pruneExpired();
+      await service.pruneExpired(() => false);
 
       expect(commandBus.execute.mock.calls).toStrictEqual(
         expiredHeadOffices.map((headOffice) => [new DeleteHeadOfficeCommand(headOffice.id)]),
@@ -76,7 +76,7 @@ describe('PruneHeadOfficesService', () => {
         calls.push({ call: 'execute', inTransaction });
       });
 
-      await service.pruneExpired();
+      await service.pruneExpired(() => false);
 
       expect(transactional).toHaveBeenCalledOnce();
       expect(calls).toEqual([
@@ -91,7 +91,7 @@ describe('PruneHeadOfficesService', () => {
       const [failing, pruned] = expiredHeadOffices;
       commandBus.execute.mockRejectedValueOnce(new ServiceUnavailableException());
 
-      await expect(service.pruneExpired()).resolves.toBeUndefined();
+      await expect(service.pruneExpired(() => false)).resolves.toBeUndefined();
 
       expect(commandBus.execute.mock.calls).toStrictEqual([
         [new DeleteHeadOfficeCommand(failing.id)],
@@ -102,6 +102,41 @@ describe('PruneHeadOfficesService', () => {
         `Head office ${failing.id.value} not pruned, retrying on the next run: ServiceUnavailableException: Service Unavailable`,
         'PruneHeadOfficesService',
       );
+    });
+
+    describe('when more than ten head offices have expired', () => {
+      const headOffices = Array.from(
+        { length: 25 },
+        () => new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
+      );
+
+      beforeEach(() => {
+        repository.findExpired.mockReturnValueOnce(headOffices);
+      });
+
+      it('should delete ten at a time', async () => {
+        const running: number[] = [];
+        let count = 0;
+        commandBus.execute.mockImplementation(async () => {
+          count += 1;
+          running.push(count);
+          await new Promise(setImmediate);
+          count -= 1;
+        });
+
+        await service.pruneExpired(() => false);
+
+        expect(commandBus.execute.mock.calls).toStrictEqual(
+          headOffices.map((headOffice) => [new DeleteHeadOfficeCommand(headOffice.id)]),
+        );
+        expect(Math.max(...running)).toBe(10);
+      });
+
+      it('should leave the rest to the next run when the app closes', async () => {
+        await service.pruneExpired(() => commandBus.execute.mock.calls.length > 0);
+
+        expect(commandBus.execute).toHaveBeenCalledTimes(10);
+      });
     });
   });
 });
