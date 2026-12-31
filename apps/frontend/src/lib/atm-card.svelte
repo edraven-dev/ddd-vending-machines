@@ -12,7 +12,7 @@
   const sign = $derived(machineSign('ATM', atm.id));
 
   const loadCash = async (fetch: Fetch) => {
-    const onItsWay = cashOnItsWay(atm);
+    const onItsWay = cashOnItsWay(() => atm.current?.moneyInside.amount);
     const { cashMoved } = await loadCashToAtm(fetch, headOffice.id, atm.id);
     return cashMoved ? `${cashMoved.amount} loaded` : onItsWay;
   };

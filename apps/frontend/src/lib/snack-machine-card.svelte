@@ -18,7 +18,7 @@
   const sign = $derived(machineSign('Snack machine', snackMachine.id));
 
   const unloadCash = async (fetch: api.Fetch) => {
-    const onItsWay = cashOnItsWay(snackMachine);
+    const onItsWay = cashOnItsWay(() => headOffice.current.cash.amount);
     const { cashMoved } = await api.unloadCashFromSnackMachine(fetch, headOffice.id, snackMachine.id);
     return cashMoved ? `${cashMoved.amount} unloaded` : onItsWay;
   };
