@@ -1,8 +1,7 @@
-import { Module, StandardSchemaValidationPipe } from '@nestjs/common';
-import { APP_PIPE } from '@nestjs/core';
+import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { AmqpHealthIndicator, AmqpModule } from '@vending-machines/events/amqp';
-import { HealthModule } from '@vending-machines/health';
+import { DatabaseHealthIndicator, HealthModule } from '@vending-machines/health';
 import { LoggerModule } from '@vending-machines/logger';
 import { TelemetryShutdown } from '@vending-machines/telemetry';
 import { type EventStoreEnv, eventStoreEnv } from './config/event-store.env';
@@ -23,8 +22,8 @@ import { DatabaseModule } from './infrastructure/persistence/database.module';
     }),
     DatabaseModule,
     EventStoreModule,
-    HealthModule.forRoot([AmqpHealthIndicator]),
+    HealthModule.forRoot([DatabaseHealthIndicator, AmqpHealthIndicator]),
   ],
-  providers: [{ provide: APP_PIPE, useClass: StandardSchemaValidationPipe }, TelemetryShutdown],
+  providers: [TelemetryShutdown],
 })
 export class AppModule {}

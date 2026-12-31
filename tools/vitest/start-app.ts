@@ -84,8 +84,8 @@ const startCollector = async () => {
 };
 
 /**
- * Builds the app of the current package, starts it, stops it with SIGTERM once `use` is done, and returns its exit code,
- * its log entries and what it sent to its collector.
+ * Builds the app of the current package, starts it, stops it with SIGTERM once `use` is done, and returns what it checked
+ * for its readiness, its exit code, its log entries and what it sent to its collector.
  */
 export const startApp = async (env: Record<string, string>, use: (app: StartedApp) => Promise<void>) => {
   buildApp();
@@ -114,12 +114,13 @@ export const startApp = async (env: Record<string, string>, use: (app: StartedAp
   createInterface(app.stdout).on('line', (line) => lines.push(line));
   const closed = once(app, 'close');
 
-  const waitUntilReady = async (): Promise<void> => {
+  const waitUntilReady = async (): Promise<string[]> => {
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (app.exitCode === null && Date.now() < deadline) {
       const response = await fetch(`${url}/api/health/ready`).catch(() => undefined);
       if (response?.ok) {
-        return;
+        const { details } = (await response.json()) as { details: Record<string, unknown> };
+        return Object.keys(details);
       }
       await sleep(100);
     }
@@ -127,7 +128,7 @@ export const startApp = async (env: Record<string, string>, use: (app: StartedAp
   };
 
   try {
-    await waitUntilReady();
+    const checks = await waitUntilReady();
     await use({ url, grpcUrl, vhost, entries });
     app.kill('SIGTERM');
     const [exitCode] = await Promise.race([
@@ -137,6 +138,7 @@ export const startApp = async (env: Record<string, string>, use: (app: StartedAp
       }),
     ]);
     return {
+      checks,
       exitCode,
       entries: entries(),
       spans: collector.spans,

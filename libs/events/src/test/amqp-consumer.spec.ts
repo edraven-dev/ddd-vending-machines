@@ -568,6 +568,7 @@ describe('AmqpConsumer', () => {
 
       await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(message, undefined, context));
       expect(onListening).not.toHaveBeenCalled();
+      expect(consumer.readiness()).toStrictEqual(['event.#: not listening']);
     });
   });
 
@@ -578,6 +579,20 @@ describe('AmqpConsumer', () => {
       lastConnection().disconnect(channel);
 
       expect(consumer.readiness()).toStrictEqual(['q.first: not consuming', 'q.second: not consuming']);
+    });
+
+    it('should report a listener whenever it has no connection', async () => {
+      consumer.listen({ routingKey: 'event.#', handler: () => undefined, onListening: () => undefined });
+      const isDeaf = ['event.#: not listening'];
+      expect(consumer.readiness()).toStrictEqual(isDeaf);
+
+      const channel = await lastConnection().connect();
+      expect(consumer.readiness()).toStrictEqual([]);
+      lastConnection().disconnect(channel);
+      expect(consumer.readiness()).toStrictEqual(isDeaf);
+      await lastConnection().connect();
+
+      expect(consumer.readiness()).toStrictEqual([]);
     });
 
     it('should report every subscription after only the channel closed', async () => {

@@ -35,7 +35,7 @@ describe('The built app once it runs', () => {
     let id = '';
     let traceId: string | null = null;
 
-    const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl }) => {
+    const { checks, exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl }) => {
       const snackMachine = grpcClient(
         grpcUrl,
         'snack-machine/snack-machine.proto',
@@ -48,6 +48,7 @@ describe('The built app once it runs', () => {
       traceId = response.headers.get('X-Trace-Id');
     });
 
+    expect(checks).toEqual(['database']);
     expect(exitCode).toBe(0);
     expect(spans.filter(({ kind }) => kind === SpanKind.SERVER)).toMatchObject([
       {

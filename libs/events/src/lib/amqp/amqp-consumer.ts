@@ -29,6 +29,10 @@ interface SubscriptionState extends Subscription {
   firstAttempt: Deferred<void>;
 }
 
+interface ListenerState extends Listener {
+  channel: Channel | undefined;
+}
+
 const describeMessage = (message: ConsumeMessage): string => {
   const { messageId, type, headers } = message.properties;
   const deliveryCount: unknown = headers?.['x-delivery-count'];
@@ -49,7 +53,7 @@ export class AmqpConsumer {
   private startupDeadline: Promise<void> | undefined;
   private readonly firstConnectionFailed = deferred();
   private readonly subscriptions = new Map<string, SubscriptionState>();
-  private readonly listeners: Listener[] = [];
+  private readonly listeners: ListenerState[] = [];
   private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
@@ -92,19 +96,24 @@ export class AmqpConsumer {
 
   /** Every instance of the app gets every message, but none that was sent while it had no connection. */
   listen(listener: Listener): void {
-    this.listeners.push(listener);
+    const state: ListenerState = { ...listener, channel: undefined };
+    this.listeners.push(state);
     this.open();
     if (this.channel && this.channelReady) {
-      this.setUpListener(this.channel, listener).catch((error: unknown) =>
+      this.setUpListener(this.channel, state).catch((error: unknown) =>
         this.logger.error(`Setting up a listener failed: ${messageOf(error)}`),
       );
     }
   }
 
   readiness(): string[] {
-    return [...this.subscriptions.values()]
+    const subscriptions = [...this.subscriptions.values()]
       .filter(({ consumerTag, channel }) => !consumerTag || !this.channel || channel !== this.channel)
       .map(({ queue, lastError }) => `${queue}: ${lastError ?? 'not consuming'}`);
+    const listeners = this.listeners
+      .filter(({ channel }) => !channel || channel !== this.channel)
+      .map(({ routingKey }) => `${routingKey}: not listening`);
+    return [...subscriptions, ...listeners];
   }
 
   async drain(): Promise<void> {
@@ -198,11 +207,12 @@ export class AmqpConsumer {
     }
   }
 
-  private async setUpListener(channel: Channel, { routingKey, handler, onListening }: Listener): Promise<void> {
+  private async setUpListener(channel: Channel, listener: ListenerState): Promise<void> {
     await assertEventsExchange(channel);
-    const queue = await assertTemporaryQueue(channel, routingKey);
-    await channel.consume(queue, (message) => message && this.hear(handler, message), { noAck: true });
-    onListening();
+    const queue = await assertTemporaryQueue(channel, listener.routingKey);
+    await channel.consume(queue, (message) => message && this.hear(listener.handler, message), { noAck: true });
+    listener.channel = channel;
+    listener.onListening();
   }
 
   private hear(handler: Listener['handler'], message: ConsumeMessage): void {

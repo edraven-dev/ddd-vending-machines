@@ -3,7 +3,7 @@ import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import { EventsModule } from '@vending-machines/events/amqp';
 import { OutboxRelayModule } from '@vending-machines/events/outbox';
-import { HealthModule } from '@vending-machines/health';
+import { DatabaseHealthIndicator, HealthModule } from '@vending-machines/health';
 import { LoggerModule } from '@vending-machines/logger';
 import {
   DomainExceptionFilterProvider,
@@ -34,7 +34,7 @@ import { ManagementModule } from './management.module';
     }),
     OutboxRelayModule.forRoot(),
     ManagementModule,
-    HealthModule.forRoot([RedisHealthIndicator]),
+    HealthModule.forRoot([DatabaseHealthIndicator, RedisHealthIndicator]),
   ],
   providers: [ValidationProvider, DomainExceptionFilterProvider, GrpcLogger, TelemetryShutdown],
 })

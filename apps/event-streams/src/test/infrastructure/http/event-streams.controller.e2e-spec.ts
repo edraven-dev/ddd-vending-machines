@@ -1,14 +1,12 @@
 import { type INestApplication, StandardSchemaValidationPipe } from '@nestjs/common';
 import { APP_PIPE } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
-import { AggregateType, EventType } from '@vending-machines/events';
 import { AmqpService, type Listener } from '@vending-machines/events/amqp';
-import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
-import { EventStoreController } from '../../../infrastructure/http/event-store.controller';
-import { LiveEvents } from '../../../infrastructure/messaging/live-events';
+import { EventStreamsController } from '../../../infrastructure/http/event-streams.controller';
+import { DomainEvents } from '../../../infrastructure/messaging/domain-events';
 
-describe('EventStoreController - e2e', () => {
+describe('EventStreamsController - e2e', () => {
   const atmId = randomUUIDv7();
   const headOfficeId = randomUUIDv7();
   const amqpService = { listen: vi.fn<AmqpService['listen']>() };
@@ -16,30 +14,18 @@ describe('EventStoreController - e2e', () => {
   let listener: Listener;
 
   const open = async (query = `?aggregateIds=${headOfficeId},${atmId}`): Promise<Response> =>
-    fetch(`${await app.getUrl()}/event-store/events${query}`);
+    fetch(`${await app.getUrl()}/event-streams${query}`);
 
-  const receive = (eventType: EventType, aggregateId: string): void =>
-    listener.handler(
-      Buffer.from(
-        EJSON.stringify({
-          eventId: randomUUIDv7(),
-          eventType,
-          timestamp: new Date(),
-          aggregateId,
-          aggregateType: AggregateType.Atm,
-          payload: { delta: '0.01' },
-        }),
-      ),
-    );
+  const receive = (event: Record<string, unknown>): void => listener.handler(Buffer.from(JSON.stringify(event)));
 
   const sentTo = async (stream: Response): Promise<unknown[]> =>
     [...(await stream.text()).matchAll(/^data: (.+)$/gm)].map(([, data]) => JSON.parse(data));
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
-      controllers: [EventStoreController],
+      controllers: [EventStreamsController],
       providers: [
-        LiveEvents,
+        DomainEvents,
         { provide: APP_PIPE, useClass: StandardSchemaValidationPipe },
         { provide: AmqpService, useValue: amqpService },
       ],
@@ -59,9 +45,9 @@ describe('EventStoreController - e2e', () => {
     const stream = await open(`?aggregateIds=${headOfficeId},${atmId.toUpperCase()}`);
     const other = await open(`?aggregateIds=${headOfficeId}`);
 
-    receive(EventType.BalanceChanged, atmId);
-    receive(EventType.AtmCreated, randomUUIDv7());
-    receive(EventType.HeadOfficeBalanceChanged, headOfficeId);
+    receive({ eventType: 'atm.balance-changed', aggregateId: atmId });
+    receive({ eventType: 'atm.created', aggregateId: randomUUIDv7() });
+    receive({ eventType: 'head-office.balance-changed', aggregateId: headOfficeId });
     listener.onListening();
 
     expect(stream.headers.get('content-type')).toBe('text/event-stream');
@@ -73,6 +59,26 @@ describe('EventStoreController - e2e', () => {
       { eventType: 'head-office.balance-changed', aggregateId: headOfficeId },
     ]);
     expect(amqpService.listen).toHaveBeenCalledWith(expect.objectContaining({ routingKey: 'event.#' }));
+  });
+
+  it('should also pass on a type of event that no app has yet, and never more than its type and id', async () => {
+    const stream = await open();
+
+    receive({ eventType: 'atm.repainted', aggregateId: atmId, schemaVersion: 7, payload: { colour: 'green' } });
+    listener.onListening();
+
+    await expect(sentTo(stream)).resolves.toEqual([{ eventType: 'atm.repainted', aggregateId: atmId }]);
+  });
+
+  it('should refuse a message that is no event, and go on', async () => {
+    const stream = await open();
+
+    expect(() => listener.handler(Buffer.from('no event'))).toThrow(SyntaxError);
+    expect(() => receive({ eventType: 'atm.created' })).toThrow('aggregateId');
+    receive({ eventType: 'atm.deleted', aggregateId: atmId });
+    listener.onListening();
+
+    await expect(sentTo(stream)).resolves.toEqual([{ eventType: 'atm.deleted', aggregateId: atmId }]);
   });
 
   it('should ping every 20 s', async () => {
@@ -88,7 +94,7 @@ describe('EventStoreController - e2e', () => {
   it('should end every stream when the app stops, and a later one at once', async () => {
     const stream = await open();
 
-    app.get(LiveEvents).onModuleDestroy();
+    app.get(DomainEvents).onModuleDestroy();
 
     await expect(sentTo(stream)).resolves.toEqual([]);
     await expect(sentTo(await open())).resolves.toEqual([]);
