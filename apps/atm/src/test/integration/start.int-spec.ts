@@ -68,7 +68,7 @@ describe('The built app once it runs', () => {
       retryAt: new Date(Date.now() + 3_600_000),
     });
 
-    const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl, vhost }) => {
+    const { checks, exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl, vhost }) => {
       const atm = atmClient(grpcUrl);
       const traceparent = `00-${TRACE_ID}-${PARENT_SPAN_ID}-01`;
       ({ id } = (await atm.call('CreateAtm', {}, { metadata: { traceparent } })) as CreateAtmResponse);
@@ -79,6 +79,7 @@ describe('The built app once it runs', () => {
       traceId = response.headers.get('X-Trace-Id');
     });
 
+    expect(checks).toEqual(['database']);
     expect(exitCode).toBe(0);
     const grpcCall = spans.filter((span) => span.traceId === TRACE_ID);
     const [grpcSpan] = ofKind(grpcCall, SpanKind.SERVER);

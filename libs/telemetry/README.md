@@ -47,7 +47,7 @@ The SDK reads its variables from the environment itself, so they are not in the 
 
 - `recordSpans()` starts OpenTelemetry for a spec file and returns the finished spans: `spans.getFinishedSpans()`.
 - `recordGauges()` returns a function that measures the gauges once: `await measureGauges()`.
-- `startApp(env, use)` runs the built app for a start spec and returns its exit code, its log entries, its spans and its metrics.
+- `startApp(env, use)` runs the built app for a start spec and returns what it checked for its readiness, its exit code, its log entries, its spans and its metrics.
 
 ## Running unit tests
 

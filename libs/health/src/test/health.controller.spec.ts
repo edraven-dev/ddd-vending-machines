@@ -3,6 +3,7 @@ import { type INestApplication, Injectable, Logger, ServiceUnavailableException 
 import { HealthIndicatorService } from '@nestjs/terminus';
 import { Test, TestingModule } from '@nestjs/testing';
 import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+import { DatabaseHealthIndicator } from '../lib/database.health';
 import { HealthController } from '../lib/health.controller';
 import { HealthModule } from '../lib/health.module';
 import type { ReadinessIndicator } from '../lib/readiness-indicator';
@@ -26,7 +27,7 @@ describe('HealthController', () => {
 
   beforeAll(async () => {
     module = await Test.createTestingModule({
-      imports: [HealthModule.forRoot([FakeHealthIndicator])],
+      imports: [HealthModule.forRoot([DatabaseHealthIndicator, FakeHealthIndicator])],
       providers: [{ provide: MikroORM, useValue: { em: { getConnection: () => ({ isConnected }) } } }],
     }).compile();
     await module.init();
@@ -51,7 +52,7 @@ describe('HealthController', () => {
   });
 
   describe('#ready', () => {
-    it('should be ok when the database and every readiness indicator are up', async () => {
+    it('should be ok when every readiness indicator is up', async () => {
       const details = { database: { status: 'up', responseTime: expect.any(Number) }, fake: { status: 'up' } };
 
       await expect(controller.ready()).resolves.toEqual({ status: 'ok', info: details, error: {}, details });
@@ -91,29 +92,16 @@ describe('HealthController', () => {
   });
 });
 
-describe('HealthController without readiness indicators', () => {
-  const isConnected = vi.fn<Connection['isConnected']>(async () => true);
-  let module: TestingModule;
-  let controller: HealthController;
-
-  beforeAll(async () => {
-    module = await Test.createTestingModule({
-      imports: [HealthModule.forRoot([])],
-      providers: [{ provide: MikroORM, useValue: { em: { getConnection: () => ({ isConnected }) } } }],
-    }).compile();
+describe('HealthController of an app without a database', () => {
+  it('should be ready without looking for one', async () => {
+    const module = await Test.createTestingModule({ imports: [HealthModule.forRoot([FakeHealthIndicator])] }).compile();
     await module.init();
+    const details = { fake: { status: 'up' } };
 
-    controller = module.get<HealthController>(HealthController);
-  });
-
-  afterAll(async () => {
+    const readiness = await module.get(HealthController).ready();
     await module.close();
-  });
 
-  it('should be ready with only the database checked', async () => {
-    const details = { database: { status: 'up', responseTime: expect.any(Number) } };
-
-    await expect(controller.ready()).resolves.toEqual({ status: 'ok', info: details, error: {}, details });
+    expect(readiness).toEqual({ status: 'ok', info: details, error: {}, details });
   });
 });
 
@@ -132,7 +120,7 @@ describe('HealthController of an app that is closing', () => {
       finishShutdownHook = resolve;
     });
     const module = await Test.createTestingModule({
-      imports: [HealthModule.forRoot([FakeHealthIndicator])],
+      imports: [HealthModule.forRoot([DatabaseHealthIndicator, FakeHealthIndicator])],
       providers: [
         { provide: MikroORM, useValue: { em: { getConnection: () => ({ isConnected }) } } },
         { provide: 'SHUTDOWN_HOOK', useValue: { onModuleDestroy: () => shutdownHook } },

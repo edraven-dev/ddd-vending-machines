@@ -14,7 +14,7 @@ export const atmEnv = defineEnv('vending_machines_atm', {
 });
 ```
 
-`defineEnv` adds the variables that every app has, e.g. `PORT` and `DB_HOST`. Its first argument is the default of `DB_NAME`.
+`defineEnv` adds the variables that the apps share, e.g. `PORT` and `DB_HOST`. Its first argument is the default of `DB_NAME`. An app without a database uses `defineEnvWithoutDatabase`, which takes only the variables of the app and adds no `DB_*`.
 
 The lib has rules for the usual kinds of values: `positiveInteger`, `port`, `milliseconds`, `hostAndPort` and `amqpUrl`. Any other zod schema works too.
 

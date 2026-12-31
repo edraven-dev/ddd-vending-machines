@@ -1,4 +1,4 @@
-import { defineEnv } from '../lib/define-env';
+import { defineEnv, defineEnvWithoutDatabase } from '../lib/define-env';
 import { hostAndPort } from '../lib/rules';
 
 describe('defineEnv', () => {
@@ -62,8 +62,8 @@ describe('defineEnv', () => {
     ).toStrictEqual([
       'NODE_ENV: Invalid option: expected one of "development"|"production"|"test"',
       'PORT: must be a port from 1 to 65535',
-      'DB_PORT: must be a port from 1 to 65535',
       'RABBITMQ_URL: must be an amqp:// or amqps:// URL with a host',
+      'DB_PORT: must be a port from 1 to 65535',
       'GRPC_URL: must be host:port',
       'DB_STATEMENT_TIMEOUT_MS must be at least 5001 (DB_LOCK_TIMEOUT_MS + 1)',
       'HTTP_DRAIN_TIMEOUT_MS must be at least 10000 (DB_POOL_TIMEOUT_MS + DB_TRANSACTION_TIMEOUT_MS + 1000)',
@@ -78,5 +78,19 @@ describe('defineEnv', () => {
   ])('should accept $accepted but not $refused beside the default limits', ({ accepted, refused }) => {
     expect(problemsOf(accepted)).toBeUndefined();
     expect(problemsOf(refused)).toHaveLength(1);
+  });
+});
+
+describe('defineEnvWithoutDatabase', () => {
+  const env = defineEnvWithoutDatabase({ GRPC_URL: hostAndPort.default('localhost:40051') });
+
+  it('should read the shared variables and the ones of the app, but none of a database', () => {
+    expect(env.parse({ PORT: '', DB_HOST: 'database', HTTP_DRAIN_TIMEOUT_MS: '1' })).toStrictEqual({
+      NODE_ENV: 'production',
+      PORT: 3_000,
+      HTTP_DRAIN_TIMEOUT_MS: 1,
+      RABBITMQ_URL: 'amqp://rabbitmq:rabbitmq@localhost:5672',
+      GRPC_URL: 'localhost:40051',
+    });
   });
 });

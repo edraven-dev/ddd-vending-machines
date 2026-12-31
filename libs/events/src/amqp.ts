@@ -1,4 +1,4 @@
-export type { Subscription } from './lib/amqp/amqp-consumer';
+export type { Listener, Subscription } from './lib/amqp/amqp-consumer';
 export type { PublishProperties } from './lib/amqp/amqp-publisher';
 export * from './lib/amqp/amqp.health';
 export * from './lib/amqp/amqp.module';

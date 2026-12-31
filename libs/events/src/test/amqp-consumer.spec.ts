@@ -5,7 +5,7 @@ import { LoggerModule } from '@vending-machines/logger';
 import type { MockInstance } from 'vitest';
 import type { Replies } from 'amqplib';
 import { recordSpans } from '../../../../tools/vitest/record-spans';
-import { AmqpConsumer, type Subscription } from '../lib/amqp/amqp-consumer';
+import { AmqpConsumer, type Listener, type Subscription } from '../lib/amqp/amqp-consumer';
 import { AMQP_OPTIONS, type AmqpOptions, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { deferred } from '../lib/amqp/amqp.util';
 import { InvalidEventError } from '../lib/invalid-event.error';
@@ -450,6 +450,128 @@ describe('AmqpConsumer', () => {
     });
   });
 
+  describe('#listen', () => {
+    const handler = vi.fn<Listener['handler']>();
+    const onListening = vi.fn<Listener['onListening']>();
+    const aListener: Listener = { routingKey: 'event.#', handler, onListening };
+
+    beforeEach(() => {
+      handler.mockReset();
+      onListening.mockReset();
+    });
+
+    it('should listen to a queue that nobody else can use and that is gone with the connection', async () => {
+      consumer.listen(aListener);
+      const channel = await lastConnection().connect();
+
+      expect(channel.assertQueue).toHaveBeenLastCalledWith('', { exclusive: true, durable: false, autoDelete: true });
+      expect(channel.bindQueue).toHaveBeenLastCalledWith('amq.gen-1', 'ex.vending-machines.events', 'event.#');
+      expect(channel.consume).toHaveBeenCalledWith('amq.gen-1', expect.any(Function), { noAck: true });
+    });
+
+    it('should do so after the queues of the subscriptions exist, which would miss an event otherwise', async () => {
+      consumer.listen(aListener);
+      const channel = await connectWith(aSubscription('q.first'));
+
+      expect(channel.calls.filter((call) => call.startsWith('consume'))).toStrictEqual([
+        'consume q.first',
+        'consume amq.gen-1',
+      ]);
+    });
+
+    it('should do so at once when the channel is already up', async () => {
+      const channel = await connectWith(aSubscription('q.first'));
+
+      consumer.listen(aListener);
+
+      await vi.waitFor(() => expect(onListening).toHaveBeenCalledOnce());
+      expect(channel.consumes('amq.gen-1')).toBe(true);
+    });
+
+    it('should not hold back a subscription that is made meanwhile', async () => {
+      let subscribing: Promise<void> | undefined;
+      onListening.mockImplementation(() => {
+        subscribing = consumer.subscribe(aSubscription('q.late'));
+      });
+      consumer.listen(aListener);
+
+      const channel = await lastConnection().connect();
+      await subscribing;
+
+      expect(channel.consumes('q.late')).toBe(true);
+    });
+
+    it('should hand each message to the handler', async () => {
+      consumer.listen(aListener);
+      const channel = await lastConnection().connect();
+
+      channel.deliver('amq.gen-1', 'payload');
+
+      expect(handler).toHaveBeenCalledWith(Buffer.from('payload'));
+    });
+
+    it('should say that it listens after each connect, once it does', async () => {
+      const channel = new FakeChannel();
+      onListening.mockImplementation(() => expect(channel.consumes('amq.gen-1')).toBe(true));
+      consumer.listen(aListener);
+
+      await lastConnection().connect(channel);
+      expect(onListening).toHaveBeenCalledOnce();
+      lastConnection().disconnect();
+      await lastConnection().connect(channel);
+
+      expect(onListening).toHaveBeenCalledTimes(2);
+      expect(logError).not.toHaveBeenCalled();
+    });
+
+    it('should log a message whose handler throws, and go on', async () => {
+      const error = new InvalidEventError('not an event');
+      handler.mockImplementationOnce(() => {
+        throw error;
+      });
+      consumer.listen(aListener);
+      const channel = await lastConnection().connect();
+
+      channel.deliver('amq.gen-1', 'first', { messageId: 'event-1', type: 'atm.created' });
+      channel.deliver('amq.gen-1', 'second');
+
+      expect(logError.mock.calls).toStrictEqual([
+        [
+          'Listening to a message failed (messageId event-1, type atm.created, delivery count 0): not an event',
+          error,
+          context,
+        ],
+      ]);
+      expect(handler).toHaveBeenLastCalledWith(Buffer.from('second'));
+    });
+
+    it.each([
+      { when: 'on connect', message: 'Setting up the consumer failed: ACCESS_REFUSED' },
+      { when: 'when the channel is already up', message: 'Setting up a listener failed: ACCESS_REFUSED' },
+    ])('should log why the broker refuses it $when, without saying that it listens', async ({ when, message }) => {
+      const channel = new FakeChannel();
+      channel.assertQueue.mockImplementation(async (queue) => {
+        if (queue === '') {
+          throw new Error('ACCESS_REFUSED');
+        }
+        return { queue, messageCount: 0, consumerCount: 0 };
+      });
+      if (when === 'on connect') {
+        consumer.listen(aListener);
+      }
+      const subscribing = consumer.subscribe(aSubscription('q.first'));
+      await lastConnection().connect(channel);
+      await subscribing;
+      if (when !== 'on connect') {
+        consumer.listen(aListener);
+      }
+
+      await vi.waitFor(() => expect(logError).toHaveBeenCalledWith(message, undefined, context));
+      expect(onListening).not.toHaveBeenCalled();
+      expect(consumer.readiness()).toStrictEqual(['event.#: not listening']);
+    });
+  });
+
   describe('#readiness', () => {
     it('should report every subscription after the connection dropped', async () => {
       const channel = await connectWith(aSubscription('q.first'), aSubscription('q.second'));
@@ -457,6 +579,20 @@ describe('AmqpConsumer', () => {
       lastConnection().disconnect(channel);
 
       expect(consumer.readiness()).toStrictEqual(['q.first: not consuming', 'q.second: not consuming']);
+    });
+
+    it('should report a listener whenever it has no connection', async () => {
+      consumer.listen({ routingKey: 'event.#', handler: () => undefined, onListening: () => undefined });
+      const isDeaf = ['event.#: not listening'];
+      expect(consumer.readiness()).toStrictEqual(isDeaf);
+
+      const channel = await lastConnection().connect();
+      expect(consumer.readiness()).toStrictEqual([]);
+      lastConnection().disconnect(channel);
+      expect(consumer.readiness()).toStrictEqual(isDeaf);
+      await lastConnection().connect();
+
+      expect(consumer.readiness()).toStrictEqual([]);
     });
 
     it('should report every subscription after only the channel closed', async () => {

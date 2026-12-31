@@ -23,7 +23,7 @@ describe('The built app once it runs', () => {
 
     const errorsIn = (entries: Record<string, unknown>[]) => entries.filter(({ level }) => level === 'error');
 
-    const { exitCode, entries, spans, metrics } = await startApp({}, async (app) => {
+    const { checks, exitCode, entries, spans, metrics } = await startApp({}, async (app) => {
       const inspector = await Inspector.open(app.vhost);
       await inspector.publish(EXCHANGE_NAME, `event.${event.eventType}`, EJSON.stringify(event), {
         headers: { traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01` },
@@ -33,6 +33,7 @@ describe('The built app once it runs', () => {
       await inspector.close();
     });
 
+    expect(checks).toEqual(['database', 'rabbitmq']);
     expect(exitCode).toBe(0);
     const publishedTrace = spans.filter(({ traceId }) => traceId === TRACE_ID);
     expect(publishedTrace).toContainEqual(

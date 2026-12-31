@@ -98,14 +98,17 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
     expect(headOffice.getUncommittedEvents()).toHaveLength(1);
   });
 
-  it('should write the head-office.created event once when a machine is added and the head office is saved again', async () => {
+  it('should write only the event of the added machine when the head office is saved again', async () => {
     const headOffice = aCreatedHeadOffice();
 
     await inContext(async () => repository.save(headOffice));
     headOffice.addAtm(Id.generate());
     await inContext(async () => repository.save(headOffice));
 
-    await expect(outboxRows()).resolves.toMatchObject([{ eventType: EventType.HeadOfficeCreated }]);
+    await expect(outboxRows()).resolves.toMatchObject([
+      { eventType: EventType.HeadOfficeCreated },
+      { eventType: EventType.AtmAdded },
+    ]);
     const stored = await inContext(async () => repository.findOne(headOffice.id));
     expect(stored?.atmIds).toEqual(headOffice.atmIds);
   });

@@ -12,7 +12,9 @@ export const withoutValues = (sql: string): string => sql.replace(VALUES, '?');
 /** The instrumentations that every app needs. */
 export const createInstrumentations = () => [
   new HttpInstrumentation({
-    ignoreIncomingRequestHook: ({ url }) => url?.startsWith('/api/health/') ?? false,
+    // The span of an event stream would last as long as its page is open
+    ignoreIncomingRequestHook: ({ url, headers }) =>
+      url?.startsWith('/api/health/') || headers.accept === 'text/event-stream',
     responseHook: (span, response) => {
       // It could also be the answer to a request of the app itself
       if (response instanceof ServerResponse) {

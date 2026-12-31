@@ -68,8 +68,8 @@ describe('ConfigModule', () => {
     await expect(configOf()).rejects.toThrow(
       new Error(
         [
-          'Config validation error: DB_PORT: must be a port from 1 to 65535',
-          'RABBITMQ_URL: must be an amqp:// or amqps:// URL with a host',
+          'Config validation error: RABBITMQ_URL: must be an amqp:// or amqps:// URL with a host',
+          'DB_PORT: must be a port from 1 to 65535',
           'DB_STATEMENT_TIMEOUT_MS must be at least 5001 (DB_LOCK_TIMEOUT_MS + 1)',
         ].join('\n'),
       ),

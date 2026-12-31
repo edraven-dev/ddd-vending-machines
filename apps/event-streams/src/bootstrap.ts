@@ -1,0 +1,20 @@
+import { NestFactory } from '@nestjs/core';
+import { ConfigService } from '@vending-machines/config';
+import type { PinoLogger } from '@vending-machines/logger';
+import { GracefulExpressAdapter } from '@vending-machines/shared/http';
+
+import { AppModule } from './app.module';
+import type { EventStreamsEnv } from './config/event-streams.env';
+
+export async function bootstrap(logger: PinoLogger) {
+  const adapter = new GracefulExpressAdapter(logger);
+  const app = await NestFactory.create(AppModule, adapter, { logger });
+  const config = app.get<ConfigService<EventStreamsEnv, true>>(ConfigService);
+  adapter.drainTimeoutMs = config.get('HTTP_DRAIN_TIMEOUT_MS', { infer: true });
+  const globalPrefix = 'api';
+  app.setGlobalPrefix(globalPrefix);
+  app.enableShutdownHooks([], { useProcessExit: true });
+  const port = config.get('PORT', { infer: true });
+  await app.listen(port);
+  logger.log(`🚀 Application is running on: http://localhost:${port}/${globalPrefix}`);
+}

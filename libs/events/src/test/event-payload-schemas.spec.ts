@@ -34,15 +34,24 @@ const snackPayload: Samples = {
   ],
 };
 
+const amountPayload: Samples = {
+  valid: [{ delta: '0.01' }, { delta: '-1.50' }, { delta: '1234.00' }],
+  invalid: [{}, { delta: 0.01 }, { delta: '0.1' }, { delta: '1,000.00' }, { delta: 'lots' }],
+};
+const idPayload = (field: string): Samples => ({
+  valid: [{ [field]: snack.snackId }],
+  invalid: [{}, { [field]: 'chocolate' }, { [field]: snack.snackId.toUpperCase() }],
+});
+
 const samples: Record<EventType, Samples> = {
   [EventType.AtmCreated]: emptyPayload,
   [EventType.AtmDeleted]: emptyPayload,
-  [EventType.BalanceChanged]: {
-    valid: [{ delta: '0.01' }, { delta: '-1.50' }, { delta: '1234.00' }],
-    invalid: [{}, { delta: 0.01 }, { delta: '0.1' }, { delta: '1,000.00' }, { delta: 'lots' }],
-  },
+  [EventType.BalanceChanged]: amountPayload,
+  [EventType.AtmAdded]: idPayload('atmId'),
+  [EventType.HeadOfficeBalanceChanged]: amountPayload,
   [EventType.HeadOfficeCreated]: emptyPayload,
   [EventType.HeadOfficeDeleted]: emptyPayload,
+  [EventType.SnackMachineAdded]: idPayload('snackMachineId'),
   [EventType.MoneyLoaded]: moneyPayload('loadedMoney'),
   [EventType.MoneyUnloaded]: moneyPayload('unloadedMoney'),
   [EventType.MoneyInserted]: moneyPayload('insertedMoney'),

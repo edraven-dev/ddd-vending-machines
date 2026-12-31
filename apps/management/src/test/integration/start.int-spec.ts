@@ -89,7 +89,7 @@ describe('The built app once it runs', () => {
       entries.filter(({ context }) => context === 'PruneInboxProcessor').map(({ trace_id }) => trace_id);
     let traceId: string | null = null;
 
-    const { exitCode, entries, spans, metrics } = await startApp(
+    const { checks, exitCode, entries, spans, metrics } = await startApp(
       { ...machinesEnv, PRUNE_INBOX_CRON: EVERY_SECOND },
       async (app) => {
         ({ traceId } = await createHeadOffice(app.url));
@@ -97,6 +97,7 @@ describe('The built app once it runs', () => {
       },
     );
 
+    expect(checks).toEqual(['database', 'redis']);
     expect(exitCode).toBe(0);
     expect(spans.filter(({ kind }) => kind === SpanKind.SERVER)).toMatchObject([
       { name: 'POST /api/management', traceId, attributes: { 'http.response.status_code': 201 } },
