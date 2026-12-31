@@ -155,6 +155,21 @@ describe('The built app once it runs', () => {
     expect(metrics.get('cash_moves.max_attempts')).toBe(7);
   });
 
+  it('should add an atm and a snack machine to a head office', async () => {
+    await startApp(machinesEnv, async ({ url }) => {
+      const { id } = await createHeadOffice(url);
+      const headOfficeUrl = `${url}/api/management/${id}`;
+
+      const atm = await fetch(`${headOfficeUrl}/add-atm`, { method: 'POST' });
+      const snackMachine = await fetch(`${headOfficeUrl}/add-snack-machine`, { method: 'POST' });
+
+      expect([atm.status, snackMachine.status]).toEqual([201, 201]);
+      const headOffice = await (await fetch(headOfficeUrl)).json();
+      expect(headOffice.atmIds).toContain((await atm.json()).id);
+      expect(headOffice.snackMachineIds).toContain((await snackMachine.json()).id);
+    });
+  });
+
   it('should log what grpc-js reports', async () => {
     // It can't use such a proxy, says so and goes on without it
     const { entries } = await startApp({ ...machinesEnv, grpc_proxy: 'socks5://127.0.0.1:1' }, async ({ url }) => {
