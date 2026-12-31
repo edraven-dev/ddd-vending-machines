@@ -6,8 +6,10 @@ import { ConfigService } from '@vending-machines/config';
 import { OutboxModule } from '@vending-machines/events/outbox';
 import { runMigrations, UnitOfWorkProvider } from '@vending-machines/shared/database';
 import type { AtmEnv } from '../../config/atm.env';
+import AtmCreationEntity from './atm-creation.entity';
 import AtmEntity from './atm.entity';
 import { MikroOrmConfig } from './mikro-orm-app.config';
+import { AtmCreationsProvider } from './mikro-orm-atm-creations';
 import { AtmRepositoryProvider } from './mikro-orm-atm.repository';
 import { MoneyLoadsProvider } from './mikro-orm-money-loads';
 import MoneyLoadEntity from './money-load.entity';
@@ -16,11 +18,11 @@ import MoneyLoadEntity from './money-load.entity';
 @Module({
   imports: [
     MikroOrmModule.forRootAsync({ driver: PostgreSqlDriver, useClass: MikroOrmConfig }),
-    MikroOrmModule.forFeature([AtmEntity, MoneyLoadEntity]),
+    MikroOrmModule.forFeature([AtmEntity, AtmCreationEntity, MoneyLoadEntity]),
     OutboxModule,
   ],
-  providers: [UnitOfWorkProvider, AtmRepositoryProvider, MoneyLoadsProvider],
-  exports: [UnitOfWorkProvider, AtmRepositoryProvider, MoneyLoadsProvider],
+  providers: [UnitOfWorkProvider, AtmRepositoryProvider, AtmCreationsProvider, MoneyLoadsProvider],
+  exports: [UnitOfWorkProvider, AtmRepositoryProvider, AtmCreationsProvider, MoneyLoadsProvider],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(

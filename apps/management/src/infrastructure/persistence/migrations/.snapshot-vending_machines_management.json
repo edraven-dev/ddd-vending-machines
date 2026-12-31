@@ -427,8 +427,8 @@
           "enumItems": [],
           "mappedType": "uuid"
         },
-        "pending_atm_id": {
-          "name": "pending_atm_id",
+        "pending_atm_operation_id": {
+          "name": "pending_atm_operation_id",
           "type": "uuid",
           "unsigned": false,
           "autoincrement": false,
@@ -444,8 +444,8 @@
           "enumItems": [],
           "mappedType": "uuid"
         },
-        "pending_snack_machine_id": {
-          "name": "pending_snack_machine_id",
+        "pending_snack_machine_operation_id": {
+          "name": "pending_snack_machine_operation_id",
           "type": "uuid",
           "unsigned": false,
           "autoincrement": false,

@@ -27,8 +27,10 @@ export class HeadOfficeMapper {
       entity.cash.fiveDollarCount,
       entity.cash.twentyDollarCount,
     );
-    headOffice.pendingAtmId = entity.pendingAtmId ? Id.from(entity.pendingAtmId) : null;
-    headOffice.pendingSnackMachineId = entity.pendingSnackMachineId ? Id.from(entity.pendingSnackMachineId) : null;
+    headOffice.pendingAtmOperationId = entity.pendingAtmOperationId ? Id.from(entity.pendingAtmOperationId) : null;
+    headOffice.pendingSnackMachineOperationId = entity.pendingSnackMachineOperationId
+      ? Id.from(entity.pendingSnackMachineOperationId)
+      : null;
     return headOffice;
   }
 
@@ -38,8 +40,8 @@ export class HeadOfficeMapper {
       atms: headOffice.atmIds.map((atmId) => ({ atmId: atmId.value })),
       snackMachines: headOffice.snackMachineIds.map((snackMachineId) => ({ snackMachineId: snackMachineId.value })),
       expiresAt: headOffice.expiresAt,
-      pendingAtmId: headOffice.pendingAtmId?.value ?? null,
-      pendingSnackMachineId: headOffice.pendingSnackMachineId?.value ?? null,
+      pendingAtmOperationId: headOffice.pendingAtmOperationId?.value ?? null,
+      pendingSnackMachineOperationId: headOffice.pendingSnackMachineOperationId?.value ?? null,
       balance: headOffice.balance.value,
       cash: {
         oneCentCount: headOffice.cash.oneCentCount,

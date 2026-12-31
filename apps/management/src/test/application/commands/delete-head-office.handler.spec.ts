@@ -18,8 +18,14 @@ describe('DeleteHeadOfficeHandler', () => {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
     delete: vi.fn<HeadOfficeRepository['delete']>(),
   };
-  const atmGateway = { delete: vi.fn<AtmGateway['delete']>(async () => undefined) };
-  const snackMachineGateway = { delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined) };
+  const atmGateway = {
+    create: vi.fn<AtmGateway['create']>(),
+    delete: vi.fn<AtmGateway['delete']>(async () => undefined),
+  };
+  const snackMachineGateway = {
+    create: vi.fn<SnackMachineGateway['create']>(),
+    delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined),
+  };
   const failingFor = (failingId: Id, error: Error) => async (id: Id) => {
     if (id.equals(failingId)) {
       throw error;
@@ -92,23 +98,39 @@ describe('DeleteHeadOfficeHandler', () => {
 
       expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId]]);
       expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[firstSnackMachineId], [secondSnackMachineId]]);
+      expect(atmGateway.create).not.toHaveBeenCalled();
+      expect(snackMachineGateway.create).not.toHaveBeenCalled();
       expect(repository.delete.mock.calls).toStrictEqual([[headOffice]]);
       expect(eventsWhenDeleted).toStrictEqual([expect.any(HeadOfficeDeletedEvent)]);
       expect(eventsWhenDeleted).toMatchObject([{ aggregateId: headOffice.id.value }]);
     });
 
     it('should also delete the ATM and the snack machine that are still being added', async () => {
-      headOffice.pendingAtmId = Id.generate();
-      headOffice.pendingSnackMachineId = Id.generate();
+      const [pendingAtmId, pendingSnackMachineId] = [Id.generate(), Id.generate()];
+      headOffice.pendingAtmOperationId = Id.generate();
+      headOffice.pendingSnackMachineOperationId = Id.generate();
+      atmGateway.create.mockResolvedValueOnce(pendingAtmId);
+      snackMachineGateway.create.mockResolvedValueOnce(pendingSnackMachineId);
 
       await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
 
-      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId], [headOffice.pendingAtmId]]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[headOffice.pendingAtmOperationId]]);
+      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId], [pendingAtmId]]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[headOffice.pendingSnackMachineOperationId]]);
       expect(snackMachineGateway.delete.mock.calls).toStrictEqual([
         [firstSnackMachineId],
         [secondSnackMachineId],
-        [headOffice.pendingSnackMachineId],
+        [pendingSnackMachineId],
       ]);
+    });
+
+    it('should keep the head office if the id of a pending machine cannot be asked for', async () => {
+      const error = new ServiceUnavailableException();
+      headOffice.pendingAtmOperationId = Id.generate();
+      atmGateway.create.mockRejectedValueOnce(error);
+
+      await expect(handler.execute(new DeleteHeadOfficeCommand(headOffice.id))).rejects.toBe(error);
+      expect(repository.delete).not.toHaveBeenCalled();
     });
 
     it('should delete the head office only once every machine delete has finished', async () => {

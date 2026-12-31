@@ -1,12 +1,10 @@
-import { EntityManager, EntityRepository, LockMode, UniqueConstraintViolationException } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
-import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { Atm } from '../../../domain/atm';
 import AtmEntity from '../../../infrastructure/persistence/atm.entity';
-import { AtmMapper } from '../../../infrastructure/persistence/atm.mapper';
 import { MikroOrmAtmRepository } from '../../../infrastructure/persistence/mikro-orm-atm.repository';
 
 describe('MikroOrmAtmRepository', () => {
@@ -108,48 +106,6 @@ describe('MikroOrmAtmRepository', () => {
       assert(result instanceof Atm, 'result should be an instance of Atm');
       expect(result.id).toEqual(id);
       expect(result.moneyInside.oneDollarCount).toBe(1);
-    });
-  });
-
-  describe('#add', () => {
-    it('should insert the atm and its events in one flush, without looking for the atm first', async () => {
-      const findOne = vi.spyOn(ormRepository, 'findOne');
-      const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
-      const atm = anAtmWithEvents();
-      const events = [...atm.getUncommittedEvents()];
-
-      await repository.add(atm);
-
-      expect(create.mock.calls).toStrictEqual([[AtmMapper.toPersistence(atm)]]);
-      expect(staged).toEqual([events]);
-      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
-      expect(findOne).not.toHaveBeenCalled();
-      expect(atm.getUncommittedEvents()).toEqual([]);
-    });
-
-    it('should throw EntityAlreadyExistsException and keep the events of the atm if its id is taken', async () => {
-      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
-      entityManagerMock.flush.mockRejectedValueOnce(new UniqueConstraintViolationException(new Error('duplicate key')));
-      const atm = anAtmWithEvents();
-      const events = [...atm.getUncommittedEvents()];
-
-      await expect(repository.add(atm)).rejects.toThrow(
-        new EntityAlreadyExistsException(`Atm with id ${id.value} already exists`),
-      );
-
-      expect(atm.getUncommittedEvents()).toEqual(events);
-    });
-
-    it('should rethrow any other error and keep the events of the atm', async () => {
-      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
-      const error = new Error('connection lost');
-      entityManagerMock.flush.mockRejectedValueOnce(error);
-      const atm = anAtmWithEvents();
-      const events = [...atm.getUncommittedEvents()];
-
-      await expect(repository.add(atm)).rejects.toBe(error);
-
-      expect(atm.getUncommittedEvents()).toEqual(events);
     });
   });
 

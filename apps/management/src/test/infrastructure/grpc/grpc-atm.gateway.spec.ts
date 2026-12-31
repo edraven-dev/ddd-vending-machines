@@ -11,10 +11,11 @@ import { ATM_PROTO_SERVICE, GrpcAtmGateway } from '../../../infrastructure/grpc/
 
 describe('GrpcAtmGateway', () => {
   const deadlineMs = 5_000;
+  const atmId = Id.generate();
   const now = new Date('2026-12-10T12:00:00.000Z').getTime();
   const service = {
     loadMoney: vi.fn<AtmProtoService['loadMoney']>(() => of(void 0)),
-    createAtm: vi.fn<AtmProtoService['createAtm']>(() => of(void 0)),
+    createAtm: vi.fn<AtmProtoService['createAtm']>(() => of({ id: atmId.value })),
     deleteAtm: vi.fn<AtmProtoService['deleteAtm']>(() => of(void 0)),
   };
   const deadlineExceeded = { code: status.DEADLINE_EXCEEDED, details: 'Deadline exceeded after 5.001s' };
@@ -108,36 +109,27 @@ describe('GrpcAtmGateway', () => {
   });
 
   describe('#create', () => {
-    it('should call grpc client with correct data and a deadline 5 s from now', async () => {
-      const id = Id.generate();
+    it('should send the operation id, with a deadline 5 s from now, and return the id of the atm', async () => {
+      const operationId = Id.generate();
 
-      await gateway.create(id);
-
-      expect(service.createAtm.mock.calls).toStrictEqual([[{ id: id.value }, { deadline: now + deadlineMs }]]);
-    });
-
-    it('should give every call a deadline of its own', async () => {
-      const id = Id.generate();
-
-      await gateway.create(id);
-      vi.advanceTimersByTime(60_000);
-      await gateway.create(id);
+      await expect(gateway.create(operationId)).resolves.toEqual(atmId);
 
       expect(service.createAtm.mock.calls).toStrictEqual([
-        [{ id: id.value }, { deadline: now + deadlineMs }],
-        [{ id: id.value }, { deadline: now + 60_000 + deadlineMs }],
+        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
       ]);
     });
 
-    it('should resolve once the atm is created', async () => {
-      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
-    });
+    it('should give every call a deadline of its own', async () => {
+      const operationId = Id.generate();
 
-    it('should also resolve if an earlier call has created the atm', async () => {
-      const error = { code: status.ALREADY_EXISTS, details: 'Atm with id 1 already exists' };
-      service.createAtm.mockReturnValueOnce(throwError(() => error));
+      await gateway.create(operationId);
+      vi.advanceTimersByTime(60_000);
+      await gateway.create(operationId);
 
-      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
+      expect(service.createAtm.mock.calls).toStrictEqual([
+        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
+        [{ operationId: operationId.value }, { deadline: now + 60_000 + deadlineMs }],
+      ]);
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {

@@ -1,10 +1,10 @@
 import { AggregateType, AtmCreatedEvent } from '@vending-machines/events';
-import type { Id } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { Atm } from './atm';
 
 export class AtmFactory {
-  create(id: Id): Atm {
-    const atm = new Atm(id);
+  create(): Atm {
+    const atm = new Atm(Id.generate());
     atm.apply(new AtmCreatedEvent({ aggregateId: atm.id, aggregateType: AggregateType.Atm, payload: {} }));
     return atm;
   }

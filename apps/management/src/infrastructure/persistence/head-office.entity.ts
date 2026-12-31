@@ -29,8 +29,8 @@ export default class HeadOfficeEntity extends BaseEntity {
   expiresAt!: Date;
 
   @Property({ type: 'uuid', nullable: true })
-  pendingAtmId!: string | null;
+  pendingAtmOperationId!: string | null;
 
   @Property({ type: 'uuid', nullable: true })
-  pendingSnackMachineId!: string | null;
+  pendingSnackMachineOperationId!: string | null;
 }

@@ -2,7 +2,7 @@ import { type ServiceError, status } from '@grpc/grpc-js';
 import { GatewayTimeoutException, type LoggerService, ServiceUnavailableException } from '@nestjs/common';
 import { InvalidOperationException } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
-import { catchError, type Observable, of, throwError } from 'rxjs';
+import { catchError, type Observable, throwError } from 'rxjs';
 
 const toException = (error: ServiceError, logger: LoggerService) => {
   switch (error.code) {
@@ -26,10 +26,3 @@ export const mapGrpcErrors =
   (logger: LoggerService) =>
   <T>(source: Observable<T>): Observable<T> =>
     source.pipe(catchError((error: ServiceError) => throwError(() => toException(error, logger))));
-
-export const ignoreAlreadyExists = (source: Observable<void>): Observable<void> =>
-  source.pipe(
-    catchError((error: ServiceError) =>
-      error.code === status.ALREADY_EXISTS ? of(undefined) : throwError(() => error),
-    ),
-  );

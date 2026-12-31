@@ -15,8 +15,8 @@ export class AddAtmHandler implements ICommandHandler<AddAtmCommand, Id> {
   ) {}
 
   async execute({ id }: AddAtmCommand) {
-    const atmId = await this.change(id, (headOffice) => headOffice.startAddingAtm());
-    await this.atmGateway.create(atmId);
+    const operationId = await this.change(id, (headOffice) => headOffice.startAddingAtm());
+    const atmId = await this.atmGateway.create(operationId);
     await this.change(id, (headOffice) => headOffice.finishAddingAtm(atmId));
     return atmId;
   }

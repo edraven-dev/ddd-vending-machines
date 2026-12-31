@@ -5,7 +5,7 @@ import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
-import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AtmService } from '../../application/atm.service';
@@ -21,6 +21,7 @@ import { GetAtmQuery } from '../../application/queries/get-atm.query';
 import { atmEnv } from '../../config/atm.env';
 import { AtmFactory } from '../../domain/atm.factory';
 import { AtmRepository } from '../../domain/atm.repository';
+import AtmCreationEntity from '../../infrastructure/persistence/atm-creation.entity';
 import AtmEntity from '../../infrastructure/persistence/atm.entity';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import MoneyLoadEntity from '../../infrastructure/persistence/money-load.entity';
@@ -48,7 +49,7 @@ describe('ATM commands against PostgreSQL', () => {
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const anAtmWith = async (money: Money): Promise<Id> => {
-    const atm = new AtmFactory().create(Id.generate());
+    const atm = new AtmFactory().create();
     atm.loadMoney(money);
     await inRequest(async () => repository.save(atm));
     return atm.id;
@@ -85,7 +86,7 @@ describe('ATM commands against PostgreSQL', () => {
     return row.waiting;
   };
 
-  const waitUntilBlocked = async (command: Promise<void>): Promise<void> => {
+  const waitUntilBlocked = async (command: Promise<unknown>): Promise<void> => {
     await Promise.race([
       vi.waitFor(async () => expect(await lockWaiters()).toBe(1), { timeout: 10_000, interval: 50 }),
       command.then(() => {
@@ -94,7 +95,7 @@ describe('ATM commands against PostgreSQL', () => {
     ]);
   };
 
-  const holdOpenAfter = async (method: 'add' | 'save' | 'delete', command: () => Promise<void>) => {
+  const holdOpenAfter = async <T>(method: 'save' | 'delete', command: () => Promise<T>) => {
     const reached = deferred();
     const release = deferred();
     releases.push(release.resolve);
@@ -194,22 +195,43 @@ describe('ATM commands against PostgreSQL', () => {
     );
   });
 
-  it('should create one atm when it is created twice at the same time', async () => {
-    const id = Id.generate();
-    const first = await holdOpenAfter('add', () => createAtm.execute(new CreateAtmCommand(id)));
+  it('should create one atm when an operation is repeated and leave it as it is', async () => {
+    const operationId = Id.generate();
+    const id = await createAtm.execute(new CreateAtmCommand(operationId));
+    await takeMoney.execute(new TakeMoneyCommand(id, new Currency(1)));
 
-    const second = createAtm.execute(new CreateAtmCommand(id));
+    await expect(createAtm.execute(new CreateAtmCommand(operationId))).resolves.toEqual(id);
+
+    await expect(moneyOf(id)).resolves.toEqual(new Money(100, 100, 100, 99, 100, 100));
+    await expect(orm.em.fork().count(AtmEntity)).resolves.toBe(1);
+    await expect(stagedEventTypes()).resolves.toEqual([
+      EventType.AtmCreated,
+      EventType.MoneyLoaded,
+      EventType.BalanceChanged,
+    ]);
+  });
+
+  it('should create one atm when an operation arrives twice at the same time', async () => {
+    const operationId = Id.generate();
+    const first = await holdOpenAfter('save', () => createAtm.execute(new CreateAtmCommand(operationId)));
+
+    const second = createAtm.execute(new CreateAtmCommand(operationId));
     await waitUntilBlocked(second);
     first.release();
 
-    await expect(Promise.allSettled([first.done, second])).resolves.toEqual([
-      { status: 'fulfilled', value: undefined },
-      { status: 'rejected', reason: expect.any(EntityAlreadyExistsException) },
-    ]);
-    await expect(inRequest(async () => repository.findOne(id))).resolves.toMatchObject({
-      moneyInside: new Money(100, 100, 100, 100, 100, 100),
-    });
+    const id = await first.done;
+    await expect(second).resolves.toEqual(id);
+    await expect(moneyOf(id)).resolves.toEqual(new Money(100, 100, 100, 100, 100, 100));
+    await expect(orm.em.fork().count(AtmEntity)).resolves.toBe(1);
     await expect(stagedEventTypes()).resolves.toEqual([EventType.AtmCreated, EventType.MoneyLoaded]);
+  });
+
+  it('should forget the operation that created an atm when the atm is deleted', async () => {
+    const id = await createAtm.execute(new CreateAtmCommand(Id.generate()));
+
+    await deleteAtm.execute(new DeleteAtmCommand(id));
+
+    await expect(orm.em.fork().count(AtmCreationEntity)).resolves.toBe(0);
   });
 
   it('should make a take-money wait while another one holds the atm, then apply both', async () => {

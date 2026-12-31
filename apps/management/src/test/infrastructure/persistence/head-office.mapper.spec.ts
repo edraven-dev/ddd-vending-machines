@@ -57,8 +57,8 @@ describe('HeadOfficeMapper', () => {
     it('should have no pending machines if none is being added', () => {
       const headOffice = HeadOfficeMapper.toDomain(entity);
 
-      expect(headOffice.pendingAtmId).toBeNull();
-      expect(headOffice.pendingSnackMachineId).toBeNull();
+      expect(headOffice.pendingAtmOperationId).toBeNull();
+      expect(headOffice.pendingSnackMachineOperationId).toBeNull();
     });
   });
 
@@ -71,8 +71,8 @@ describe('HeadOfficeMapper', () => {
     );
     headOffice.balance = new Currency(12.5);
     headOffice.cash = new Money(1, 2, 3, 4, 5, 6);
-    headOffice.pendingAtmId = Id.generate();
-    headOffice.pendingSnackMachineId = Id.generate();
+    headOffice.pendingAtmOperationId = Id.generate();
+    headOffice.pendingSnackMachineOperationId = Id.generate();
 
     it('should write the atms and snack machines as items keyed by their ids', () => {
       const data = HeadOfficeMapper.toPersistence(headOffice);
@@ -93,7 +93,7 @@ describe('HeadOfficeMapper', () => {
     it('should clear the pending machines once they are added', () => {
       const data = HeadOfficeMapper.toPersistence(new HeadOffice(Id.generate(), [], [], expiresAt));
 
-      expect(data).toMatchObject({ pendingAtmId: null, pendingSnackMachineId: null });
+      expect(data).toMatchObject({ pendingAtmOperationId: null, pendingSnackMachineOperationId: null });
     });
 
     it('should round-trip through HeadOfficeEntity', () => {
@@ -107,8 +107,8 @@ describe('HeadOfficeMapper', () => {
       expect(restored.expiresAt).toEqual(headOffice.expiresAt);
       expect(restored.balance).toEqual(headOffice.balance);
       expect(restored.cash).toEqual(headOffice.cash);
-      expect(restored.pendingAtmId).toEqual(headOffice.pendingAtmId);
-      expect(restored.pendingSnackMachineId).toEqual(headOffice.pendingSnackMachineId);
+      expect(restored.pendingAtmOperationId).toEqual(headOffice.pendingAtmOperationId);
+      expect(restored.pendingSnackMachineOperationId).toEqual(headOffice.pendingSnackMachineOperationId);
     });
   });
 });

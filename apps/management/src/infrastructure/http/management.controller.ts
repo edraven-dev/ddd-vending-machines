@@ -41,8 +41,7 @@ export class ManagementController {
   })
   @ApiCreatedResponse({ type: HeadOfficeDto })
   async create(): Promise<HeadOfficeDto> {
-    const command = new CreateHeadOfficeCommand(Id.generate(), Id.generate(), Id.generate());
-    return new HeadOfficeDto(await this.commandBus.execute(command));
+    return new HeadOfficeDto(await this.commandBus.execute(new CreateHeadOfficeCommand(Id.generate())));
   }
 
   @Post(':id/add-atm')

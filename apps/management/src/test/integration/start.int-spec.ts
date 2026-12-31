@@ -29,7 +29,7 @@ describe('The built app once it runs', () => {
 
   const accept = (call: ServerUnaryCall<unknown, unknown>, callback: sendUnaryData<object>): void => {
     see(call);
-    callback(null, {});
+    callback(null, { id: Id.generate().value });
   };
 
   const createHeadOffice = async (url: string) => {

@@ -18,12 +18,20 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
-  async execute({ id, atmId, snackMachineId }: CreateHeadOfficeCommand) {
-    const headOffice = this.headOfficeFactory.create(id, [atmId], [snackMachineId]);
+  async execute({ id }: CreateHeadOfficeCommand) {
+    const headOffice = this.headOfficeFactory.create(id);
+    const atmOperationId = headOffice.startAddingAtm();
+    const snackMachineOperationId = headOffice.startAddingSnackMachine();
     await this.save(headOffice);
 
     try {
-      await allSettledOrThrow([this.atmGateway.create(atmId), this.snackMachineGateway.create(snackMachineId)]);
+      const [atmId, snackMachineId] = await allSettledOrThrow([
+        this.atmGateway.create(atmOperationId),
+        this.snackMachineGateway.create(snackMachineOperationId),
+      ]);
+      headOffice.finishAddingAtm(atmId);
+      headOffice.finishAddingSnackMachine(snackMachineId);
+      await this.save(headOffice);
     } catch (error) {
       await this.expireAndRethrow(headOffice, error);
     }

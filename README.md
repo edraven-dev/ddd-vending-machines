@@ -263,14 +263,16 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 
 A head office starts with one ATM and one snack machine and can have up to 10 of each. `POST /api/management/<id>/add-atm` and `POST /api/management/<id>/add-snack-machine` add one and answer with its id. This spans two databases too:
 
-1. management first commits the id of the new machine as pending, in `pending_atm_id` or `pending_snack_machine_id` of the head office.
-2. It then calls atm or snack-machine with that id.
-3. Once the call succeeds, it moves the id into the list of machines.
+1. management first commits an operation id, in `pending_atm_operation_id` or `pending_snack_machine_operation_id` of the head office.
+2. It then calls atm or snack-machine with it. That app makes the id of the machine and answers with it. It keeps the operation id with the machine, in `atm_creation` or `snack_machine_creation`, and answers a repeated call with the same machine.
+3. management adds the machine to the head office and clears the operation id.
 
-- **Numbers:** Postgres counts the ATMs and the snack machines, each across all head offices, so the first ATM of a head office can be ATM 57. A machine keeps its number, and `GET /api/atm/<id>` and `GET /api/snack-machine/<id>` send it. The number of a deleted machine isn't used again, and some numbers are skipped, e.g. when a request goes on with a machine that exists already. So a gap doesn't mean that a machine is missing. The head office lists its machines in the order in which they were added.
-- **Failures:** the id stays pending, and the next request for a machine of that kind goes on with the same id. A machine that exists already counts as created. So a new machine is listed only once it exists.
-- **Two requests at the same time:** while a machine is pending, a second request goes on with it, and both answer with the same machine. Once it is listed, a request adds the next one.
-- **Expired head offices** get no new machines. The job that deletes them also deletes a pending machine. It waits for an hour, because a call that timed out can still create its machine, and deleting a machine that doesn't exist yet does nothing.
+A new head office gets its first two machines in the same way.
+
+- **Numbers:** Postgres counts the ATMs and the snack machines, each across all head offices, so the first ATM of a head office can be ATM 57. A machine keeps its number, and `GET /api/atm/<id>` and `GET /api/snack-machine/<id>` send it. The number of a deleted machine isn't used again, and a number is skipped if storing its machine fails. So a gap doesn't mean that a machine is missing. The head office lists its machines in the order in which they were added.
+- **Failures:** the operation id stays, and the next request for a machine of that kind repeats the call with it. If the machine exists already, it is the one that gets listed.
+- **Two requests at the same time** use the same operation id, and both answer with the same machine. Once it is listed, a request adds the next one.
+- **Expired head offices** get no new machines. The job that deletes them repeats a pending call to learn the id of the machine, and deletes that one too. It waits for an hour, because a call that timed out may still be running and could create its machine after the deletion.
 
 ## CI and Docker
 

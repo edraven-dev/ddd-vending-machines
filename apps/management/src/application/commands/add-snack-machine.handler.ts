@@ -15,8 +15,8 @@ export class AddSnackMachineHandler implements ICommandHandler<AddSnackMachineCo
   ) {}
 
   async execute({ id }: AddSnackMachineCommand) {
-    const snackMachineId = await this.change(id, (headOffice) => headOffice.startAddingSnackMachine());
-    await this.snackMachineGateway.create(snackMachineId);
+    const operationId = await this.change(id, (headOffice) => headOffice.startAddingSnackMachine());
+    const snackMachineId = await this.snackMachineGateway.create(operationId);
     await this.change(id, (headOffice) => headOffice.finishAddingSnackMachine(snackMachineId));
     return snackMachineId;
   }

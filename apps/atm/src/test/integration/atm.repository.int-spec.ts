@@ -22,7 +22,7 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   const inContext = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const aCreatedAtm = (): Atm => {
-    const atm = new AtmFactory().create(Id.generate());
+    const atm = new AtmFactory().create();
     atm.loadMoney(Money.Dollar);
     return atm;
   };
@@ -75,8 +75,8 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
 
   it('should give a new atm the next number, which stays the same when the atm is saved again', async () => {
     const [first, second] = [aCreatedAtm(), aCreatedAtm()];
-    await inContext(async () => repository.add(first));
-    await inContext(async () => repository.add(second));
+    await inContext(async () => repository.save(first));
+    await inContext(async () => repository.save(second));
     const { number } = await storedAtm(first);
 
     await inContext(async () => {

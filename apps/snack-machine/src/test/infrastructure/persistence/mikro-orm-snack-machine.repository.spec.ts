@@ -1,15 +1,8 @@
-import {
-  EntityManager,
-  EntityRepository,
-  LoadStrategy,
-  LockMode,
-  UniqueConstraintViolationException,
-} from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
-import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { SnackMachine } from '../../../domain/snack-machine';
 import { MikroOrmSnackMachineRepository } from '../../../infrastructure/persistence/mikro-orm-snack-machine.repository';
 import SnackMachineEntity from '../../../infrastructure/persistence/snack-machine.entity';
@@ -119,49 +112,6 @@ describe('MikroOrmSnackMachineRepository', () => {
 
       expect(toDomain).toHaveBeenCalledWith(snackMachineEntity);
       expect(result).toBe(snackMachine);
-    });
-  });
-
-  describe('#add', () => {
-    it('should insert the snack machine and its events in one flush, without looking for the snack machine first', async () => {
-      const findOne = vi.spyOn(ormRepository, 'findOne');
-      const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
-      const snackMachine = aSnackMachineWithEvents();
-      const events = [...snackMachine.getUncommittedEvents()];
-      const staged = captureStagedEvents();
-
-      await repository.add(snackMachine);
-
-      expect(create.mock.calls).toStrictEqual([[SnackMachineMapper.toPersistence(snackMachine)]]);
-      expect(staged).toEqual([events]);
-      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
-      expect(findOne).not.toHaveBeenCalled();
-      expect(snackMachine.getUncommittedEvents()).toEqual([]);
-    });
-
-    it('should throw EntityAlreadyExistsException and keep the events of the snack machine if its id is taken', async () => {
-      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
-      entityManagerMock.flush.mockRejectedValueOnce(new UniqueConstraintViolationException(new Error('duplicate key')));
-      const snackMachine = aSnackMachineWithEvents();
-      const events = [...snackMachine.getUncommittedEvents()];
-
-      await expect(repository.add(snackMachine)).rejects.toThrow(
-        new EntityAlreadyExistsException(`Snack machine with id ${id.value} already exists`),
-      );
-
-      expect(snackMachine.getUncommittedEvents()).toEqual(events);
-    });
-
-    it('should rethrow any other error and keep the events of the snack machine', async () => {
-      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
-      const error = new Error('connection lost');
-      entityManagerMock.flush.mockRejectedValueOnce(error);
-      const snackMachine = aSnackMachineWithEvents();
-      const events = [...snackMachine.getUncommittedEvents()];
-
-      await expect(repository.add(snackMachine)).rejects.toBe(error);
-
-      expect(snackMachine.getUncommittedEvents()).toEqual(events);
     });
   });
 

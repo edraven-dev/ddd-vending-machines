@@ -29,7 +29,7 @@ const domainEventsOf = (snackMachine: SnackMachine) =>
   snackMachine.getUncommittedEvents().filter((event) => event instanceof DomainEvent);
 
 const aNewSnackMachine = (): SnackMachine => {
-  const snackMachine = new SnackMachineFactory().create(Id.generate());
+  const snackMachine = new SnackMachineFactory().create();
   snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
   snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
   snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));
@@ -110,8 +110,8 @@ describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
 
   it('should give a new snack machine the next number, which stays the same when it is saved again', async () => {
     const [first, second] = [aNewSnackMachine(), aNewSnackMachine()];
-    await inContext(async () => repository.add(first));
-    await inContext(async () => repository.add(second));
+    await inContext(async () => repository.save(first));
+    await inContext(async () => repository.save(second));
     const { number } = await storedSnackMachine(first);
 
     await inContext(async () => {

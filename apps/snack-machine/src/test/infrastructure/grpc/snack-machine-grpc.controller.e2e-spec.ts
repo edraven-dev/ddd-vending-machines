@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
-import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
@@ -136,32 +136,27 @@ describe('SnackMachineGrpcController - e2e', () => {
   });
 
   describe('gRPC CreateSnackMachine', () => {
-    it('should execute CreateSnackMachineCommand', async () => {
-      const id = Id.generate();
+    it('should execute CreateSnackMachineCommand and answer with the id of the snack machine', async () => {
+      const [operationId, snackMachineId] = [Id.generate(), Id.generate()];
+      commandBusMock.execute.mockResolvedValueOnce(snackMachineId);
 
-      await lastValueFrom(snackMachineProtoService.createSnackMachine({ id: id.value }));
-
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id)]);
-    });
-
-    it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(
-        lastValueFrom(snackMachineProtoService.createSnackMachine({ id: 'not-valid-uuid' })),
-      ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' });
-
-      expect(commandBusMock.execute).not.toHaveBeenCalled();
-    });
-
-    it('should fail with ALREADY_EXISTS when the snack machine already exists', async () => {
-      const id = Id.generate().value;
-      commandBusMock.execute.mockRejectedValueOnce(
-        new EntityAlreadyExistsException(`Snack machine with id ${id} already exists`),
+      const answer = await lastValueFrom(
+        snackMachineProtoService.createSnackMachine({ operationId: operationId.value }),
       );
 
-      await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({ id }))).rejects.toMatchObject({
-        code: status.ALREADY_EXISTS,
-        details: `Snack machine with id ${id} already exists`,
+      expect(answer).toEqual({ id: snackMachineId.value });
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(operationId)]);
+    });
+
+    it('should fail with INVALID_ARGUMENT when the operation id is not a valid uuid', async () => {
+      await expect(
+        lastValueFrom(snackMachineProtoService.createSnackMachine({ operationId: 'not-valid-uuid' })),
+      ).rejects.toMatchObject({
+        code: status.INVALID_ARGUMENT,
+        details: 'operationId: Invalid UUID',
       });
+
+      expect(commandBusMock.execute).not.toHaveBeenCalled();
     });
   });
 

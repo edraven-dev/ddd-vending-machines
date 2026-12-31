@@ -4,7 +4,7 @@ package atm;
 
 service AtmProtoService {
   rpc LoadMoney (LoadMoneyRequest) returns (Empty) {}
-  rpc CreateAtm (CreateAtmRequest) returns (Empty) {}
+  rpc CreateAtm (CreateAtmRequest) returns (CreateAtmResponse) {}
   rpc DeleteAtm (DeleteAtmRequest) returns (Empty) {}
 }
 
@@ -15,6 +15,10 @@ message LoadMoneyRequest {
 }
 
 message CreateAtmRequest {
+  string operation_id = 1;
+}
+
+message CreateAtmResponse {
   string id = 1;
 }
 

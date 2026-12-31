@@ -10,12 +10,13 @@ import { HeadOfficeRepository } from '../../../domain/head-office.repository';
 
 describe('AddSnackMachineHandler', () => {
   const listedSnackMachineId = Id.generate();
+  const newSnackMachineId = Id.generate();
   let headOffice: HeadOffice;
   const repository = {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
     save: vi.fn<HeadOfficeRepository['save']>(),
   };
-  const snackMachineGateway = { create: vi.fn<SnackMachineGateway['create']>(async () => undefined) };
+  const snackMachineGateway = { create: vi.fn<SnackMachineGateway['create']>(async () => newSnackMachineId) };
   let inTransaction = false;
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
     inTransaction = true;
@@ -57,26 +58,27 @@ describe('AddSnackMachineHandler', () => {
 
   describe('#execute', () => {
     it('should create a snack machine, list it and return its id', async () => {
-      const id = await addSnackMachine();
+      await expect(addSnackMachine()).resolves.toBe(newSnackMachineId);
 
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[id]]);
-      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, id]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[expect.any(Id)]]);
+      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, newSnackMachineId]);
     });
 
-    it('should save the id before it creates the snack machine outside of a transaction, then list it in a second one', async () => {
+    it('should save the operation id before it creates the snack machine outside of a transaction, then list it in a second one', async () => {
       const steps: object[] = [];
       const record = (step: string) =>
         steps.push({
           step,
           inTransaction,
           snackMachines: headOffice.snackMachineIds.length,
-          pending: headOffice.pendingSnackMachineId !== null,
+          pending: headOffice.pendingSnackMachineOperationId !== null,
         });
       repository.save.mockImplementation(() => {
         record('save');
       });
       snackMachineGateway.create.mockImplementationOnce(async () => {
         record('create');
+        return newSnackMachineId;
       });
 
       await addSnackMachine();
@@ -93,7 +95,7 @@ describe('AddSnackMachineHandler', () => {
       ]);
     });
 
-    it('should rethrow a failed create and go on with the same id in the next command', async () => {
+    it('should rethrow a failed create and repeat the operation in the next command', async () => {
       const error = new ServiceUnavailableException();
       snackMachineGateway.create.mockRejectedValueOnce(error);
 
@@ -103,7 +105,7 @@ describe('AddSnackMachineHandler', () => {
 
       const [firstTry, secondTry] = snackMachineGateway.create.mock.calls;
       expect(secondTry).toStrictEqual(firstTry);
-      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, firstTry[0]]);
+      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, newSnackMachineId]);
     });
 
     it('should create and save nothing if the head office refuses the snack machine', async () => {

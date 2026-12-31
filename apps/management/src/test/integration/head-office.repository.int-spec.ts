@@ -27,8 +27,11 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
 
   const isStored = async (id: Id): Promise<boolean> => (await inContext(async () => repository.findOne(id))) !== null;
 
-  const aCreatedHeadOffice = (atmId = Id.generate()): HeadOffice =>
-    headOfficeFactory.create(Id.generate(), [atmId], [Id.generate()]);
+  const aCreatedHeadOffice = (atmId = Id.generate()): HeadOffice => {
+    const headOffice = headOfficeFactory.create(Id.generate());
+    headOffice.finishAddingAtm(atmId);
+    return headOffice;
+  };
 
   const aStoredHeadOffice = async (atmId = Id.generate()): Promise<HeadOffice> => {
     const headOffice = new HeadOffice(Id.generate(), [atmId], [Id.generate()], new Date(Date.now() + 3_600_000));

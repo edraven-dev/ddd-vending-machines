@@ -1,5 +1,5 @@
 import { type sendUnaryData, Server, ServerCredentials, status } from '@grpc/grpc-js';
-import type { AtmProtoService } from '@vending-machines/proto';
+import type { AtmProtoService, CreateAtmResponse } from '@vending-machines/proto';
 import { Id } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
@@ -28,11 +28,11 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       client.pipe(upstream).pipe(client);
     }
   });
-  let createAtm: () => Promise<void>;
+  let createAtm: () => Promise<CreateAtmResponse>;
 
   beforeAll(async () => {
     server.addService(loadService('atm/atm.proto', 'atm.AtmProtoService'), {
-      createAtm: (_call: unknown, callback: sendUnaryData<object>) => callback(null, {}),
+      createAtm: (_call: unknown, callback: sendUnaryData<object>) => callback(null, { id: Id.generate().value }),
     });
     serverPort = await new Promise<number>((resolve, reject) => {
       server.bindAsync('127.0.0.1:0', ServerCredentials.createInsecure(), (error, port) =>
@@ -47,7 +47,7 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       url: `127.0.0.1:${port}`,
     });
     createAtm = () =>
-      lastValueFrom(call((atm) => atm.createAtm({ id: Id.generate().value }, { deadline: Date.now() + 500 })));
+      lastValueFrom(call((atm) => atm.createAtm({ operationId: Id.generate().value }, { deadline: Date.now() + 500 })));
   });
 
   beforeEach(() => {

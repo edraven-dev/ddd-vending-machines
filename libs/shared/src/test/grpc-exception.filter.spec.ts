@@ -1,7 +1,6 @@
 import { status } from '@grpc/grpc-js';
 import { BadRequestException, ForbiddenException, HttpException, HttpStatus } from '@nestjs/common';
 import { lastValueFrom } from 'rxjs';
-import { EntityAlreadyExistsException } from '../lib/application/entity-already-exists.exception';
 import { EntityNotFoundException } from '../lib/application/entity-not-found.exception';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
 import { GrpcExceptionFilter } from '../lib/nest/grpc-exception.filter';
@@ -27,13 +26,6 @@ describe('GrpcExceptionFilter', () => {
     await expect(catchOverGrpc(new BadRequestException(['id: Invalid UUID', 'money: Too small']))).rejects.toEqual({
       code: status.INVALID_ARGUMENT,
       message: 'id: Invalid UUID; money: Too small',
-    });
-  });
-
-  it('should fail with ALREADY_EXISTS over gRPC', async () => {
-    await expect(catchOverGrpc(new EntityAlreadyExistsException('Atm already exists'))).rejects.toEqual({
-      code: status.ALREADY_EXISTS,
-      message: 'Atm already exists',
     });
   });
 

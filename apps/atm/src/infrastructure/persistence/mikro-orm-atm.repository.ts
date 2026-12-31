@@ -1,9 +1,8 @@
-import { EntityManager, EntityRepository, LockMode, UniqueConstraintViolationException } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
 import type { Id } from '@vending-machines/shared';
-import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { Atm } from '../../domain/atm';
 import { AtmRepository } from '../../domain/atm.repository';
 import AtmEntity from './atm.entity';
@@ -29,21 +28,6 @@ export class MikroOrmAtmRepository implements AtmRepository {
     }
 
     return AtmMapper.toDomain(atmEntity);
-  }
-
-  // save() would overwrite an atm that a parallel create with the same id has just stored
-  async add(atm: Atm): Promise<void> {
-    this.atmRepository.create(AtmMapper.toPersistence(atm));
-    this.outbox.persist(atm.getUncommittedEvents());
-    try {
-      await this.em.flush();
-    } catch (error) {
-      if (error instanceof UniqueConstraintViolationException) {
-        throw new EntityAlreadyExistsException(`Atm with id ${atm.id.value} already exists`, { cause: error });
-      }
-      throw error;
-    }
-    atm.uncommit();
   }
 
   async save(atm: Atm): Promise<void> {

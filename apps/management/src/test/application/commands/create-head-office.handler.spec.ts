@@ -14,9 +14,9 @@ describe('CreateHeadOfficeHandler', () => {
   const id = Id.generate();
   const atmId = Id.generate();
   const snackMachineId = Id.generate();
-  const command = new CreateHeadOfficeCommand(id, atmId, snackMachineId);
-  const expiresAt = new Date('2026-11-14T12:00:00.000Z');
+  const command = new CreateHeadOfficeCommand(id);
   const now = new Date('2026-11-13T12:00:00.000Z');
+  const expiresAt = new Date('2026-11-14T12:00:00.000Z');
   const savedExpiresAt: Date[] = [];
   let headOffice: HeadOffice;
   const factory = { create: vi.fn<HeadOfficeFactory['create']>(() => headOffice) };
@@ -25,8 +25,8 @@ describe('CreateHeadOfficeHandler', () => {
       savedExpiresAt.push(saved.expiresAt);
     }),
   };
-  const atmGateway = { create: vi.fn<AtmGateway['create']>(async () => undefined) };
-  const snackMachineGateway = { create: vi.fn<SnackMachineGateway['create']>(async () => undefined) };
+  const atmGateway = { create: vi.fn<AtmGateway['create']>(async () => atmId) };
+  const snackMachineGateway = { create: vi.fn<SnackMachineGateway['create']>(async () => snackMachineId) };
   let inTransaction = false;
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
     inTransaction = true;
@@ -54,7 +54,8 @@ describe('CreateHeadOfficeHandler', () => {
   });
 
   beforeEach(() => {
-    headOffice = new HeadOffice(id, [atmId], [snackMachineId], expiresAt);
+    vi.useFakeTimers({ now, toFake: ['Date'] });
+    headOffice = new HeadOffice(id, [], [], expiresAt);
     savedExpiresAt.length = 0;
   });
 
@@ -65,14 +66,41 @@ describe('CreateHeadOfficeHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should create the head office with its ATM and snack machine, save it, then create both machines and return it', async () => {
+    it('should create the head office, create both machines, list them and return the head office', async () => {
       await expect(handler.execute(command)).resolves.toBe(headOffice);
 
-      expect(factory.create.mock.calls).toStrictEqual([[id, [atmId], [snackMachineId]]]);
-      expect(repository.save.mock.calls).toStrictEqual([[headOffice]]);
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
-      expect(headOffice.expiresAt).toStrictEqual(expiresAt);
+      expect(factory.create.mock.calls).toStrictEqual([[id]]);
+      expect(headOffice.atmIds).toStrictEqual([atmId]);
+      expect(headOffice.snackMachineIds).toStrictEqual([snackMachineId]);
+      expect(savedExpiresAt).toStrictEqual([expiresAt, expiresAt]);
+    });
+
+    it('should save the operation ids of both machines first and the machines at the end', async () => {
+      const saved: object[] = [];
+      repository.save.mockImplementation(
+        ({ atmIds, snackMachineIds, pendingAtmOperationId, pendingSnackMachineOperationId }) => {
+          saved.push({ atmIds, snackMachineIds, pendingAtmOperationId, pendingSnackMachineOperationId });
+        },
+      );
+
+      await handler.execute(command);
+
+      const [[atmOperationId]] = atmGateway.create.mock.calls;
+      const [[snackMachineOperationId]] = snackMachineGateway.create.mock.calls;
+      expect(saved).toStrictEqual([
+        {
+          atmIds: [],
+          snackMachineIds: [],
+          pendingAtmOperationId: atmOperationId,
+          pendingSnackMachineOperationId: snackMachineOperationId,
+        },
+        {
+          atmIds: [atmId],
+          snackMachineIds: [snackMachineId],
+          pendingAtmOperationId: null,
+          pendingSnackMachineOperationId: null,
+        },
+      ]);
     });
 
     it('should create the machines only once the head office is saved', async () => {
@@ -90,8 +118,8 @@ describe('CreateHeadOfficeHandler', () => {
       expect(snackMachineGateway.create).not.toHaveBeenCalled();
       finishSave();
       await execution;
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
+      expect(atmGateway.create).toHaveBeenCalledOnce();
+      expect(snackMachineGateway.create).toHaveBeenCalledOnce();
     });
 
     it('should create no machine and rethrow if saving the head office fails', async () => {
@@ -105,29 +133,23 @@ describe('CreateHeadOfficeHandler', () => {
     });
 
     it('should still create the snack machine, then expire the head office, save it again and rethrow if the ATM create fails', async () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
       const error = new ServiceUnavailableException();
       atmGateway.create.mockRejectedValueOnce(error);
 
       await expect(handler.execute(command)).rejects.toBe(error);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
+      expect(snackMachineGateway.create).toHaveBeenCalledOnce();
       expect(repository.save.mock.calls).toStrictEqual([[headOffice], [headOffice]]);
-      const [, expiresAtOnSecondSave] = savedExpiresAt;
-      expect(expiresAtOnSecondSave.getTime()).toBeLessThanOrEqual(now.getTime());
+      expect(savedExpiresAt).toStrictEqual([expiresAt, now]);
     });
 
     it('should still create the ATM, then expire the head office, save it again and rethrow if the snack machine create fails', async () => {
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
       const error = new GatewayTimeoutException();
       snackMachineGateway.create.mockRejectedValueOnce(error);
 
       await expect(handler.execute(command)).rejects.toBe(error);
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
+      expect(atmGateway.create).toHaveBeenCalledOnce();
       expect(repository.save.mock.calls).toStrictEqual([[headOffice], [headOffice]]);
-      const [, expiresAtOnSecondSave] = savedExpiresAt;
-      expect(expiresAtOnSecondSave.getTime()).toBeLessThanOrEqual(now.getTime());
+      expect(savedExpiresAt).toStrictEqual([expiresAt, now]);
     });
 
     it('should rethrow the ATM failure if both machine creates fail', async () => {
@@ -144,8 +166,8 @@ describe('CreateHeadOfficeHandler', () => {
       atmGateway.create.mockRejectedValueOnce(error);
       let finishSnackMachineCreate: () => void = () => undefined;
       snackMachineGateway.create.mockReturnValueOnce(
-        new Promise<void>((resolve) => {
-          finishSnackMachineCreate = resolve;
+        new Promise<Id>((resolve) => {
+          finishSnackMachineCreate = () => resolve(snackMachineId);
         }),
       );
 
@@ -156,6 +178,14 @@ describe('CreateHeadOfficeHandler', () => {
       finishSnackMachineCreate();
       await expect(execution).resolves.toBe(error);
       expect(savedExpiresAt).toHaveLength(2);
+    });
+
+    it('should expire the head office and rethrow if its machines cannot be listed', async () => {
+      const error = new Error('connection lost');
+      repository.save.mockResolvedValueOnce(undefined).mockRejectedValueOnce(error);
+
+      await expect(handler.execute(command)).rejects.toBe(error);
+      expect(savedExpiresAt).toStrictEqual([now]);
     });
 
     it('should save the head office in a transaction each time and create the machines outside of them', async () => {
@@ -169,6 +199,7 @@ describe('CreateHeadOfficeHandler', () => {
       });
       snackMachineGateway.create.mockImplementationOnce(async () => {
         calls.push({ call: 'createSnackMachine', inTransaction });
+        return snackMachineId;
       });
 
       await expect(handler.execute(command)).rejects.toThrow(ServiceUnavailableException);

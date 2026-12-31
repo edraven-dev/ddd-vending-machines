@@ -5,9 +5,9 @@ import { HeadOffice } from './head-office';
 const LIFETIME_IN_MS = 24 * 60 * 60 * 1000;
 
 export class HeadOfficeFactory {
-  create(id: Id, atmIds: readonly Id[], snackMachineIds: readonly Id[]): HeadOffice {
+  create(id: Id): HeadOffice {
     const expiresAt = new Date(Date.now() + LIFETIME_IN_MS);
-    const headOffice = new HeadOffice(id, atmIds, snackMachineIds, expiresAt);
+    const headOffice = new HeadOffice(id, [], [], expiresAt);
     headOffice.apply(
       new HeadOfficeCreatedEvent({
         aggregateId: headOffice.id,

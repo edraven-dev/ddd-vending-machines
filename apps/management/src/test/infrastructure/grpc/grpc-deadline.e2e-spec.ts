@@ -44,7 +44,7 @@ describe('GrpcAtmGateway against a gRPC server - e2e', () => {
       },
       createAtm: (call: ServerUnaryCall<unknown, unknown>, callback: sendUnaryData<object>) => {
         recordDeadline(call);
-        callback(null, {});
+        callback(null, { id: Id.generate().value });
       },
     });
     const port = await new Promise<number>((resolve, reject) => {
@@ -57,7 +57,7 @@ describe('GrpcAtmGateway against a gRPC server - e2e', () => {
       options: { package: 'atm', protoPath, url: `127.0.0.1:${port}` },
     });
     const service = grpcClient.getService<AtmProtoService>('AtmProtoService');
-    await lastValueFrom(service.createAtm({ id: Id.generate().value }));
+    await lastValueFrom(service.createAtm({ operationId: Id.generate().value }));
     const module = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [

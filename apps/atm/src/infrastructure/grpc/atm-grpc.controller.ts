@@ -1,6 +1,7 @@
 import { Controller } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { GrpcMethod, Payload } from '@nestjs/microservices';
+import type { CreateAtmResponse } from '@vending-machines/proto';
 import { Money } from '@vending-machines/shared';
 import { AtmService } from '../../application/atm.service';
 import { CreateAtmCommand } from '../../application/commands/create-atm.command';
@@ -22,8 +23,9 @@ export class AtmGrpcController {
   }
 
   @GrpcMethod('AtmProtoService', 'CreateAtm')
-  createAtm(@Payload({ schema: createAtmSchema }) { id }: CreateAtmDto): Promise<void> {
-    return this.commandBus.execute(new CreateAtmCommand(id));
+  async createAtm(@Payload({ schema: createAtmSchema }) { operationId }: CreateAtmDto): Promise<CreateAtmResponse> {
+    const { value: id } = await this.commandBus.execute(new CreateAtmCommand(operationId));
+    return { id };
   }
 
   @GrpcMethod('AtmProtoService', 'DeleteAtm')

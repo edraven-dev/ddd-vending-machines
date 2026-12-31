@@ -9,6 +9,10 @@ export interface LoadMoneyRequest {
 }
 
 export interface CreateAtmRequest {
+  operationId: string;
+}
+
+export interface CreateAtmResponse {
   id: string;
 }
 
@@ -18,6 +22,6 @@ export interface DeleteAtmRequest {
 
 export interface AtmProtoService {
   loadMoney(request: LoadMoneyRequest, options?: CallOptions): Observable<void>;
-  createAtm(request: CreateAtmRequest, options?: CallOptions): Observable<void>;
+  createAtm(request: CreateAtmRequest, options?: CallOptions): Observable<CreateAtmResponse>;
   deleteAtm(request: DeleteAtmRequest, options?: CallOptions): Observable<void>;
 }

@@ -29,12 +29,18 @@ const deferred = () => {
 
 describe('Adding machines to a head office against PostgreSQL', () => {
   const headOfficeId = Id.generate();
+  const machineIds = new Map<string, Id>();
+  const createOncePerOperation = async ({ value: operationId }: Id): Promise<Id> => {
+    const id = machineIds.get(operationId) ?? Id.generate();
+    machineIds.set(operationId, id);
+    return id;
+  };
   const atmGateway = {
-    create: vi.fn<AtmGateway['create']>(async () => undefined),
+    create: vi.fn<AtmGateway['create']>(createOncePerOperation),
     delete: vi.fn<AtmGateway['delete']>(async () => undefined),
   };
   const snackMachineGateway = {
-    create: vi.fn<SnackMachineGateway['create']>(async () => undefined),
+    create: vi.fn<SnackMachineGateway['create']>(createOncePerOperation),
     delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined),
   };
   const releases: (() => void)[] = [];
@@ -149,60 +155,61 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     await module.close();
   });
 
-  it('should commit the id of a new atm before the atm is created, then list the atm', async () => {
+  it('should commit the operation id before the atm is created, then list the atm', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     const storedDuringTheCall: HeadOffice[] = [];
-    atmGateway.create.mockImplementationOnce(async () => {
+    atmGateway.create.mockImplementationOnce(async (operationId) => {
       storedDuringTheCall.push(await storedHeadOffice());
+      return createOncePerOperation(operationId);
     });
 
     const id = await addAtm();
 
-    expect(atmGateway.create.mock.calls).toStrictEqual([[id]]);
-    expect(storedDuringTheCall).toMatchObject([{ atmIds: listed, pendingAtmId: id }]);
-    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, id], pendingAtmId: null });
+    const [[operationId]] = atmGateway.create.mock.calls;
+    expect(storedDuringTheCall).toMatchObject([{ atmIds: listed, pendingAtmOperationId: operationId }]);
+    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, id], pendingAtmOperationId: null });
   });
 
-  it('should go on with the same id after a create that timed out', async () => {
+  it('should repeat the operation after a create that timed out', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     atmGateway.create.mockRejectedValueOnce(new GatewayTimeoutException());
     await expect(addAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
     await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: listed });
 
-    await addAtm();
+    const id = await addAtm();
 
     const [firstTry, secondTry] = atmGateway.create.mock.calls;
     expect(secondTry).toStrictEqual(firstTry);
-    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, firstTry[0]], pendingAtmId: null });
+    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, id], pendingAtmOperationId: null });
   });
 
-  it('should go on with the same id after the atm was created but could not be listed', async () => {
+  it('should list the same atm after it was created but could not be listed', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     const save = repository.save.bind(repository);
     vi.spyOn(repository, 'save').mockImplementationOnce(save).mockRejectedValueOnce(new Error('connection lost'));
     await expect(addAtm()).rejects.toThrow('connection lost');
     await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: listed });
 
-    await addAtm();
+    const id = await addAtm();
 
     const [firstTry, secondTry] = atmGateway.create.mock.calls;
     expect(secondTry).toStrictEqual(firstTry);
-    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, firstTry[0]], pendingAtmId: null });
+    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, id], pendingAtmOperationId: null });
   });
 
-  it('should go on with the same snack machine after a create that timed out', async () => {
+  it('should repeat the operation for a snack machine after a create that timed out', async () => {
     const { snackMachineIds: listed } = await aHeadOfficeWith(1);
     snackMachineGateway.create.mockRejectedValueOnce(new GatewayTimeoutException());
     await expect(addSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
     await expect(storedHeadOffice()).resolves.toMatchObject({ snackMachineIds: listed });
 
-    await addSnackMachine();
+    const id = await addSnackMachine();
 
     const [firstTry, secondTry] = snackMachineGateway.create.mock.calls;
     expect(secondTry).toStrictEqual(firstTry);
     await expect(storedHeadOffice()).resolves.toMatchObject({
-      snackMachineIds: [...listed, firstTry[0]],
-      pendingSnackMachineId: null,
+      snackMachineIds: [...listed, id],
+      pendingSnackMachineOperationId: null,
     });
   });
 
@@ -210,17 +217,21 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     const bothCalled = deferred();
     releases.push(bothCalled.resolve);
-    atmGateway.create.mockImplementation(async () => {
+    atmGateway.create.mockImplementation(async (operationId) => {
       if (atmGateway.create.mock.calls.length === 2) {
         bothCalled.resolve();
       }
       await bothCalled.promise;
+      return createOncePerOperation(operationId);
     });
 
     const [first, second] = await Promise.all([addAtm(), addAtm()]);
 
     expect(second).toStrictEqual(first);
-    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, first], pendingAtmId: null });
+    await expect(storedHeadOffice()).resolves.toMatchObject({
+      atmIds: [...listed, first],
+      pendingAtmOperationId: null,
+    });
   });
 
   it('should refuse an 11th atm that is asked for while the 10th is being stored', async () => {
@@ -232,9 +243,9 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     tenth.commit();
 
     await expect(eleventh).rejects.toThrow(new InvalidOperationException('A head office can have at most 10 ATMs'));
-    const { atmIds, pendingAtmId } = await storedHeadOffice();
+    const { atmIds, pendingAtmOperationId } = await storedHeadOffice();
     expect(atmIds).toHaveLength(10);
-    expect(pendingAtmId).toBeNull();
+    expect(pendingAtmOperationId).toBeNull();
     expect(atmGateway.create).toHaveBeenCalledOnce();
   });
 
@@ -253,9 +264,8 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     );
     await waitUntilBlocked(fee);
     adding.commit();
-    await Promise.all([adding.done, fee]);
+    const [atmId] = await Promise.all([adding.done, fee]);
 
-    const [[atmId]] = atmGateway.create.mock.calls;
     const { atmIds, balance } = await storedHeadOffice();
     expect(atmIds).toStrictEqual([...listed, atmId]);
     expect(balance.value).toBe(0.07);
@@ -270,9 +280,12 @@ describe('Adding machines to a head office against PostgreSQL', () => {
 
     await deleteHandler.execute(new DeleteHeadOfficeCommand(headOfficeId));
 
-    const [[pendingAtmId]] = atmGateway.create.mock.calls;
-    const [[pendingSnackMachineId]] = snackMachineGateway.create.mock.calls;
-    expect(atmGateway.delete.mock.calls).toStrictEqual([atmIds, [pendingAtmId]]);
-    expect(snackMachineGateway.delete.mock.calls).toStrictEqual([snackMachineIds, [pendingSnackMachineId]]);
+    const [[atmOperationId]] = atmGateway.create.mock.calls;
+    const [[snackMachineOperationId]] = snackMachineGateway.create.mock.calls;
+    expect(atmGateway.delete.mock.calls).toStrictEqual([atmIds, [machineIds.get(atmOperationId.value)]]);
+    expect(snackMachineGateway.delete.mock.calls).toStrictEqual([
+      snackMachineIds,
+      [machineIds.get(snackMachineOperationId.value)],
+    ]);
   });
 });

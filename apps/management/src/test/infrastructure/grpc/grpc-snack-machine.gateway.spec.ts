@@ -14,10 +14,11 @@ import {
 
 describe('GrpcSnackMachineGateway', () => {
   const deadlineMs = 5_000;
+  const snackMachineId = Id.generate();
   const now = new Date('2026-12-10T12:00:00.000Z').getTime();
   const service = {
     unloadMoney: vi.fn<SnackMachineProtoService['unloadMoney']>(() => of({ money: [1, 2, 3, 4, 5, 6] })),
-    createSnackMachine: vi.fn<SnackMachineProtoService['createSnackMachine']>(() => of(void 0)),
+    createSnackMachine: vi.fn<SnackMachineProtoService['createSnackMachine']>(() => of({ id: snackMachineId.value })),
     deleteSnackMachine: vi.fn<SnackMachineProtoService['deleteSnackMachine']>(() => of(void 0)),
   };
   const deadlineExceeded = { code: status.DEADLINE_EXCEEDED, details: 'Deadline exceeded after 5.001s' };
@@ -117,36 +118,27 @@ describe('GrpcSnackMachineGateway', () => {
   });
 
   describe('#create', () => {
-    it('should call grpc client with correct data and a deadline 5 s from now', async () => {
-      const id = Id.generate();
+    it('should send the operation id, with a deadline 5 s from now, and return the id of the snack machine', async () => {
+      const operationId = Id.generate();
 
-      await gateway.create(id);
-
-      expect(service.createSnackMachine.mock.calls).toStrictEqual([[{ id: id.value }, { deadline: now + deadlineMs }]]);
-    });
-
-    it('should give every call a deadline of its own', async () => {
-      const id = Id.generate();
-
-      await gateway.create(id);
-      vi.advanceTimersByTime(60_000);
-      await gateway.create(id);
+      await expect(gateway.create(operationId)).resolves.toEqual(snackMachineId);
 
       expect(service.createSnackMachine.mock.calls).toStrictEqual([
-        [{ id: id.value }, { deadline: now + deadlineMs }],
-        [{ id: id.value }, { deadline: now + 60_000 + deadlineMs }],
+        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
       ]);
     });
 
-    it('should resolve once the snack machine is created', async () => {
-      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
-    });
+    it('should give every call a deadline of its own', async () => {
+      const operationId = Id.generate();
 
-    it('should also resolve if an earlier call has created the snack machine', async () => {
-      const error = { code: status.ALREADY_EXISTS, details: 'Snack machine with id 1 already exists' };
-      service.createSnackMachine.mockReturnValueOnce(throwError(() => error));
+      await gateway.create(operationId);
+      vi.advanceTimersByTime(60_000);
+      await gateway.create(operationId);
 
-      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
+      expect(service.createSnackMachine.mock.calls).toStrictEqual([
+        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
+        [{ operationId: operationId.value }, { deadline: now + 60_000 + deadlineMs }],
+      ]);
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {

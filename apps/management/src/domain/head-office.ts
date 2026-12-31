@@ -9,8 +9,8 @@ export class HeadOffice extends AggregateRoot {
   cash: Money = Money.None;
   atmIds: readonly Id[];
   snackMachineIds: readonly Id[];
-  pendingAtmId: Id | null = null;
-  pendingSnackMachineId: Id | null = null;
+  pendingAtmOperationId: Id | null = null;
+  pendingSnackMachineOperationId: Id | null = null;
   expiresAt: Date;
 
   constructor(id: Id, atmIds: readonly Id[], snackMachineIds: readonly Id[], expiresAt: Date) {
@@ -30,8 +30,8 @@ export class HeadOffice extends AggregateRoot {
 
   startAddingAtm(): Id {
     this.assertCanAdd(this.atmIds, 'ATMs');
-    this.pendingAtmId ??= Id.generate();
-    return this.pendingAtmId;
+    this.pendingAtmOperationId ??= Id.generate();
+    return this.pendingAtmOperationId;
   }
 
   finishAddingAtm(atmId: Id): void {
@@ -40,13 +40,13 @@ export class HeadOffice extends AggregateRoot {
     }
 
     this.atmIds = [...this.atmIds, atmId];
-    this.pendingAtmId = null;
+    this.pendingAtmOperationId = null;
   }
 
   startAddingSnackMachine(): Id {
     this.assertCanAdd(this.snackMachineIds, 'snack machines');
-    this.pendingSnackMachineId ??= Id.generate();
-    return this.pendingSnackMachineId;
+    this.pendingSnackMachineOperationId ??= Id.generate();
+    return this.pendingSnackMachineOperationId;
   }
 
   finishAddingSnackMachine(snackMachineId: Id): void {
@@ -55,7 +55,7 @@ export class HeadOffice extends AggregateRoot {
     }
 
     this.snackMachineIds = [...this.snackMachineIds, snackMachineId];
-    this.pendingSnackMachineId = null;
+    this.pendingSnackMachineOperationId = null;
   }
 
   expire(): void {

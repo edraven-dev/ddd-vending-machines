@@ -1,15 +1,8 @@
-import {
-  EntityManager,
-  EntityRepository,
-  LoadStrategy,
-  LockMode,
-  UniqueConstraintViolationException,
-} from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
 import type { Id } from '@vending-machines/shared';
-import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { SnackMachine } from '../../domain/snack-machine';
 import { SnackMachineRepository } from '../../domain/snack-machine.repository';
 import SnackMachineEntity from './snack-machine.entity';
@@ -38,23 +31,6 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
     }
 
     return SnackMachineMapper.toDomain(snackMachineEntity);
-  }
-
-  // save() would overwrite a snack machine that a parallel create with the same id has just stored
-  async add(snackMachine: SnackMachine): Promise<void> {
-    this.snackMachineRepository.create(SnackMachineMapper.toPersistence(snackMachine));
-    this.outbox.persist(snackMachine.getUncommittedEvents());
-    try {
-      await this.em.flush();
-    } catch (error) {
-      if (error instanceof UniqueConstraintViolationException) {
-        throw new EntityAlreadyExistsException(`Snack machine with id ${snackMachine.id.value} already exists`, {
-          cause: error,
-        });
-      }
-      throw error;
-    }
-    snackMachine.uncommit();
   }
 
   async save(snackMachine: SnackMachine): Promise<void> {

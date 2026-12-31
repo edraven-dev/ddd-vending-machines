@@ -1,14 +1,14 @@
 import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import type { AtmProtoService } from '@vending-machines/proto';
-import type { Id, Money } from '@vending-machines/shared';
+import { Id, type Money } from '@vending-machines/shared';
 import { join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
 import { AtmGateway } from '../../application/ports/atm.gateway';
 import type { ManagementEnv } from '../../config/management.env';
 import { connectPerCall } from './grpc-connection';
 import { withDeadline } from './grpc-deadline';
-import { ignoreAlreadyExists, mapGrpcErrors } from './map-grpc-errors';
+import { mapGrpcErrors } from './map-grpc-errors';
 
 export const ATM_PROTO_SERVICE = Symbol('ATM_PROTO_SERVICE');
 
@@ -20,10 +20,11 @@ export class GrpcAtmGateway implements AtmGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id): Promise<void> {
-    return lastValueFrom(
-      this.service.createAtm({ id }, withDeadline(this.config)).pipe(ignoreAlreadyExists, mapGrpcErrors(this.logger)),
+  async create({ value: operationId }: Id): Promise<Id> {
+    const { id } = await lastValueFrom(
+      this.service.createAtm({ operationId }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
+    return Id.from(id);
   }
 
   delete({ value: id }: Id): Promise<void> {

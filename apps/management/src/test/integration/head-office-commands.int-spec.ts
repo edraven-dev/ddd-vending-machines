@@ -24,11 +24,11 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
   const atmId = Id.generate();
   const snackMachineId = Id.generate();
   const atmGateway = {
-    create: vi.fn<AtmGateway['create']>(async () => undefined),
+    create: vi.fn<AtmGateway['create']>(async () => atmId),
     delete: vi.fn<AtmGateway['delete']>(async () => undefined),
   };
   const snackMachineGateway = {
-    create: vi.fn<SnackMachineGateway['create']>(async () => undefined),
+    create: vi.fn<SnackMachineGateway['create']>(async () => snackMachineId),
     delete: vi.fn<SnackMachineGateway['delete']>(async () => undefined),
   };
   let module: TestingModule;
@@ -36,7 +36,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
   let createHandler: CreateHeadOfficeHandler;
   let deleteHandler: DeleteHeadOfficeHandler;
 
-  const createHeadOffice = () => createHandler.execute(new CreateHeadOfficeCommand(id, atmId, snackMachineId));
+  const createHeadOffice = () => createHandler.execute(new CreateHeadOfficeCommand(id));
 
   const storedHeadOffices = (): Promise<HeadOfficeEntity[]> => orm.em.fork().find(HeadOfficeEntity, {});
 
@@ -62,6 +62,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
   });
 
   beforeEach(async () => {
+    vi.clearAllMocks();
     await orm.schema.clear();
   });
 
@@ -75,6 +76,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
     atmGateway.create.mockImplementationOnce(async () => {
       storedDuringTheCall.push((await storedHeadOffices()).map((headOffice) => headOffice.id));
       storedDuringTheCall.push(await storedEventTypes());
+      return atmId;
     });
 
     await createHeadOffice();
@@ -93,6 +95,16 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
     const [{ expiresAt }] = await storedHeadOffices();
     expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
     await expect(storedEventTypes()).resolves.toStrictEqual([EventType.HeadOfficeCreated]);
+  });
+
+  it('should delete both machines of a head office that failed to be created', async () => {
+    snackMachineGateway.create.mockRejectedValueOnce(new ServiceUnavailableException());
+    await expect(createHeadOffice()).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    await deleteHandler.execute(new DeleteHeadOfficeCommand(id));
+
+    expect(atmGateway.delete.mock.calls).toStrictEqual([[atmId]]);
+    expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[snackMachineId]]);
   });
 
   it('should delete the head office with the ids of its machines and write its head-office.deleted event', async () => {

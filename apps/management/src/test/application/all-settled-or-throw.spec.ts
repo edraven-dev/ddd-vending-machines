@@ -1,8 +1,8 @@
 import { allSettledOrThrow } from '../../application/all-settled-or-throw';
 
 describe('allSettledOrThrow', () => {
-  it('should resolve when every promise fulfils', async () => {
-    await expect(allSettledOrThrow([Promise.resolve(1), Promise.resolve('two')])).resolves.toBeUndefined();
+  it('should resolve with every result when every promise fulfils', async () => {
+    await expect(allSettledOrThrow([Promise.resolve(1), Promise.resolve(2)])).resolves.toStrictEqual([1, 2]);
   });
 
   it('should reject with the first failure in input order', async () => {

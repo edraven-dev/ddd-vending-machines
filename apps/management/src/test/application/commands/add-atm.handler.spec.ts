@@ -10,12 +10,13 @@ import { HeadOfficeRepository } from '../../../domain/head-office.repository';
 
 describe('AddAtmHandler', () => {
   const listedAtmId = Id.generate();
+  const newAtmId = Id.generate();
   let headOffice: HeadOffice;
   const repository = {
     findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
     save: vi.fn<HeadOfficeRepository['save']>(),
   };
-  const atmGateway = { create: vi.fn<AtmGateway['create']>(async () => undefined) };
+  const atmGateway = { create: vi.fn<AtmGateway['create']>(async () => newAtmId) };
   let inTransaction = false;
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
     inTransaction = true;
@@ -52,21 +53,27 @@ describe('AddAtmHandler', () => {
 
   describe('#execute', () => {
     it('should create an ATM, list it and return its id', async () => {
-      const id = await addAtm();
+      await expect(addAtm()).resolves.toBe(newAtmId);
 
-      expect(atmGateway.create.mock.calls).toStrictEqual([[id]]);
-      expect(headOffice.atmIds).toStrictEqual([listedAtmId, id]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[expect.any(Id)]]);
+      expect(headOffice.atmIds).toStrictEqual([listedAtmId, newAtmId]);
     });
 
-    it('should save the id before it creates the ATM outside of a transaction, then list the ATM in a second one', async () => {
+    it('should save the operation id before it creates the ATM outside of a transaction, then list the ATM in a second one', async () => {
       const steps: object[] = [];
       const record = (step: string) =>
-        steps.push({ step, inTransaction, atms: headOffice.atmIds.length, pending: headOffice.pendingAtmId !== null });
+        steps.push({
+          step,
+          inTransaction,
+          atms: headOffice.atmIds.length,
+          pending: headOffice.pendingAtmOperationId !== null,
+        });
       repository.save.mockImplementation(() => {
         record('save');
       });
       atmGateway.create.mockImplementationOnce(async () => {
         record('create');
+        return newAtmId;
       });
 
       await addAtm();
@@ -83,7 +90,7 @@ describe('AddAtmHandler', () => {
       ]);
     });
 
-    it('should rethrow a failed create and go on with the same id in the next command', async () => {
+    it('should rethrow a failed create and repeat the operation in the next command', async () => {
       const error = new ServiceUnavailableException();
       atmGateway.create.mockRejectedValueOnce(error);
 
@@ -93,7 +100,7 @@ describe('AddAtmHandler', () => {
 
       const [firstTry, secondTry] = atmGateway.create.mock.calls;
       expect(secondTry).toStrictEqual(firstTry);
-      expect(headOffice.atmIds).toStrictEqual([listedAtmId, firstTry[0]]);
+      expect(headOffice.atmIds).toStrictEqual([listedAtmId, newAtmId]);
     });
 
     it('should create and save nothing if the head office refuses the ATM', async () => {

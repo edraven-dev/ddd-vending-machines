@@ -16,27 +16,22 @@ describe('AtmFactory', () => {
 
   describe('#create', () => {
     it('should return Atm holding exactly one AtmCreatedEvent for its id', () => {
-      const id = Id.generate();
-
-      const atm = factory.create(id);
+      const atm = factory.create();
 
       const events = atm.getUncommittedEvents();
       expect(events).toEqual([expect.any(AtmCreatedEvent)]);
-      expect(events[0]).toMatchObject({ aggregateId: id.value, aggregateType: AggregateType.Atm, payload: {} });
+      expect(events[0]).toMatchObject({ aggregateId: atm.id.value, aggregateType: AggregateType.Atm, payload: {} });
     });
 
-    it('should return Atm with proper id', () => {
-      const id = Id.generate();
+    it('should give each Atm an id of its own', () => {
+      const [first, second] = [factory.create(), factory.create()];
 
-      const atm = factory.create(id);
-
-      expect(atm.id).toEqual(id);
+      expect(first.id).toBeInstanceOf(Id);
+      expect(first.id).not.toEqual(second.id);
     });
 
     it('should return Atm with proper money inside', () => {
-      const id = Id.generate();
-
-      const atm = factory.create(id);
+      const atm = factory.create();
 
       expect(atm.moneyInside).toEqual(Money.None);
     });
