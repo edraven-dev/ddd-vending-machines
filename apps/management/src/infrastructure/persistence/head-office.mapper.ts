@@ -4,7 +4,7 @@ import Currency from 'currency.js';
 import { HeadOffice } from '../../domain/head-office';
 import HeadOfficeEntity from './head-office.entity';
 
-// The ids are UUID v7, so this is the order in which the machines were added
+// UUID v7 sorts by creation time
 const toSortedIds = (ids: string[]): Id[] => ids.toSorted().map((id) => Id.from(id));
 
 export class HeadOfficeMapper {

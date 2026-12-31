@@ -2,7 +2,6 @@ import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events'
 import { AggregateRoot, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 
-/** Of each kind */
 export const MAX_MACHINES = 10;
 
 export class HeadOffice extends AggregateRoot {
@@ -10,7 +9,6 @@ export class HeadOffice extends AggregateRoot {
   cash: Money = Money.None;
   atmIds: readonly Id[];
   snackMachineIds: readonly Id[];
-  /** The machines that are being added. They may exist already, even if the last try failed. */
   pendingAtmId: Id | null = null;
   pendingSnackMachineId: Id | null = null;
   expiresAt: Date;
@@ -30,7 +28,6 @@ export class HeadOffice extends AggregateRoot {
     return this.snackMachineIds.some((id) => id.equals(snackMachineId));
   }
 
-  /** Returns the id to create the ATM with. It stays the same until the ATM is added. */
   startAddingAtm(): Id {
     this.assertCanAdd(this.atmIds, 'ATMs');
     this.pendingAtmId ??= Id.generate();
@@ -38,7 +35,6 @@ export class HeadOffice extends AggregateRoot {
   }
 
   finishAddingAtm(atmId: Id): void {
-    // Another request has added it, and the pending id may belong to the next ATM by now
     if (this.hasAtm(atmId)) {
       return;
     }
@@ -47,7 +43,6 @@ export class HeadOffice extends AggregateRoot {
     this.pendingAtmId = null;
   }
 
-  /** Returns the id to create the snack machine with. It stays the same until the snack machine is added. */
   startAddingSnackMachine(): Id {
     this.assertCanAdd(this.snackMachineIds, 'snack machines');
     this.pendingSnackMachineId ??= Id.generate();
@@ -55,7 +50,6 @@ export class HeadOffice extends AggregateRoot {
   }
 
   finishAddingSnackMachine(snackMachineId: Id): void {
-    // Another request has added it, and the pending id may belong to the next snack machine by now
     if (this.hasSnackMachine(snackMachineId)) {
       return;
     }

@@ -14,7 +14,6 @@ export class AddAtmHandler implements ICommandHandler<AddAtmCommand, Id> {
     private readonly atmGateway: AtmGateway,
   ) {}
 
-  // The head office stores the id first. If a later step fails, the next command goes on with the same ATM
   async execute({ id }: AddAtmCommand) {
     const atmId = await this.change(id, (headOffice) => headOffice.startAddingAtm());
     await this.atmGateway.create(atmId);

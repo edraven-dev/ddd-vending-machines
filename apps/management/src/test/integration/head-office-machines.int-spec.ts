@@ -93,7 +93,6 @@ describe('Adding machines to a head office against PostgreSQL', () => {
 
   const addSnackMachine = () => addSnackMachineHandler.execute(new AddSnackMachineCommand(headOfficeId));
 
-  /** Adds an ATM up to the point where its head office is saved with it, but not committed yet. */
   const addAtmWithoutCommit = async () => {
     const saved = deferred();
     const released = deferred();

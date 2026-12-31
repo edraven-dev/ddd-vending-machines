@@ -3,7 +3,7 @@ import { AggregateRoot, InvalidOperationException, Money } from '@vending-machin
 import Currency from 'currency.js';
 
 export class Atm extends AggregateRoot {
-  /** The database counts the ATMs. A new one has no number until it is read from there */
+  /** Given by the database, so a new ATM has none yet */
   number!: number;
   moneyInside = Money.None;
   moneyCharged = new Currency(0);

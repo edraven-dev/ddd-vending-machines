@@ -8,10 +8,7 @@ import { DeleteHeadOfficeCommand } from './commands/delete-head-office.command';
 // Each deletion takes a connection to Postgres and one to each machine
 const BATCH_SIZE = 10;
 
-/**
- * A machine that is still being created when its head office expires has to exist before it is deleted, because deleting
- * an unknown machine does nothing. No create takes an hour.
- */
+// A create call that timed out may still be running, and its machine would be left over
 const PRUNE_AFTER_MS = 3_600_000;
 
 @Injectable()

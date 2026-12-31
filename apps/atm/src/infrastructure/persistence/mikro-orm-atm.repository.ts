@@ -31,7 +31,7 @@ export class MikroOrmAtmRepository implements AtmRepository {
     return AtmMapper.toDomain(atmEntity);
   }
 
-  // Only inserts. save() would overwrite an atm that another creation with the same id has just stored
+  // save() would overwrite an atm that a parallel create with the same id has just stored
   async add(atm: Atm): Promise<void> {
     this.atmRepository.create(AtmMapper.toPersistence(atm));
     this.outbox.persist(atm.getUncommittedEvents());

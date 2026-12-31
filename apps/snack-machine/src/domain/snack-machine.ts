@@ -14,7 +14,7 @@ import { Slot } from './slot';
 import { SnackPile } from './snack-pile';
 
 export class SnackMachine extends AggregateRoot {
-  /** The database counts the snack machines. A new one has no number until it is read from there */
+  /** Given by the database, so a new snack machine has none yet */
   number!: number;
   moneyInside: Money = Money.None;
   moneyInTransaction: Currency = new Currency(0);

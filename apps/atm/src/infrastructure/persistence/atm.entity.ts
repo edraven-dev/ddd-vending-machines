@@ -7,7 +7,6 @@ export default class AtmEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
 
-  // Postgres counts the ATMs and accepts no other number
   @Property({ type: 'int', generated: 'identity' })
   number!: Opt<number>;
 

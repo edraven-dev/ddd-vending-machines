@@ -40,7 +40,7 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
     return SnackMachineMapper.toDomain(snackMachineEntity);
   }
 
-  // Only inserts. save() would overwrite a snack machine that another creation with the same id has just stored
+  // save() would overwrite a snack machine that a parallel create with the same id has just stored
   async add(snackMachine: SnackMachine): Promise<void> {
     this.snackMachineRepository.create(SnackMachineMapper.toPersistence(snackMachine));
     this.outbox.persist(snackMachine.getUncommittedEvents());

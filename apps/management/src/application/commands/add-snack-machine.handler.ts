@@ -14,7 +14,6 @@ export class AddSnackMachineHandler implements ICommandHandler<AddSnackMachineCo
     private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
-  // The head office stores the id first. If a later step fails, the next command goes on with the same snack machine
   async execute({ id }: AddSnackMachineCommand) {
     const snackMachineId = await this.change(id, (headOffice) => headOffice.startAddingSnackMachine());
     await this.snackMachineGateway.create(snackMachineId);

@@ -8,7 +8,6 @@ export default class SnackMachineEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
 
-  // Postgres counts the snack machines and accepts no other number
   @Property({ type: 'int', generated: 'identity' })
   number!: Opt<number>;
 

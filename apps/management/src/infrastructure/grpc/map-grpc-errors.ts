@@ -27,7 +27,6 @@ export const mapGrpcErrors =
   <T>(source: Observable<T>): Observable<T> =>
     source.pipe(catchError((error: ServiceError) => throwError(() => toException(error, logger))));
 
-/** For create calls: only an earlier call with the same id can have created the machine, so it counts as done. */
 export const ignoreAlreadyExists = (source: Observable<void>): Observable<void> =>
   source.pipe(
     catchError((error: ServiceError) =>
