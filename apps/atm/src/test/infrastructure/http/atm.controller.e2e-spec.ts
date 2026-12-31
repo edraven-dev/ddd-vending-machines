@@ -13,10 +13,10 @@ import { Atm } from '../../../domain/atm';
 import { AtmController } from '../../../infrastructure/http/atm.controller';
 
 describe('AtmController - e2e', () => {
-  const atm = new Atm(Id.generate());
+  const atm = new Atm(Id.generate(), 2);
   atm.moneyInside = new Money(0, 0, 1, 2, 0, 0);
   atm.moneyCharged = new Currency('0.75');
-  const atmBody = { id: atm.id.value, moneyInside: { amount: '$2.25' }, moneyCharged: { amount: '¢75' } };
+  const atmBody = { id: atm.id.value, number: 2, moneyInside: { amount: '$2.25' }, moneyCharged: { amount: '¢75' } };
   const queryBusMock = { execute: vi.fn<() => Promise<Atm>>(async () => atm) };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
   const testEndpoint = (id: string) => `/atm/${id}`;

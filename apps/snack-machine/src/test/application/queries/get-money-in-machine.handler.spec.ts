@@ -8,7 +8,7 @@ import { SnackMachine } from '../../../domain/snack-machine';
 import { SnackMachineRepository } from '../../../domain/snack-machine.repository';
 
 describe('GetMoneyInMachineHandler', () => {
-  const snackMachine = new SnackMachine(Id.generate());
+  const snackMachine = new SnackMachine(Id.generate(), 1);
   const repositoryMock = { findOne: vi.fn<SnackMachineRepository['findOne']>(async () => snackMachine) };
   let handler: GetMoneyInMachineHandler;
 

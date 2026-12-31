@@ -8,6 +8,9 @@ export default class SnackMachineEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
 
+  @Property({ type: 'int', default: 1 })
+  number!: number;
+
   @Embedded(() => MoneyEmbeddable)
   money!: MoneyEmbeddable;
 

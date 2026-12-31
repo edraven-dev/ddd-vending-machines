@@ -6,6 +6,9 @@ export class AtmDto {
   @ApiProperty({ type: String, format: 'uuid' })
   readonly id!: string;
 
+  @ApiProperty({ type: Number })
+  readonly number!: number;
+
   @ApiProperty({ type: MoneyDto })
   readonly moneyInside!: MoneyDto;
 
@@ -14,6 +17,7 @@ export class AtmDto {
 
   constructor(atm: Atm) {
     this.id = atm.id.value;
+    this.number = atm.number;
     this.moneyInside = new MoneyDto(atm.moneyInside.amount);
     this.moneyCharged = new MoneyDto(atm.moneyCharged);
   }

@@ -32,14 +32,20 @@ describe('HeadOfficeMapper', () => {
     const secondSnackMachineId = Id.generate();
     const entity = em.create(HeadOfficeEntity, {
       id: Id.generate().value,
-      atms: [{ atmId: firstAtmId.value }, { atmId: secondAtmId.value }],
-      snackMachines: [{ snackMachineId: firstSnackMachineId.value }, { snackMachineId: secondSnackMachineId.value }],
+      atms: [
+        { atmId: secondAtmId.value, number: 2 },
+        { atmId: firstAtmId.value, number: 1 },
+      ],
+      snackMachines: [
+        { snackMachineId: secondSnackMachineId.value, number: 2 },
+        { snackMachineId: firstSnackMachineId.value, number: 1 },
+      ],
       balance: 12.5,
       cash,
       expiresAt,
     });
 
-    it('should map the atms and snack machines to their ids, in order', () => {
+    it('should map the atms and snack machines to their ids, in the order of their numbers', () => {
       const headOffice = HeadOfficeMapper.toDomain(entity);
 
       expect(headOffice.atmIds).toEqual([firstAtmId, secondAtmId]);
@@ -53,6 +59,13 @@ describe('HeadOfficeMapper', () => {
       expect(headOffice.expiresAt).toEqual(expiresAt);
       expect(headOffice.balance).toEqual(new Currency(12.5));
       expect(headOffice.cash).toEqual(new Money(1, 2, 3, 4, 5, 6));
+    });
+
+    it('should have no pending machines if none is being added', () => {
+      const headOffice = HeadOfficeMapper.toDomain(entity);
+
+      expect(headOffice.pendingAtmId).toBeNull();
+      expect(headOffice.pendingSnackMachineId).toBeNull();
     });
   });
 
@@ -69,14 +82,19 @@ describe('HeadOfficeMapper', () => {
     );
     headOffice.balance = new Currency(12.5);
     headOffice.cash = new Money(1, 2, 3, 4, 5, 6);
+    headOffice.pendingAtmId = Id.generate();
+    headOffice.pendingSnackMachineId = Id.generate();
 
-    it('should write the atms and snack machines as items keyed by their ids', () => {
+    it('should write the atms and snack machines as items keyed by their ids, numbered from 1', () => {
       const data = HeadOfficeMapper.toPersistence(headOffice);
 
-      expect(data.atms).toEqual([{ atmId: firstAtmId.value }, { atmId: secondAtmId.value }]);
+      expect(data.atms).toEqual([
+        { atmId: firstAtmId.value, number: 1 },
+        { atmId: secondAtmId.value, number: 2 },
+      ]);
       expect(data.snackMachines).toEqual([
-        { snackMachineId: firstSnackMachineId.value },
-        { snackMachineId: secondSnackMachineId.value },
+        { snackMachineId: firstSnackMachineId.value, number: 1 },
+        { snackMachineId: secondSnackMachineId.value, number: 2 },
       ]);
     });
 
@@ -84,6 +102,12 @@ describe('HeadOfficeMapper', () => {
       const data = HeadOfficeMapper.toPersistence(headOffice);
 
       expect(data).toMatchObject({ id: headOffice.id.value, expiresAt, balance: 12.5, cash });
+    });
+
+    it('should clear the pending machines once they are added', () => {
+      const data = HeadOfficeMapper.toPersistence(new HeadOffice(Id.generate(), [], [], expiresAt));
+
+      expect(data).toMatchObject({ pendingAtmId: null, pendingSnackMachineId: null });
     });
 
     it('should round-trip through HeadOfficeEntity', () => {
@@ -97,6 +121,8 @@ describe('HeadOfficeMapper', () => {
       expect(restored.expiresAt).toEqual(headOffice.expiresAt);
       expect(restored.balance).toEqual(headOffice.balance);
       expect(restored.cash).toEqual(headOffice.cash);
+      expect(restored.pendingAtmId).toEqual(headOffice.pendingAtmId);
+      expect(restored.pendingSnackMachineId).toEqual(headOffice.pendingSnackMachineId);
     });
   });
 });

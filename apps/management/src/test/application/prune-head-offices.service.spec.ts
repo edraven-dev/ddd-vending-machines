@@ -48,14 +48,13 @@ describe('PruneHeadOfficesService', () => {
   });
 
   describe('#pruneExpired', () => {
-    it('should find the head offices expired by now', async () => {
-      const now = new Date('2026-11-13T12:00:00.000Z');
+    it('should find the head offices that expired at least an hour ago', async () => {
       vi.useFakeTimers();
-      vi.setSystemTime(now);
+      vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
 
       await service.pruneExpired(() => false);
 
-      expect(repository.findExpired).toHaveBeenCalledWith(now);
+      expect(repository.findExpired).toHaveBeenCalledWith(new Date('2026-11-13T11:00:00.000Z'));
     });
 
     it('should dispatch one DeleteHeadOfficeCommand per expired head office', async () => {

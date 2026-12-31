@@ -17,7 +17,7 @@ import { SnackMachineController } from '../../../infrastructure/http/snack-machi
 
 describe('SnackMachineController - e2e', () => {
   const [emptySlotId, sodaSlotId] = [Id.generate(), Id.generate()];
-  const snackMachine = new SnackMachine(Id.generate(), [
+  const snackMachine = new SnackMachine(Id.generate(), 2, [
     new Slot(emptySlotId, 1),
     new Slot(sodaSlotId, 2, new SnackPile(Snack.Soda, 7, new Currency('2.50'))),
   ]);
@@ -25,6 +25,7 @@ describe('SnackMachineController - e2e', () => {
   snackMachine.moneyInTransaction = new Currency('0.25');
   const snackMachineBody = {
     id: snackMachine.id.value,
+    number: 2,
     moneyInside: { amount: '$21.25' },
     moneyInTransaction: { amount: '¢25' },
     slots: [

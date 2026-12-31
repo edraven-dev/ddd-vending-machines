@@ -22,7 +22,7 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   const inContext = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const aCreatedAtm = (): Atm => {
-    const atm = new AtmFactory().create(Id.generate());
+    const atm = new AtmFactory().create(Id.generate(), 1);
     atm.loadMoney(Money.Dollar);
     return atm;
   };

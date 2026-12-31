@@ -20,6 +20,7 @@ describe('SnackMachineMapper', () => {
   const anEntity = (slots: { position: number; snack: string | null; quantity: number }[]) =>
     em.create(SnackMachineEntity, {
       id: Id.generate().value,
+      number: 2,
       money: {
         oneCentCount: 1,
         tenCentCount: 0,
@@ -46,6 +47,7 @@ describe('SnackMachineMapper', () => {
       const snackMachine = SnackMachineMapper.toDomain(entity);
 
       expect(snackMachine.id).toEqual(Id.from(entity.id));
+      expect(snackMachine.number).toBe(2);
       expect(snackMachine.moneyInside).toEqual(new Money(1, 0, 0, 2, 0, 0));
       expect(snackMachine.moneyInTransaction).toEqual(new Currency('1.00'));
     });
@@ -84,7 +86,7 @@ describe('SnackMachineMapper', () => {
   });
 
   describe('#toPersistence', () => {
-    const snackMachine = new SnackMachine(Id.generate());
+    const snackMachine = new SnackMachine(Id.generate(), 2);
     snackMachine.loadSnacks(1, new SnackPile(Snack.Gum, 1, new Currency('1.00')));
 
     it('should write ids as strings', () => {
@@ -110,6 +112,7 @@ describe('SnackMachineMapper', () => {
       );
 
       expect(restored.id).toEqual(snackMachine.id);
+      expect(restored.number).toBe(2);
       expect(restored.slots.map(({ id, position, snackPile }) => ({ id, position, snackPile }))).toEqual(
         snackMachine.slots.map(({ id, position, snackPile }) => ({ id, position, snackPile })),
       );

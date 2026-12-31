@@ -1,5 +1,5 @@
 import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOffice } from '../../domain/head-office';
 
@@ -8,6 +8,7 @@ describe('HeadOffice', () => {
   const secondAtmId = Id.generate();
   const firstSnackMachineId = Id.generate();
   const secondSnackMachineId = Id.generate();
+  const tomorrow = new Date(Date.now() + 86_400_000);
   const aHeadOffice = (expiresAt = new Date()) =>
     new HeadOffice(Id.generate(), [firstAtmId, secondAtmId], [firstSnackMachineId, secondSnackMachineId], expiresAt);
 
@@ -44,6 +45,114 @@ describe('HeadOffice', () => {
 
       expect(headOffice.hasSnackMachine(Id.generate())).toBe(false);
       expect(headOffice.hasSnackMachine(firstAtmId)).toBe(false);
+    });
+  });
+
+  describe('#startAddingAtm', () => {
+    it('should return a new id and the next number, the same ones until the atm is added, and not list it yet', () => {
+      const headOffice = aHeadOffice(tomorrow);
+
+      const atm = headOffice.startAddingAtm();
+
+      expect(atm).toStrictEqual({ id: headOffice.pendingAtmId, number: 3 });
+      expect(headOffice.startAddingAtm()).toStrictEqual(atm);
+      expect(headOffice.atmIds).toStrictEqual([firstAtmId, secondAtmId]);
+    });
+
+    it('should allow a 10th atm and refuse an 11th', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      headOffice.atmIds = Array.from({ length: 9 }, () => Id.generate());
+      headOffice.finishAddingAtm(headOffice.startAddingAtm().id);
+
+      expect(headOffice.atmIds).toHaveLength(10);
+      expect(() => headOffice.startAddingAtm()).toThrow(
+        new InvalidOperationException('A head office can have at most 10 ATMs'),
+      );
+      expect(headOffice.pendingAtmId).toBeNull();
+    });
+
+    it('should refuse an atm once the head office has expired', () => {
+      const headOffice = aHeadOffice(new Date());
+
+      expect(() => headOffice.startAddingAtm()).toThrow(new InvalidOperationException('The head office has expired'));
+      expect(headOffice.pendingAtmId).toBeNull();
+    });
+  });
+
+  describe('#finishAddingAtm', () => {
+    it('should list the atm last and leave none pending', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      const { id } = headOffice.startAddingAtm();
+
+      headOffice.finishAddingAtm(id);
+
+      expect(headOffice.atmIds).toStrictEqual([firstAtmId, secondAtmId, id]);
+      expect(headOffice.pendingAtmId).toBeNull();
+    });
+
+    it('should change nothing if the atm is listed already, even if the next one is pending', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      const { id: nextAtmId } = headOffice.startAddingAtm();
+
+      headOffice.finishAddingAtm(Id.from(secondAtmId.value));
+
+      expect(headOffice.atmIds).toStrictEqual([firstAtmId, secondAtmId]);
+      expect(headOffice.pendingAtmId).toBe(nextAtmId);
+    });
+  });
+
+  describe('#startAddingSnackMachine', () => {
+    it('should return a new id and the next number, the same ones until the snack machine is added, and not list it yet', () => {
+      const headOffice = aHeadOffice(tomorrow);
+
+      const snackMachine = headOffice.startAddingSnackMachine();
+
+      expect(snackMachine).toStrictEqual({ id: headOffice.pendingSnackMachineId, number: 3 });
+      expect(headOffice.startAddingSnackMachine()).toStrictEqual(snackMachine);
+      expect(headOffice.snackMachineIds).toStrictEqual([firstSnackMachineId, secondSnackMachineId]);
+    });
+
+    it('should allow a 10th snack machine and refuse an 11th', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      headOffice.snackMachineIds = Array.from({ length: 9 }, () => Id.generate());
+      headOffice.finishAddingSnackMachine(headOffice.startAddingSnackMachine().id);
+
+      expect(headOffice.snackMachineIds).toHaveLength(10);
+      expect(() => headOffice.startAddingSnackMachine()).toThrow(
+        new InvalidOperationException('A head office can have at most 10 snack machines'),
+      );
+      expect(headOffice.pendingSnackMachineId).toBeNull();
+    });
+
+    it('should refuse a snack machine once the head office has expired', () => {
+      const headOffice = aHeadOffice(new Date());
+
+      expect(() => headOffice.startAddingSnackMachine()).toThrow(
+        new InvalidOperationException('The head office has expired'),
+      );
+      expect(headOffice.pendingSnackMachineId).toBeNull();
+    });
+  });
+
+  describe('#finishAddingSnackMachine', () => {
+    it('should list the snack machine last and leave none pending', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      const { id } = headOffice.startAddingSnackMachine();
+
+      headOffice.finishAddingSnackMachine(id);
+
+      expect(headOffice.snackMachineIds).toStrictEqual([firstSnackMachineId, secondSnackMachineId, id]);
+      expect(headOffice.pendingSnackMachineId).toBeNull();
+    });
+
+    it('should change nothing if the snack machine is listed already, even if the next one is pending', () => {
+      const headOffice = aHeadOffice(tomorrow);
+      const { id: nextSnackMachineId } = headOffice.startAddingSnackMachine();
+
+      headOffice.finishAddingSnackMachine(Id.from(secondSnackMachineId.value));
+
+      expect(headOffice.snackMachineIds).toStrictEqual([firstSnackMachineId, secondSnackMachineId]);
+      expect(headOffice.pendingSnackMachineId).toBe(nextSnackMachineId);
     });
   });
 

@@ -19,7 +19,7 @@ describe('SnackMachineFactory', () => {
     it('should raise exactly one SnackMachineCreatedEvent for the new SnackMachine', () => {
       const id = Id.generate();
 
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create(id, 2);
 
       expect(snackMachine.getUncommittedEvents()).toEqual([expect.any(SnackMachineCreatedEvent)]);
       expect(snackMachine.getUncommittedEvents()).toMatchObject([
@@ -27,18 +27,19 @@ describe('SnackMachineFactory', () => {
       ]);
     });
 
-    it('should return SnackMachine with proper id', () => {
+    it('should return SnackMachine with proper id and number', () => {
       const id = Id.generate();
 
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create(id, 2);
 
       expect(snackMachine.id).toEqual(id);
+      expect(snackMachine.number).toBe(2);
     });
 
     it('should return SnackMachine with proper money inside', () => {
       const id = Id.generate();
 
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create(id, 2);
 
       expect(snackMachine.moneyInside).toEqual(Money.None);
     });
@@ -46,7 +47,7 @@ describe('SnackMachineFactory', () => {
     it('should return SnackMachine with proper money in transaction', () => {
       const id = Id.generate();
 
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create(id, 2);
 
       expect(snackMachine.moneyInTransaction).toEqual(new Currency(0));
     });

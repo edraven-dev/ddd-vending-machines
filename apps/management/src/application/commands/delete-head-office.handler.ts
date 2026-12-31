@@ -21,9 +21,13 @@ export class DeleteHeadOfficeHandler implements ICommandHandler<DeleteHeadOffice
       throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
     }
 
+    const atmIds = [...headOffice.atmIds, headOffice.pendingAtmId].filter((atmId) => atmId !== null);
+    const snackMachineIds = [...headOffice.snackMachineIds, headOffice.pendingSnackMachineId].filter(
+      (snackMachineId) => snackMachineId !== null,
+    );
     await allSettledOrThrow([
-      ...headOffice.atmIds.map((atmId) => this.atmGateway.delete(atmId)),
-      ...headOffice.snackMachineIds.map((snackMachineId) => this.snackMachineGateway.delete(snackMachineId)),
+      ...atmIds.map((atmId) => this.atmGateway.delete(atmId)),
+      ...snackMachineIds.map((snackMachineId) => this.snackMachineGateway.delete(snackMachineId)),
     ]);
 
     headOffice.delete();

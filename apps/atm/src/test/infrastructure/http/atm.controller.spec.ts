@@ -10,7 +10,7 @@ import { AtmController } from '../../../infrastructure/http/atm.controller';
 describe('AtmController', () => {
   const id = Id.generate();
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const queryBus = { execute: vi.fn<() => Promise<Atm>>(async () => new Atm(id)) };
+  const queryBus = { execute: vi.fn<() => Promise<Atm>>(async () => new Atm(id, 1)) };
   let controller: AtmController;
 
   beforeAll(async () => {

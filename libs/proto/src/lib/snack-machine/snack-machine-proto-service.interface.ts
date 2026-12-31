@@ -9,6 +9,7 @@ export interface UnloadMoneyRequest {
 
 export interface CreateSnackMachineRequest {
   id: string;
+  number: number;
 }
 
 export interface DeleteSnackMachineRequest {

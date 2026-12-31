@@ -17,7 +17,7 @@ import { SnackPile } from '../../domain/snack-pile';
 describe('SnackMachine', () => {
   describe('#constructor', () => {
     it('should create three empty slots with distinct ids by default', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       expect(snackMachine.slots.map((slot) => slot.position)).toEqual([1, 2, 3]);
       expect(snackMachine.slots.every((slot) => slot.snackPile === SnackPile.Empty)).toBe(true);
@@ -31,7 +31,7 @@ describe('SnackMachine', () => {
         new Slot(Id.generate(), 3),
       ];
 
-      const snackMachine = new SnackMachine(Id.generate(), slots);
+      const snackMachine = new SnackMachine(Id.generate(), 1, slots);
 
       expect(snackMachine.slots).toBe(slots);
     });
@@ -39,7 +39,7 @@ describe('SnackMachine', () => {
 
   describe('#returnMoney', () => {
     it('should empties money in transaction when returning money', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.insertMoney(Money.Dollar);
 
       snackMachine.returnMoney();
@@ -48,7 +48,7 @@ describe('SnackMachine', () => {
     });
 
     it('should return money with highest denomination first', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadMoney(Money.Dollar);
 
       snackMachine.insertMoney(Money.Quarter);
@@ -62,7 +62,7 @@ describe('SnackMachine', () => {
     });
 
     it('should return three ten cent coins from a machine with one quarter', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadMoney(Money.Quarter);
       snackMachine.insertMoney(Money.TenCent);
       snackMachine.insertMoney(Money.TenCent);
@@ -75,7 +75,7 @@ describe('SnackMachine', () => {
 
   describe('#insertMoney', () => {
     it('should add inserted money to money in transaction', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       snackMachine.insertMoney(Money.Cent);
       snackMachine.insertMoney(Money.FiveDollar);
@@ -84,14 +84,14 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent inserting more than one coin at a time', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       const twoCent = Money.add(Money.Cent, Money.Cent);
 
       expect(() => snackMachine.insertMoney(twoCent)).toThrow('Invalid coin or note');
     });
 
     it('should apply MoneyInsertedEvent when inserting money', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       const spy = vi.spyOn(snackMachine, 'apply');
 
       snackMachine.insertMoney(Money.Dollar);
@@ -109,7 +109,7 @@ describe('SnackMachine', () => {
 
   describe('#buySnack', () => {
     it('should release a snack when buying', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)));
       snackMachine.insertMoney(Money.Dollar);
 
@@ -121,7 +121,7 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent buying when there is no snack', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 0, new Currency(1.0)));
       snackMachine.insertMoney(Money.Dollar);
 
@@ -129,7 +129,7 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent buying when there is not enough money', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(5.0)));
       snackMachine.insertMoney(Money.Dollar);
 
@@ -137,7 +137,7 @@ describe('SnackMachine', () => {
     });
 
     it('should return change when buying with more money than the item price', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(0.5)));
       snackMachine.loadMoney(Money.multiply(Money.TenCent, 10));
 
@@ -149,7 +149,7 @@ describe('SnackMachine', () => {
     });
 
     it('should tell which change comes out', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(4)));
       snackMachine.loadMoney(Money.Dollar);
       snackMachine.insertMoney(Money.FiveDollar);
@@ -158,7 +158,7 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent buying when there is not enough change', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(0.5)));
       snackMachine.insertMoney(Money.Dollar);
 
@@ -166,13 +166,13 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent buying when the slot at position does not exist', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       expect(() => snackMachine.buySnack(4)).toThrow('Slot at position 4 does not exist');
     });
 
     it('should apply SnackBoughtEvent when buying', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)));
       snackMachine.insertMoney(Money.Dollar);
       const spy = vi.spyOn(snackMachine, 'apply');
@@ -192,7 +192,7 @@ describe('SnackMachine', () => {
 
   describe('#getSnackPile', () => {
     it('should return snack pile at position', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)));
 
       const snackPile = snackMachine.getSnackPile(1);
@@ -205,7 +205,7 @@ describe('SnackMachine', () => {
 
   describe('#loadSnacks', () => {
     it('should add snack to slot', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)));
 
@@ -213,7 +213,7 @@ describe('SnackMachine', () => {
     });
 
     it('should prevent loading snacks to a slot that does not exist', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       expect(() => snackMachine.loadSnacks(4, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)))).toThrow(
         'Slot at position 4 does not exist',
@@ -221,7 +221,7 @@ describe('SnackMachine', () => {
     });
 
     it('should apply SnacksLoadedEvent when loading snacks', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       const spy = vi.spyOn(snackMachine, 'apply');
 
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(1.0)));
@@ -242,7 +242,7 @@ describe('SnackMachine', () => {
     });
 
     it('should write a price of a thousand or more with thousands separators in SnacksLoadedEvent', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       const spy = vi.spyOn(snackMachine, 'apply');
 
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 1, new Currency('1000')));
@@ -255,7 +255,7 @@ describe('SnackMachine', () => {
 
   describe('#loadMoney', () => {
     it('should add money to money inside', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
 
       snackMachine.loadMoney(Money.Dollar);
 
@@ -263,7 +263,7 @@ describe('SnackMachine', () => {
     });
 
     it('should apply MoneyLoadedEvent with the money loaded, not the money inside', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.moneyInside = Money.FiveDollar;
       const spy = vi.spyOn(snackMachine, 'apply');
 
@@ -282,14 +282,14 @@ describe('SnackMachine', () => {
 
   describe('#unloadMoney', () => {
     it('should throw when unloading money during transaction', async () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.insertMoney(Money.Dollar);
 
       expect(() => snackMachine.unloadMoney()).toThrow(InvalidOperationException);
     });
 
     it('should return money and set it to None', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadMoney(Money.Dollar);
 
       const result = snackMachine.unloadMoney();
@@ -299,7 +299,7 @@ describe('SnackMachine', () => {
     });
 
     it('should return None if money inside is None', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.moneyInside = Money.None;
 
       const result = snackMachine.unloadMoney();
@@ -309,7 +309,7 @@ describe('SnackMachine', () => {
     });
 
     it('should apply MoneyUnloadedEvent when unloading money', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       snackMachine.loadMoney(Money.Dollar);
       const spy = vi.spyOn(snackMachine, 'apply');
 
@@ -328,7 +328,7 @@ describe('SnackMachine', () => {
 
   describe('#delete', () => {
     it('should apply SnackMachineDeletedEvent', () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       const spy = vi.spyOn(snackMachine, 'apply');
 
       snackMachine.delete();

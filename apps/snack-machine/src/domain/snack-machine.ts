@@ -18,7 +18,12 @@ export class SnackMachine extends AggregateRoot {
   moneyInTransaction: Currency = new Currency(0);
   readonly slots: readonly Slot[];
 
-  constructor(id: Id, slots: readonly Slot[] = [1, 2, 3].map((position) => new Slot(Id.generate(), position))) {
+  constructor(
+    id: Id,
+    /** Its place in the head office. It never changes */
+    readonly number: number,
+    slots: readonly Slot[] = [1, 2, 3].map((position) => new Slot(Id.generate(), position)),
+  ) {
     super(id);
     this.slots = slots;
   }

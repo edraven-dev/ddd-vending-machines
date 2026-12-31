@@ -139,15 +139,26 @@ describe('SnackMachineGrpcController - e2e', () => {
     it('should execute CreateSnackMachineCommand', async () => {
       const id = Id.generate();
 
-      await lastValueFrom(snackMachineProtoService.createSnackMachine({ id: id.value }));
+      await lastValueFrom(snackMachineProtoService.createSnackMachine({ id: id.value, number: 2 }));
 
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id)]);
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id, 2)]);
     });
 
     it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
       await expect(
-        lastValueFrom(snackMachineProtoService.createSnackMachine({ id: 'not-valid-uuid' })),
+        lastValueFrom(snackMachineProtoService.createSnackMachine({ id: 'not-valid-uuid', number: 1 })),
       ).rejects.toMatchObject({ code: status.INVALID_ARGUMENT, details: 'id: Invalid UUID' });
+
+      expect(commandBusMock.execute).not.toHaveBeenCalled();
+    });
+
+    it('should fail with INVALID_ARGUMENT when the number is 0, as it is when a caller leaves it out', async () => {
+      await expect(
+        lastValueFrom(snackMachineProtoService.createSnackMachine({ id: Id.generate().value, number: 0 })),
+      ).rejects.toMatchObject({
+        code: status.INVALID_ARGUMENT,
+        details: expect.stringMatching(/^number: /),
+      });
 
       expect(commandBusMock.execute).not.toHaveBeenCalled();
     });
@@ -158,10 +169,12 @@ describe('SnackMachineGrpcController - e2e', () => {
         new EntityAlreadyExistsException(`Snack machine with id ${id} already exists`),
       );
 
-      await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({ id }))).rejects.toMatchObject({
-        code: status.ALREADY_EXISTS,
-        details: `Snack machine with id ${id} already exists`,
-      });
+      await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({ id, number: 1 }))).rejects.toMatchObject(
+        {
+          code: status.ALREADY_EXISTS,
+          details: `Snack machine with id ${id} already exists`,
+        },
+      );
     });
   });
 

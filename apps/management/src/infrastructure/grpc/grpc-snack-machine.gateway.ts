@@ -8,7 +8,7 @@ import { SnackMachineGateway } from '../../application/ports/snack-machine.gatew
 import type { ManagementEnv } from '../../config/management.env';
 import { connectPerCall } from './grpc-connection';
 import { withDeadline } from './grpc-deadline';
-import { mapGrpcErrors } from './map-grpc-errors';
+import { ignoreAlreadyExists, mapGrpcErrors } from './map-grpc-errors';
 
 export const SNACK_MACHINE_PROTO_SERVICE = Symbol('SNACK_MACHINE_PROTO_SERVICE');
 
@@ -20,9 +20,11 @@ export class GrpcSnackMachineGateway implements SnackMachineGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id): Promise<void> {
+  create({ value: id }: Id, number: number): Promise<void> {
     return lastValueFrom(
-      this.service.createSnackMachine({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
+      this.service
+        .createSnackMachine({ id, number }, withDeadline(this.config))
+        .pipe(ignoreAlreadyExists, mapGrpcErrors(this.logger)),
     );
   }
 

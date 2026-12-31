@@ -46,9 +46,9 @@ describe('SnackMachineGrpcController', () => {
     it('should execute CreateSnackMachineCommand', async () => {
       const id = Id.generate();
 
-      await controller.createSnackMachine({ id });
+      await controller.createSnackMachine({ id, number: 2 });
 
-      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id)]);
+      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(id, 2)]);
     });
   });
 

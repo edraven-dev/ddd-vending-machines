@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { MikroORM } from '@mikro-orm/postgresql';
@@ -22,8 +22,11 @@ const orm = new MikroORM({
 const createHeadOfficeEntity = (id: Id, atmIds: Id[], snackMachineIds: Id[], expiresAt: Date): HeadOfficeEntity =>
   orm.em.fork().create(HeadOfficeEntity, {
     id: id.value,
-    atms: atmIds.map((atmId) => ({ atmId: atmId.value })),
-    snackMachines: snackMachineIds.map((snackMachineId) => ({ snackMachineId: snackMachineId.value })),
+    atms: atmIds.map((atmId, index) => ({ atmId: atmId.value, number: index + 1 })),
+    snackMachines: snackMachineIds.map((snackMachineId, index) => ({
+      snackMachineId: snackMachineId.value,
+      number: index + 1,
+    })),
     balance: 0,
     cash: {
       oneCentCount: 0,
@@ -125,14 +128,18 @@ describe('MikroOrmHeadOfficeRepository', () => {
       ]);
     });
 
-    it('should lock the head office for the rest of the transaction when asked to', async () => {
+    it('should lock the head office for the rest of the transaction and read its machines after the lock when asked to', async () => {
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findOne(id, { lock: true });
 
       expect(findOne.mock.lastCall).toStrictEqual([
         { id: id.value },
-        { populate: ['atms', 'snackMachines'], lockMode: LockMode.PESSIMISTIC_WRITE },
+        {
+          populate: ['atms', 'snackMachines'],
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          strategy: LoadStrategy.SELECT_IN,
+        },
       ]);
     });
 
@@ -203,13 +210,13 @@ describe('MikroOrmHeadOfficeRepository', () => {
   });
 
   describe('#findExpired', () => {
-    it('should call ormRepository.find with head offices expiring at or before now and populated machines', async () => {
-      const now = new Date();
+    it('should call ormRepository.find with head offices expiring at or before the date and populated machines', async () => {
+      const before = new Date();
       const find = vi.spyOn(ormRepository, 'find').mockImplementation(async () => []);
 
-      await repository.findExpired(now);
+      await repository.findExpired(before);
 
-      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: now } }, { populate: ['atms', 'snackMachines'] });
+      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: before } }, { populate: ['atms', 'snackMachines'] });
     });
 
     it('should return a HeadOffice for every HeadOfficeEntity returned by ormRepository.find', async () => {

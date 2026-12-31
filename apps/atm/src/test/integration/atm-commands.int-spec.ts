@@ -5,10 +5,12 @@ import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, Money } from '@vending-machines/shared';
-import { EntityNotFoundException } from '@vending-machines/shared/application';
+import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AtmService } from '../../application/atm.service';
+import { CreateAtmCommand } from '../../application/commands/create-atm.command';
+import { CreateAtmHandler } from '../../application/commands/create-atm.handler';
 import { DeleteAtmCommand } from '../../application/commands/delete-atm.command';
 import { DeleteAtmHandler } from '../../application/commands/delete-atm.handler';
 import { TakeMoneyCommand } from '../../application/commands/take-money.command';
@@ -35,6 +37,7 @@ describe('ATM commands against PostgreSQL', () => {
   let module: TestingModule;
   let orm: MikroORM;
   let repository: AtmRepository;
+  let createAtm: CreateAtmHandler;
   let takeMoney: TakeMoneyHandler;
   let deleteAtm: DeleteAtmHandler;
   let atmService: AtmService;
@@ -45,7 +48,7 @@ describe('ATM commands against PostgreSQL', () => {
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const anAtmWith = async (money: Money): Promise<Id> => {
-    const atm = new AtmFactory().create(Id.generate());
+    const atm = new AtmFactory().create(Id.generate(), 1);
     atm.loadMoney(money);
     await inRequest(async () => repository.save(atm));
     return atm.id;
@@ -91,7 +94,7 @@ describe('ATM commands against PostgreSQL', () => {
     ]);
   };
 
-  const holdOpenAfter = async (method: 'save' | 'delete', command: () => Promise<void>) => {
+  const holdOpenAfter = async (method: 'add' | 'save' | 'delete', command: () => Promise<void>) => {
     const reached = deferred();
     const release = deferred();
     releases.push(release.resolve);
@@ -109,11 +112,12 @@ describe('ATM commands against PostgreSQL', () => {
   beforeAll(async () => {
     module = await Test.createTestingModule({
       imports: [ConfigModule.forRoot(atmEnv), LoggerModule, DatabaseModule],
-      providers: [TakeMoneyHandler, DeleteAtmHandler, AtmService, GetAtmHandler],
+      providers: [CreateAtmHandler, TakeMoneyHandler, DeleteAtmHandler, AtmFactory, AtmService, GetAtmHandler],
     }).compile();
     await module.init();
     orm = module.get(MikroORM);
     repository = module.get<AtmRepository>(AtmRepository);
+    createAtm = module.get(CreateAtmHandler);
     takeMoney = module.get(TakeMoneyHandler);
     deleteAtm = module.get(DeleteAtmHandler);
     atmService = module.get(AtmService);
@@ -188,6 +192,25 @@ describe('ATM commands against PostgreSQL', () => {
     await expect(inRequest(async () => repository.findOne(id, { lock: true }))).rejects.toThrow(
       'An open transaction is required for this operation',
     );
+  });
+
+  it('should create one atm when it is created twice at the same time', async () => {
+    const id = Id.generate();
+    const first = await holdOpenAfter('add', () => createAtm.execute(new CreateAtmCommand(id, 2)));
+
+    const second = createAtm.execute(new CreateAtmCommand(id, 2));
+    await waitUntilBlocked(second);
+    first.release();
+
+    await expect(Promise.allSettled([first.done, second])).resolves.toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'rejected', reason: expect.any(EntityAlreadyExistsException) },
+    ]);
+    await expect(inRequest(async () => repository.findOne(id))).resolves.toMatchObject({
+      number: 2,
+      moneyInside: new Money(100, 100, 100, 100, 100, 100),
+    });
+    await expect(stagedEventTypes()).resolves.toEqual([EventType.AtmCreated, EventType.MoneyLoaded]);
   });
 
   it('should make a take-money wait while another one holds the atm, then apply both', async () => {

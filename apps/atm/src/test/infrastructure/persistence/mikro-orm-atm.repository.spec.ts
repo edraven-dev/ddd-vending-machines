@@ -1,10 +1,12 @@
-import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LockMode, UniqueConstraintViolationException } from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { Atm } from '../../../domain/atm';
 import AtmEntity from '../../../infrastructure/persistence/atm.entity';
+import { AtmMapper } from '../../../infrastructure/persistence/atm.mapper';
 import { MikroOrmAtmRepository } from '../../../infrastructure/persistence/mikro-orm-atm.repository';
 
 describe('MikroOrmAtmRepository', () => {
@@ -20,13 +22,13 @@ describe('MikroOrmAtmRepository', () => {
   let ormRepository: EntityRepository<AtmEntity>;
 
   const anAtmWithEvents = (): Atm => {
-    const atm = new Atm(id);
+    const atm = new Atm(id, 1);
     atm.loadMoney(Money.Dollar);
     return atm;
   };
 
   const aDeletedAtm = (): Atm => {
-    const atm = new Atm(id);
+    const atm = new Atm(id, 1);
     atm.delete();
     return atm;
   };
@@ -58,28 +60,6 @@ describe('MikroOrmAtmRepository', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
-  });
-
-  describe('#exists', () => {
-    it('should count by id', async () => {
-      const count = vi.spyOn(ormRepository, 'count').mockResolvedValue(0);
-
-      await repository.exists(id);
-
-      expect(count).toHaveBeenCalledWith({ id: id.value });
-    });
-
-    it('should return true if an entity with the id exists', async () => {
-      vi.spyOn(ormRepository, 'count').mockResolvedValue(1);
-
-      await expect(repository.exists(id)).resolves.toBe(true);
-    });
-
-    it('should return false if no entity with the id exists', async () => {
-      vi.spyOn(ormRepository, 'count').mockResolvedValue(0);
-
-      await expect(repository.exists(id)).resolves.toBe(false);
-    });
   });
 
   describe('#findOne', () => {
@@ -131,6 +111,48 @@ describe('MikroOrmAtmRepository', () => {
     });
   });
 
+  describe('#add', () => {
+    it('should insert the atm and its events in one flush, without looking for the atm first', async () => {
+      const findOne = vi.spyOn(ormRepository, 'findOne');
+      const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      const atm = anAtmWithEvents();
+      const events = [...atm.getUncommittedEvents()];
+
+      await repository.add(atm);
+
+      expect(create.mock.calls).toStrictEqual([[AtmMapper.toPersistence(atm)]]);
+      expect(staged).toEqual([events]);
+      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
+      expect(findOne).not.toHaveBeenCalled();
+      expect(atm.getUncommittedEvents()).toEqual([]);
+    });
+
+    it('should throw EntityAlreadyExistsException and keep the events of the atm if its id is taken', async () => {
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      entityManagerMock.flush.mockRejectedValueOnce(new UniqueConstraintViolationException(new Error('duplicate key')));
+      const atm = anAtmWithEvents();
+      const events = [...atm.getUncommittedEvents()];
+
+      await expect(repository.add(atm)).rejects.toThrow(
+        new EntityAlreadyExistsException(`Atm with id ${id.value} already exists`),
+      );
+
+      expect(atm.getUncommittedEvents()).toEqual(events);
+    });
+
+    it('should rethrow any other error and keep the events of the atm', async () => {
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
+      const error = new Error('connection lost');
+      entityManagerMock.flush.mockRejectedValueOnce(error);
+      const atm = anAtmWithEvents();
+      const events = [...atm.getUncommittedEvents()];
+
+      await expect(repository.add(atm)).rejects.toBe(error);
+
+      expect(atm.getUncommittedEvents()).toEqual(events);
+    });
+  });
+
   describe('#save', () => {
     it('should call ormRepository.findOne with proper id', async () => {
       const atmEntity = new AtmEntity();
@@ -138,7 +160,7 @@ describe('MikroOrmAtmRepository', () => {
       atmEntity.id = id.value;
       atmEntity.money = Money.Dollar;
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => atmEntity);
-      const atm = new Atm(id);
+      const atm = new Atm(id, 1);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);
@@ -149,7 +171,7 @@ describe('MikroOrmAtmRepository', () => {
     it('should call ormRepository.create if ormRepository.findOne returns null', async () => {
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
       const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
-      const atm = new Atm(id);
+      const atm = new Atm(id, 1);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);
@@ -163,7 +185,7 @@ describe('MikroOrmAtmRepository', () => {
       atmEntity.id = id.value;
       atmEntity.money = Money.Dollar;
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => atmEntity);
-      const atm = new Atm(id);
+      const atm = new Atm(id, 1);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);

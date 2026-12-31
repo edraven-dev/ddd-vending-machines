@@ -6,6 +6,7 @@ import { EventType, HeadOfficeCreatedEvent, HeadOfficeDeletedEvent } from '@vend
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
+import { UnitOfWork } from '@vending-machines/shared/application';
 import { managementEnv } from '../../config/management.env';
 import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
@@ -97,6 +98,24 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
     const stored = await inContext(async () => repository.findOne(headOffice.id));
     expect(stored?.expiresAt).toStrictEqual(headOffice.expiresAt);
   });
+
+  it.each<{ read: string; find: (id: Id, atmId: Id) => ReturnType<HeadOfficeRepository['findOne']> }>([
+    { read: 'by its id', find: (id) => repository.findOne(id) },
+    { read: 'by its id with a lock', find: (id) => repository.findOne(id, { lock: true }) },
+    { read: 'by the id of an ATM', find: (_id, atmId) => repository.findByAtmId(atmId) },
+  ])(
+    'should list the machines of a head office that is read $read in the order in which they were added',
+    async ({ find }) => {
+      const [first, second, third] = [2, 3, 1].map((n) => Id.from(`01994d6e-0000-7000-8000-00000000000${n}`));
+      const machineIds = [first, second, third];
+      const headOffice = new HeadOffice(Id.generate(), machineIds, machineIds, new Date(Date.now() + 3_600_000));
+      await inContext(async () => repository.save(headOffice));
+
+      const found = await module.get<UnitOfWork>(UnitOfWork).run(async () => find(headOffice.id, second));
+
+      expect(found).toMatchObject({ atmIds: machineIds, snackMachineIds: machineIds });
+    },
+  );
 
   it('should remove the head office together with writing its head-office.deleted event', async () => {
     const { id } = await aStoredHeadOffice();

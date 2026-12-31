@@ -15,7 +15,7 @@ import { SnackMachineController } from '../../../infrastructure/http/snack-machi
 describe('SnackMachineController', () => {
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
   const queryBus = {
-    execute: vi.fn<() => Promise<SnackMachine | MoneyInMachine>>(async () => new SnackMachine(Id.generate())),
+    execute: vi.fn<() => Promise<SnackMachine | MoneyInMachine>>(async () => new SnackMachine(Id.generate(), 1)),
   };
   let controller: SnackMachineController;
 
@@ -88,7 +88,7 @@ describe('SnackMachineController', () => {
     });
 
     it('should return the snack machine and the change', async () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       queryBus.execute.mockResolvedValueOnce(snackMachine);
 
       await expect(controller.buySnack({ position: 1 }, snackMachine.id)).resolves.toStrictEqual(
@@ -119,7 +119,7 @@ describe('SnackMachineController', () => {
     });
 
     it('should return the snack machine and the money that comes out', async () => {
-      const snackMachine = new SnackMachine(Id.generate());
+      const snackMachine = new SnackMachine(Id.generate(), 1);
       queryBus.execute.mockResolvedValueOnce(snackMachine);
 
       await expect(controller.returnMoney(snackMachine.id)).resolves.toStrictEqual(

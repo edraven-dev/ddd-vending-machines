@@ -1,8 +1,15 @@
-import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
+import {
+  EntityManager,
+  EntityRepository,
+  LoadStrategy,
+  LockMode,
+  UniqueConstraintViolationException,
+} from '@mikro-orm/core';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { Test } from '@nestjs/testing';
 import { Outbox } from '@vending-machines/events/outbox';
 import { Id, Money } from '@vending-machines/shared';
+import { EntityAlreadyExistsException } from '@vending-machines/shared/application';
 import { SnackMachine } from '../../../domain/snack-machine';
 import { MikroOrmSnackMachineRepository } from '../../../infrastructure/persistence/mikro-orm-snack-machine.repository';
 import SnackMachineEntity from '../../../infrastructure/persistence/snack-machine.entity';
@@ -28,7 +35,7 @@ describe('MikroOrmSnackMachineRepository', () => {
   };
 
   const aSnackMachineWithEvents = (): SnackMachine => {
-    const snackMachine = new SnackMachine(id);
+    const snackMachine = new SnackMachine(id, 1);
     snackMachine.insertMoney(Money.Dollar);
     snackMachine.returnMoney();
     return snackMachine;
@@ -54,28 +61,6 @@ describe('MikroOrmSnackMachineRepository', () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
-  });
-
-  describe('#exists', () => {
-    it('should count by id', async () => {
-      const count = vi.spyOn(ormRepository, 'count').mockResolvedValue(0);
-
-      await repository.exists(id);
-
-      expect(count).toHaveBeenCalledWith({ id: id.value });
-    });
-
-    it('should return true if an entity with the id exists', async () => {
-      vi.spyOn(ormRepository, 'count').mockResolvedValue(1);
-
-      await expect(repository.exists(id)).resolves.toBe(true);
-    });
-
-    it('should return false if no entity with the id exists', async () => {
-      vi.spyOn(ormRepository, 'count').mockResolvedValue(0);
-
-      await expect(repository.exists(id)).resolves.toBe(false);
-    });
   });
 
   describe('#findOne', () => {
@@ -126,7 +111,7 @@ describe('MikroOrmSnackMachineRepository', () => {
 
     it('should return SnackMachine mapped from the found SnackMachineEntity', async () => {
       const snackMachineEntity = new SnackMachineEntity();
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => snackMachineEntity);
       const toDomain = vi.spyOn(SnackMachineMapper, 'toDomain').mockReturnValue(snackMachine);
 
@@ -137,12 +122,55 @@ describe('MikroOrmSnackMachineRepository', () => {
     });
   });
 
+  describe('#add', () => {
+    it('should insert the snack machine and its events in one flush, without looking for the snack machine first', async () => {
+      const findOne = vi.spyOn(ormRepository, 'findOne');
+      const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      const snackMachine = aSnackMachineWithEvents();
+      const events = [...snackMachine.getUncommittedEvents()];
+      const staged = captureStagedEvents();
+
+      await repository.add(snackMachine);
+
+      expect(create.mock.calls).toStrictEqual([[SnackMachineMapper.toPersistence(snackMachine)]]);
+      expect(staged).toEqual([events]);
+      expect(entityManagerMock.flush).toHaveBeenCalledOnce();
+      expect(findOne).not.toHaveBeenCalled();
+      expect(snackMachine.getUncommittedEvents()).toEqual([]);
+    });
+
+    it('should throw EntityAlreadyExistsException and keep the events of the snack machine if its id is taken', async () => {
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      entityManagerMock.flush.mockRejectedValueOnce(new UniqueConstraintViolationException(new Error('duplicate key')));
+      const snackMachine = aSnackMachineWithEvents();
+      const events = [...snackMachine.getUncommittedEvents()];
+
+      await expect(repository.add(snackMachine)).rejects.toThrow(
+        new EntityAlreadyExistsException(`Snack machine with id ${id.value} already exists`),
+      );
+
+      expect(snackMachine.getUncommittedEvents()).toEqual(events);
+    });
+
+    it('should rethrow any other error and keep the events of the snack machine', async () => {
+      vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
+      const error = new Error('connection lost');
+      entityManagerMock.flush.mockRejectedValueOnce(error);
+      const snackMachine = aSnackMachineWithEvents();
+      const events = [...snackMachine.getUncommittedEvents()];
+
+      await expect(repository.add(snackMachine)).rejects.toBe(error);
+
+      expect(snackMachine.getUncommittedEvents()).toEqual(events);
+    });
+  });
+
   describe('#save', () => {
     it('should call ormRepository.findOne with proper id', async () => {
       const snackMachineEntity = new SnackMachineEntity();
       vi.spyOn(snackMachineEntity, 'assign').mockReturnThis();
       const spy = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => snackMachineEntity);
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
       snackMachine.moneyInside = Money.Dollar;
 
       await repository.save(snackMachine);
@@ -154,7 +182,7 @@ describe('MikroOrmSnackMachineRepository', () => {
       const snackMachineEntity = new SnackMachineEntity();
       const assign = vi.spyOn(snackMachineEntity, 'assign').mockReturnThis();
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => snackMachineEntity);
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
 
       await repository.save(snackMachine);
 
@@ -164,7 +192,7 @@ describe('MikroOrmSnackMachineRepository', () => {
     it('should call ormRepository.create if ormRepository.findOne returns null', async () => {
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
       const spy = vi.spyOn(ormRepository, 'create').mockImplementation(() => new SnackMachineEntity());
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
       snackMachine.moneyInside = Money.Dollar;
 
       await repository.save(snackMachine);
@@ -176,7 +204,7 @@ describe('MikroOrmSnackMachineRepository', () => {
       const snackMachineEntity = new SnackMachineEntity();
       vi.spyOn(snackMachineEntity, 'assign').mockReturnThis();
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => snackMachineEntity);
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
 
       await repository.save(snackMachine);
 
@@ -225,7 +253,7 @@ describe('MikroOrmSnackMachineRepository', () => {
     it('should call entityManager.getReference with proper id', async () => {
       const getReference = entityManagerMock.getReference.mockImplementation(() => new SnackMachineEntity());
 
-      await repository.delete(new SnackMachine(id));
+      await repository.delete(new SnackMachine(id, 1));
 
       expect(getReference).toHaveBeenCalledWith(SnackMachineEntity, id.value);
     });
@@ -234,14 +262,14 @@ describe('MikroOrmSnackMachineRepository', () => {
       const snackMachineRef = new SnackMachineEntity();
       entityManagerMock.getReference.mockImplementation(() => snackMachineRef);
 
-      await repository.delete(new SnackMachine(id));
+      await repository.delete(new SnackMachine(id, 1));
 
       expect(entityManagerMock.remove).toHaveBeenCalledWith(snackMachineRef);
       expect(entityManagerMock.flush).toHaveBeenCalledOnce();
     });
 
     it('should stage the events of the snack machine in the outbox before its single flush', async () => {
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
       snackMachine.delete();
       const events = [...snackMachine.getUncommittedEvents()];
       const staged = captureStagedEvents();
@@ -259,7 +287,7 @@ describe('MikroOrmSnackMachineRepository', () => {
     });
 
     it('should clear the events of the snack machine once the flush succeeded', async () => {
-      const snackMachine = new SnackMachine(id);
+      const snackMachine = new SnackMachine(id, 1);
       snackMachine.delete();
 
       await repository.delete(snackMachine);

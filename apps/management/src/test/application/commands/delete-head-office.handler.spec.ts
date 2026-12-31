@@ -97,6 +97,20 @@ describe('DeleteHeadOfficeHandler', () => {
       expect(eventsWhenDeleted).toMatchObject([{ aggregateId: headOffice.id.value }]);
     });
 
+    it('should also delete the ATM and the snack machine that are still being added', async () => {
+      headOffice.pendingAtmId = Id.generate();
+      headOffice.pendingSnackMachineId = Id.generate();
+
+      await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
+
+      expect(atmGateway.delete.mock.calls).toStrictEqual([[firstAtmId], [secondAtmId], [headOffice.pendingAtmId]]);
+      expect(snackMachineGateway.delete.mock.calls).toStrictEqual([
+        [firstSnackMachineId],
+        [secondSnackMachineId],
+        [headOffice.pendingSnackMachineId],
+      ]);
+    });
+
     it('should delete the head office only once every machine delete has finished', async () => {
       let finishAtmDelete: () => void = () => undefined;
       atmGateway.delete.mockReturnValueOnce(

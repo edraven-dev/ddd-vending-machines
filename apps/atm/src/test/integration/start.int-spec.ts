@@ -69,7 +69,11 @@ describe('The built app once it runs', () => {
 
     const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl, vhost }) => {
       const atm = atmClient(grpcUrl);
-      await atm.call('CreateAtm', { id }, { metadata: { traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01` } });
+      await atm.call(
+        'CreateAtm',
+        { id, number: 1 },
+        { metadata: { traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01` } },
+      );
       atm.close();
       eventHeaders = await headersOfPublishedEvent(vhost);
       const response = await fetch(`${url}/api/atm/${id}`);
@@ -114,7 +118,7 @@ describe('The built app once it runs', () => {
 
     const { entries, spans } = await startApp({ DB_LOCK_TIMEOUT_MS: '1000' }, async ({ grpcUrl, ...app }) => {
       const atm = atmClient(grpcUrl);
-      await atm.call('CreateAtm', { id });
+      await atm.call('CreateAtm', { id, number: 1 });
       await orm.em.fork().transactional(async (em) => {
         await em.execute(`select 1 from "atm" where "id" = '${id}' for update`);
         const calls = [atm.call('DeleteAtm', { id }, { deadlineMs: 500 }), atm.call('DeleteAtm', { id })];

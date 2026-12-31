@@ -47,7 +47,9 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       url: `127.0.0.1:${port}`,
     });
     createAtm = () =>
-      lastValueFrom(call((atm) => atm.createAtm({ id: Id.generate().value }, { deadline: Date.now() + 500 })));
+      lastValueFrom(
+        call((atm) => atm.createAtm({ id: Id.generate().value, number: 1 }, { deadline: Date.now() + 500 })),
+      );
   });
 
   beforeEach(() => {

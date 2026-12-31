@@ -23,7 +23,7 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     await this.save(headOffice);
 
     try {
-      await allSettledOrThrow([this.atmGateway.create(atmId), this.snackMachineGateway.create(snackMachineId)]);
+      await allSettledOrThrow([this.atmGateway.create(atmId, 1), this.snackMachineGateway.create(snackMachineId, 1)]);
     } catch (error) {
       await this.expireAndRethrow(headOffice, error);
     }

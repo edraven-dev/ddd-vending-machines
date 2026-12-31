@@ -19,6 +19,7 @@ message UnloadMoneyResponse {
 
 message CreateSnackMachineRequest {
   string id = 1;
+  int32 number = 2;
 }
 
 message DeleteSnackMachineRequest {

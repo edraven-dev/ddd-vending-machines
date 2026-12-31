@@ -8,7 +8,7 @@ import { AtmGateway } from '../../application/ports/atm.gateway';
 import type { ManagementEnv } from '../../config/management.env';
 import { connectPerCall } from './grpc-connection';
 import { withDeadline } from './grpc-deadline';
-import { mapGrpcErrors } from './map-grpc-errors';
+import { ignoreAlreadyExists, mapGrpcErrors } from './map-grpc-errors';
 
 export const ATM_PROTO_SERVICE = Symbol('ATM_PROTO_SERVICE');
 
@@ -20,8 +20,12 @@ export class GrpcAtmGateway implements AtmGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id): Promise<void> {
-    return lastValueFrom(this.service.createAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
+  create({ value: id }: Id, number: number): Promise<void> {
+    return lastValueFrom(
+      this.service
+        .createAtm({ id, number }, withDeadline(this.config))
+        .pipe(ignoreAlreadyExists, mapGrpcErrors(this.logger)),
+    );
   }
 
   delete({ value: id }: Id): Promise<void> {

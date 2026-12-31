@@ -29,7 +29,7 @@ const domainEventsOf = (snackMachine: SnackMachine) =>
   snackMachine.getUncommittedEvents().filter((event) => event instanceof DomainEvent);
 
 const aNewSnackMachine = (): SnackMachine => {
-  const snackMachine = new SnackMachineFactory().create(Id.generate());
+  const snackMachine = new SnackMachineFactory().create(Id.generate(), 1);
   snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
   snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
   snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));

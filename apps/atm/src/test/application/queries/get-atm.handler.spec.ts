@@ -7,7 +7,7 @@ import { Atm } from '../../../domain/atm';
 import { AtmRepository } from '../../../domain/atm.repository';
 
 describe('GetAtmHandler', () => {
-  const atm = new Atm(Id.generate());
+  const atm = new Atm(Id.generate(), 1);
   const repositoryMock = { findOne: vi.fn<AtmRepository['findOne']>(async () => atm) };
   let handler: GetAtmHandler;
 
