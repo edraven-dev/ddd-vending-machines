@@ -20,10 +20,10 @@ export class GrpcSnackMachineGateway implements SnackMachineGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id, number: number): Promise<void> {
+  create({ value: id }: Id): Promise<void> {
     return lastValueFrom(
       this.service
-        .createSnackMachine({ id, number }, withDeadline(this.config))
+        .createSnackMachine({ id }, withDeadline(this.config))
         .pipe(ignoreAlreadyExists, mapGrpcErrors(this.logger)),
     );
   }

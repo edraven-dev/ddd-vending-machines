@@ -8,7 +8,7 @@ import { SnackMachine } from '../../../domain/snack-machine';
 import { SnackMachineRepository } from '../../../domain/snack-machine.repository';
 
 describe('DeleteSnackMachineHandler', () => {
-  const snackMachine = new SnackMachine(Id.generate(), 1);
+  const snackMachine = new SnackMachine(Id.generate());
   const repositoryMock = {
     findOne: vi.fn<SnackMachineRepository['findOne']>(async () => snackMachine),
     delete: vi.fn<SnackMachineRepository['delete']>(),
@@ -56,7 +56,7 @@ describe('DeleteSnackMachineHandler', () => {
     });
 
     it('should delete the snack machine holding its SnackMachineDeletedEvent', async () => {
-      const found = new SnackMachine(Id.generate(), 1);
+      const found = new SnackMachine(Id.generate());
       repositoryMock.findOne.mockResolvedValueOnce(found);
       let eventsAtDelete: unknown[] = [];
       repositoryMock.delete.mockImplementationOnce((deleted) => {

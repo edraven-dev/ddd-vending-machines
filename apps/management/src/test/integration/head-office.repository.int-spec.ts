@@ -106,9 +106,10 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
   ])(
     'should list the machines of a head office that is read $read in the order in which they were added',
     async ({ find }) => {
-      const [first, second, third] = [2, 3, 1].map((n) => Id.from(`01994d6e-0000-7000-8000-00000000000${n}`));
-      const machineIds = [first, second, third];
-      const headOffice = new HeadOffice(Id.generate(), machineIds, machineIds, new Date(Date.now() + 3_600_000));
+      const machineIds = [1, 2, 3].map((n) => Id.from(`01994d6e-000${n}-7000-8000-000000000000`));
+      const [first, second, third] = machineIds;
+      const stored = [second, third, first];
+      const headOffice = new HeadOffice(Id.generate(), stored, stored, new Date(Date.now() + 3_600_000));
       await inContext(async () => repository.save(headOffice));
 
       const found = await module.get<UnitOfWork>(UnitOfWork).run(async () => find(headOffice.id, second));

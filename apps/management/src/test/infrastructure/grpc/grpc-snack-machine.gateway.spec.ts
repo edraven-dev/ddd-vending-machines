@@ -120,42 +120,40 @@ describe('GrpcSnackMachineGateway', () => {
     it('should call grpc client with correct data and a deadline 5 s from now', async () => {
       const id = Id.generate();
 
-      await gateway.create(id, 2);
+      await gateway.create(id);
 
-      expect(service.createSnackMachine.mock.calls).toStrictEqual([
-        [{ id: id.value, number: 2 }, { deadline: now + deadlineMs }],
-      ]);
+      expect(service.createSnackMachine.mock.calls).toStrictEqual([[{ id: id.value }, { deadline: now + deadlineMs }]]);
     });
 
     it('should give every call a deadline of its own', async () => {
       const id = Id.generate();
 
-      await gateway.create(id, 2);
+      await gateway.create(id);
       vi.advanceTimersByTime(60_000);
-      await gateway.create(id, 2);
+      await gateway.create(id);
 
       expect(service.createSnackMachine.mock.calls).toStrictEqual([
-        [{ id: id.value, number: 2 }, { deadline: now + deadlineMs }],
-        [{ id: id.value, number: 2 }, { deadline: now + 60_000 + deadlineMs }],
+        [{ id: id.value }, { deadline: now + deadlineMs }],
+        [{ id: id.value }, { deadline: now + 60_000 + deadlineMs }],
       ]);
     });
 
     it('should resolve once the snack machine is created', async () => {
-      await expect(gateway.create(Id.generate(), 1)).resolves.toBeUndefined();
+      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
     });
 
     it('should also resolve if an earlier call has created the snack machine', async () => {
       const error = { code: status.ALREADY_EXISTS, details: 'Snack machine with id 1 already exists' };
       service.createSnackMachine.mockReturnValueOnce(throwError(() => error));
 
-      await expect(gateway.create(Id.generate(), 1)).resolves.toBeUndefined();
+      await expect(gateway.create(Id.generate())).resolves.toBeUndefined();
     });
 
     it('should rethrow DEADLINE_EXCEEDED as GatewayTimeoutException', async () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.createSnackMachine.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(gateway.create(Id.generate(), 1)).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(GatewayTimeoutException);
     });
 
     it('should rethrow UNAVAILABLE as ServiceUnavailableException', async () => {
@@ -163,14 +161,14 @@ describe('GrpcSnackMachineGateway', () => {
       const error = { code: status.UNAVAILABLE, details: 'No connection established' };
       service.createSnackMachine.mockReturnValueOnce(throwError(() => error));
 
-      await expect(gateway.create(Id.generate(), 1)).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
     it('should rethrow other errors unchanged', async () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.createSnackMachine.mockReturnValueOnce(throwError(() => error));
 
-      await expect(gateway.create(Id.generate(), 1)).rejects.toBe(error);
+      await expect(gateway.create(Id.generate())).rejects.toBe(error);
     });
   });
 

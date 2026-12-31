@@ -8,7 +8,7 @@ import { SnackMachineFactory } from '../../../domain/snack-machine.factory';
 import { SnackMachineRepository } from '../../../domain/snack-machine.repository';
 
 describe('CreateSnackMachineHandler', () => {
-  const snackMachine = new SnackMachine(Id.generate(), 1);
+  const snackMachine = new SnackMachine(Id.generate());
   const factoryMock = { create: vi.fn<SnackMachineFactory['create']>(() => snackMachine) };
   const repositoryMock = { add: vi.fn<SnackMachineRepository['add']>() };
   let inTransaction = false;
@@ -44,16 +44,16 @@ describe('CreateSnackMachineHandler', () => {
     it('should create Snack Machine entity', async () => {
       const id = snackMachine.id;
 
-      await handler.execute(new CreateSnackMachineCommand(id, 2));
+      await handler.execute(new CreateSnackMachineCommand(id));
 
-      expect(factoryMock.create).toHaveBeenCalledWith(id, 2);
+      expect(factoryMock.create).toHaveBeenCalledWith(id);
     });
 
     it('should load money into Snack Machine', async () => {
       const spy = vi.spyOn(SnackMachine.prototype, 'loadMoney');
       const id = snackMachine.id;
 
-      await handler.execute(new CreateSnackMachineCommand(id, 1));
+      await handler.execute(new CreateSnackMachineCommand(id));
 
       expect(spy).toHaveBeenCalledWith(new Money(10, 10, 10, 10, 10, 10));
     });
@@ -62,7 +62,7 @@ describe('CreateSnackMachineHandler', () => {
       const spy = vi.spyOn(SnackMachine.prototype, 'loadSnacks');
       const id = snackMachine.id;
 
-      await handler.execute(new CreateSnackMachineCommand(id, 1));
+      await handler.execute(new CreateSnackMachineCommand(id));
 
       expect(spy).toHaveBeenCalledTimes(3);
     });
@@ -71,7 +71,7 @@ describe('CreateSnackMachineHandler', () => {
       vi.spyOn(SnackMachine.prototype, 'loadSnacks').mockImplementationOnce(vi.fn());
       const id = snackMachine.id;
 
-      await handler.execute(new CreateSnackMachineCommand(id, 1));
+      await handler.execute(new CreateSnackMachineCommand(id));
 
       expect(repositoryMock.add).toHaveBeenCalledTimes(1);
       expect(repositoryMock.add).toHaveBeenCalledWith(snackMachine);
@@ -83,7 +83,7 @@ describe('CreateSnackMachineHandler', () => {
         inTransactionAt.push(inTransaction);
       });
 
-      await handler.execute(new CreateSnackMachineCommand(snackMachine.id, 1));
+      await handler.execute(new CreateSnackMachineCommand(snackMachine.id));
 
       expect(transactional).toHaveBeenCalledOnce();
       expect(inTransactionAt).toEqual([true]);
@@ -92,9 +92,7 @@ describe('CreateSnackMachineHandler', () => {
     it('should fail the command when adding the Snack Machine fails', async () => {
       repositoryMock.add.mockRejectedValueOnce(new Error('connection lost'));
 
-      await expect(handler.execute(new CreateSnackMachineCommand(snackMachine.id, 1))).rejects.toThrow(
-        'connection lost',
-      );
+      await expect(handler.execute(new CreateSnackMachineCommand(snackMachine.id))).rejects.toThrow('connection lost');
 
       expect(transactional).toHaveBeenCalledOnce();
     });

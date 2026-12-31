@@ -157,15 +157,14 @@ describe('Adding machines to a head office against PostgreSQL', () => {
       storedDuringTheCall.push(await storedHeadOffice());
     });
 
-    const { id, number } = await addAtm();
+    const id = await addAtm();
 
-    expect(atmGateway.create.mock.calls).toStrictEqual([[id, 2]]);
-    expect(number).toBe(2);
+    expect(atmGateway.create.mock.calls).toStrictEqual([[id]]);
     expect(storedDuringTheCall).toMatchObject([{ atmIds: listed, pendingAtmId: id }]);
     await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, id], pendingAtmId: null });
   });
 
-  it('should go on with the same id and number after a create that timed out', async () => {
+  it('should go on with the same id after a create that timed out', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     atmGateway.create.mockRejectedValueOnce(new GatewayTimeoutException());
     await expect(addAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
@@ -178,7 +177,7 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, firstTry[0]], pendingAtmId: null });
   });
 
-  it('should go on with the same id and number after the atm was created but could not be listed', async () => {
+  it('should go on with the same id after the atm was created but could not be listed', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(1);
     const save = repository.save.bind(repository);
     vi.spyOn(repository, 'save').mockImplementationOnce(save).mockRejectedValueOnce(new Error('connection lost'));
@@ -222,7 +221,7 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     const [first, second] = await Promise.all([addAtm(), addAtm()]);
 
     expect(second).toStrictEqual(first);
-    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, first.id], pendingAtmId: null });
+    await expect(storedHeadOffice()).resolves.toMatchObject({ atmIds: [...listed, first], pendingAtmId: null });
   });
 
   it('should refuse an 11th atm that is asked for while the 10th is being stored', async () => {

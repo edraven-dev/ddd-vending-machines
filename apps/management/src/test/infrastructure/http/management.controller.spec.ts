@@ -73,24 +73,22 @@ describe('ManagementController', () => {
   });
 
   describe('#addAtm', () => {
-    it('should execute AddAtmCommand and return the id and the number of the ATM', async () => {
+    it('should execute AddAtmCommand and return the id of the ATM', async () => {
       const [id, atmId] = [Id.generate(), Id.generate()];
-      commandBus.execute.mockResolvedValueOnce({ id: atmId, number: 2 });
+      commandBus.execute.mockResolvedValueOnce(atmId);
 
-      await expect(controller.addAtm(id)).resolves.toStrictEqual(new NewMachineDto({ id: atmId, number: 2 }));
+      await expect(controller.addAtm(id)).resolves.toStrictEqual(new NewMachineDto(atmId));
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([new AddAtmCommand(id)]);
     });
   });
 
   describe('#addSnackMachine', () => {
-    it('should execute AddSnackMachineCommand and return the id and the number of the snack machine', async () => {
+    it('should execute AddSnackMachineCommand and return the id of the snack machine', async () => {
       const [id, snackMachineId] = [Id.generate(), Id.generate()];
-      commandBus.execute.mockResolvedValueOnce({ id: snackMachineId, number: 2 });
+      commandBus.execute.mockResolvedValueOnce(snackMachineId);
 
-      await expect(controller.addSnackMachine(id)).resolves.toStrictEqual(
-        new NewMachineDto({ id: snackMachineId, number: 2 }),
-      );
+      await expect(controller.addSnackMachine(id)).resolves.toStrictEqual(new NewMachineDto(snackMachineId));
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([new AddSnackMachineCommand(id)]);
     });

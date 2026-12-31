@@ -22,11 +22,8 @@ const orm = new MikroORM({
 const createHeadOfficeEntity = (id: Id, atmIds: Id[], snackMachineIds: Id[], expiresAt: Date): HeadOfficeEntity =>
   orm.em.fork().create(HeadOfficeEntity, {
     id: id.value,
-    atms: atmIds.map((atmId, index) => ({ atmId: atmId.value, number: index + 1 })),
-    snackMachines: snackMachineIds.map((snackMachineId, index) => ({
-      snackMachineId: snackMachineId.value,
-      number: index + 1,
-    })),
+    atms: atmIds.map((atmId) => ({ atmId: atmId.value })),
+    snackMachines: snackMachineIds.map((snackMachineId) => ({ snackMachineId: snackMachineId.value })),
     balance: 0,
     cash: {
       oneCentCount: 0,
@@ -41,9 +38,10 @@ const createHeadOfficeEntity = (id: Id, atmIds: Id[], snackMachineIds: Id[], exp
 
 describe('MikroOrmHeadOfficeRepository', () => {
   const id = Id.generate();
-  const atmId = Id.generate();
-  const atmIds = [Id.generate(), atmId];
-  const snackMachineIds = [Id.generate(), Id.generate()];
+  const [firstAtmId, atmId, ...snackMachineIds] = [1, 2, 3, 4].map((n) =>
+    Id.from(`01994d6e-000${n}-7000-8000-000000000000`),
+  );
+  const atmIds = [firstAtmId, atmId];
   const expiresAt = new Date('2026-11-14T12:00:00.000Z');
   const entityManager = {
     flush: vi.fn<EntityManager['flush']>(),

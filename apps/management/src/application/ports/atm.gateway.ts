@@ -6,7 +6,7 @@ import type { Id, Money } from '@vending-machines/shared';
  */
 export interface AtmGateway {
   /** Also resolves if an ATM with this id exists already. */
-  create(id: Id, number: number): Promise<void>;
+  create(id: Id): Promise<void>;
   delete(id: Id): Promise<void>;
   loadMoney(id: Id, money: Money, operationId: Id): Promise<void>;
 }

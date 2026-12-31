@@ -22,8 +22,8 @@ export class AtmGrpcController {
   }
 
   @GrpcMethod('AtmProtoService', 'CreateAtm')
-  createAtm(@Payload({ schema: createAtmSchema }) { id, number }: CreateAtmDto): Promise<void> {
-    return this.commandBus.execute(new CreateAtmCommand(id, number));
+  createAtm(@Payload({ schema: createAtmSchema }) { id }: CreateAtmDto): Promise<void> {
+    return this.commandBus.execute(new CreateAtmCommand(id));
   }
 
   @GrpcMethod('AtmProtoService', 'DeleteAtm')

@@ -16,11 +16,11 @@ export class SnackMachineMapper {
   static toDomain(entity: SnackMachineEntity): SnackMachine {
     const snackMachine = new SnackMachine(
       Id.from(entity.id),
-      entity.number,
       entity.slots
         .map((slot) => new Slot(Id.from(slot.id), slot.position, SnackMachineMapper.toSnackPile(slot.snackPile)))
         .toSorted((a, b) => a.position - b.position),
     );
+    snackMachine.number = entity.number;
     snackMachine.moneyInside = new Money(
       entity.money.oneCentCount,
       entity.money.tenCentCount,
@@ -38,7 +38,6 @@ export class SnackMachineMapper {
       snackMachine.moneyInside;
     return {
       id: snackMachine.id.value,
-      number: snackMachine.number,
       money: { oneCentCount, tenCentCount, quarterCount, oneDollarCount, fiveDollarCount, twentyDollarCount },
       moneyInTransaction: snackMachine.moneyInTransaction.format({ symbol: '' }),
       slots: snackMachine.slots.map((slot) => ({

@@ -22,13 +22,13 @@ describe('MikroOrmAtmRepository', () => {
   let ormRepository: EntityRepository<AtmEntity>;
 
   const anAtmWithEvents = (): Atm => {
-    const atm = new Atm(id, 1);
+    const atm = new Atm(id);
     atm.loadMoney(Money.Dollar);
     return atm;
   };
 
   const aDeletedAtm = (): Atm => {
-    const atm = new Atm(id, 1);
+    const atm = new Atm(id);
     atm.delete();
     return atm;
   };
@@ -160,7 +160,7 @@ describe('MikroOrmAtmRepository', () => {
       atmEntity.id = id.value;
       atmEntity.money = Money.Dollar;
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => atmEntity);
-      const atm = new Atm(id, 1);
+      const atm = new Atm(id);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);
@@ -171,7 +171,7 @@ describe('MikroOrmAtmRepository', () => {
     it('should call ormRepository.create if ormRepository.findOne returns null', async () => {
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
       const create = vi.spyOn(ormRepository, 'create').mockImplementation(() => new AtmEntity());
-      const atm = new Atm(id, 1);
+      const atm = new Atm(id);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);
@@ -185,7 +185,7 @@ describe('MikroOrmAtmRepository', () => {
       atmEntity.id = id.value;
       atmEntity.money = Money.Dollar;
       vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => atmEntity);
-      const atm = new Atm(id, 1);
+      const atm = new Atm(id);
       atm.moneyInside = Money.Dollar;
 
       await repository.save(atm);

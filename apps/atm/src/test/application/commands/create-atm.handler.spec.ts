@@ -8,7 +8,7 @@ import { AtmFactory } from '../../../domain/atm.factory';
 import { AtmRepository } from '../../../domain/atm.repository';
 
 describe('CreateAtmHandler', () => {
-  const atm = new Atm(Id.generate(), 1);
+  const atm = new Atm(Id.generate());
   const factory = { create: vi.fn<AtmFactory['create']>(() => atm) };
   const atmRepository = { add: vi.fn<AtmRepository['add']>() };
   let inTransaction = false;
@@ -40,16 +40,16 @@ describe('CreateAtmHandler', () => {
       vi.spyOn(factory, 'create');
       const id = atm.id;
 
-      await handler.execute(new CreateAtmCommand(id, 2));
+      await handler.execute(new CreateAtmCommand(id));
 
-      expect(factory.create).toHaveBeenCalledWith(id, 2);
+      expect(factory.create).toHaveBeenCalledWith(id);
     });
 
     it('should load money into ATM', async () => {
       const loadMoney = vi.spyOn(Atm.prototype, 'loadMoney');
       const id = atm.id;
 
-      await handler.execute(new CreateAtmCommand(id, 1));
+      await handler.execute(new CreateAtmCommand(id));
 
       expect(loadMoney).toHaveBeenCalledWith(new Money(100, 100, 100, 100, 100, 100));
     });
@@ -57,7 +57,7 @@ describe('CreateAtmHandler', () => {
     it('should add ATM to repository', async () => {
       const id = atm.id;
 
-      await handler.execute(new CreateAtmCommand(id, 1));
+      await handler.execute(new CreateAtmCommand(id));
 
       expect(atmRepository.add).toHaveBeenCalledWith(atm);
     });
@@ -65,7 +65,7 @@ describe('CreateAtmHandler', () => {
     it('should add ATM after loading its money, so that its events are saved with it', async () => {
       const loadMoney = vi.spyOn(Atm.prototype, 'loadMoney');
 
-      await handler.execute(new CreateAtmCommand(atm.id, 1));
+      await handler.execute(new CreateAtmCommand(atm.id));
 
       expect(loadMoney.mock.invocationCallOrder[0]).toBeLessThan(atmRepository.add.mock.invocationCallOrder[0]);
     });
@@ -76,7 +76,7 @@ describe('CreateAtmHandler', () => {
         inTransactionAt.push(inTransaction);
       });
 
-      await handler.execute(new CreateAtmCommand(atm.id, 1));
+      await handler.execute(new CreateAtmCommand(atm.id));
 
       expect(inTransactionAt).toEqual([true]);
       expect(transactional).toHaveBeenCalledOnce();
@@ -85,7 +85,7 @@ describe('CreateAtmHandler', () => {
     it('should fail the command when the transaction fails', async () => {
       atmRepository.add.mockRejectedValueOnce(new Error('connection lost'));
 
-      await expect(handler.execute(new CreateAtmCommand(atm.id, 1))).rejects.toThrow('connection lost');
+      await expect(handler.execute(new CreateAtmCommand(atm.id))).rejects.toThrow('connection lost');
     });
   });
 });

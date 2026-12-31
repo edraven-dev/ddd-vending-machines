@@ -51,11 +51,10 @@ describe('AddAtmHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should create an ATM with the next number, list it and return its id and number', async () => {
-      const { id, number } = await addAtm();
+    it('should create an ATM, list it and return its id', async () => {
+      const id = await addAtm();
 
-      expect(number).toBe(2);
-      expect(atmGateway.create.mock.calls).toStrictEqual([[id, 2]]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[id]]);
       expect(headOffice.atmIds).toStrictEqual([listedAtmId, id]);
     });
 
@@ -84,7 +83,7 @@ describe('AddAtmHandler', () => {
       ]);
     });
 
-    it('should rethrow a failed create and go on with the same id and number in the next command', async () => {
+    it('should rethrow a failed create and go on with the same id in the next command', async () => {
       const error = new ServiceUnavailableException();
       atmGateway.create.mockRejectedValueOnce(error);
 

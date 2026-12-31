@@ -57,7 +57,7 @@ describe('GrpcAtmGateway against a gRPC server - e2e', () => {
       options: { package: 'atm', protoPath, url: `127.0.0.1:${port}` },
     });
     const service = grpcClient.getService<AtmProtoService>('AtmProtoService');
-    await lastValueFrom(service.createAtm({ id: Id.generate().value, number: 1 }));
+    await lastValueFrom(service.createAtm({ id: Id.generate().value }));
     const module = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
@@ -132,7 +132,7 @@ describe('GrpcAtmGateway against a gRPC server - e2e', () => {
   it('should resolve a call that the server answers before the deadline', async () => {
     const startedAt = Date.now();
 
-    await gateway.create(Id.generate(), 1);
+    await gateway.create(Id.generate());
 
     expect(deadlinesSeenByServer).toHaveLength(1);
     const [deadline] = deadlinesSeenByServer;

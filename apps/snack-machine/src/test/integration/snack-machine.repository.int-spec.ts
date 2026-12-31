@@ -29,7 +29,7 @@ const domainEventsOf = (snackMachine: SnackMachine) =>
   snackMachine.getUncommittedEvents().filter((event) => event instanceof DomainEvent);
 
 const aNewSnackMachine = (): SnackMachine => {
-  const snackMachine = new SnackMachineFactory().create(Id.generate(), 1);
+  const snackMachine = new SnackMachineFactory().create(Id.generate());
   snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
   snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
   snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));
@@ -43,6 +43,12 @@ describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
   let repository: SnackMachineRepository;
 
   const inContext = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
+
+  const storedSnackMachine = async ({ id }: SnackMachine): Promise<SnackMachine> => {
+    const snackMachine = await inContext(async () => repository.findOne(id));
+    assert(snackMachine, 'the snack machine should be stored');
+    return snackMachine;
+  };
 
   const outboxRecords = async (): Promise<StagedRecord[]> =>
     (await orm.em.fork().find(OutboxEntity, {}, { orderBy: { position: 'asc' } })).map(toRecord);
@@ -100,6 +106,23 @@ describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
       EventType.MoneyLoaded,
     ]);
     expect(snackMachine.getUncommittedEvents()).toHaveLength(0);
+  });
+
+  it('should give a new snack machine the next number, which stays the same when it is saved again', async () => {
+    const [first, second] = [aNewSnackMachine(), aNewSnackMachine()];
+    await inContext(async () => repository.add(first));
+    await inContext(async () => repository.add(second));
+    const { number } = await storedSnackMachine(first);
+
+    await inContext(async () => {
+      const snackMachine = await repository.findOne(first.id);
+      assert(snackMachine, 'the first snack machine should be stored');
+      snackMachine.insertMoney(Money.Dollar);
+      await repository.save(snackMachine);
+    });
+
+    await expect(storedSnackMachine(first)).resolves.toMatchObject({ number, moneyInTransaction: new Currency(1) });
+    await expect(storedSnackMachine(second)).resolves.toMatchObject({ number: number + 1 });
   });
 
   it('should write each event once when the same snack machine is saved again', async () => {

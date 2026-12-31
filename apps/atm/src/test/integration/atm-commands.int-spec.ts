@@ -48,7 +48,7 @@ describe('ATM commands against PostgreSQL', () => {
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const anAtmWith = async (money: Money): Promise<Id> => {
-    const atm = new AtmFactory().create(Id.generate(), 1);
+    const atm = new AtmFactory().create(Id.generate());
     atm.loadMoney(money);
     await inRequest(async () => repository.save(atm));
     return atm.id;
@@ -196,9 +196,9 @@ describe('ATM commands against PostgreSQL', () => {
 
   it('should create one atm when it is created twice at the same time', async () => {
     const id = Id.generate();
-    const first = await holdOpenAfter('add', () => createAtm.execute(new CreateAtmCommand(id, 2)));
+    const first = await holdOpenAfter('add', () => createAtm.execute(new CreateAtmCommand(id)));
 
-    const second = createAtm.execute(new CreateAtmCommand(id, 2));
+    const second = createAtm.execute(new CreateAtmCommand(id));
     await waitUntilBlocked(second);
     first.release();
 
@@ -207,7 +207,6 @@ describe('ATM commands against PostgreSQL', () => {
       { status: 'rejected', reason: expect.any(EntityAlreadyExistsException) },
     ]);
     await expect(inRequest(async () => repository.findOne(id))).resolves.toMatchObject({
-      number: 2,
       moneyInside: new Money(100, 100, 100, 100, 100, 100),
     });
     await expect(stagedEventTypes()).resolves.toEqual([EventType.AtmCreated, EventType.MoneyLoaded]);

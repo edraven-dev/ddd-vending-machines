@@ -25,10 +25,8 @@ export class SnackMachineGrpcController {
   }
 
   @GrpcMethod('SnackMachineProtoService', 'CreateSnackMachine')
-  createSnackMachine(
-    @Payload({ schema: createSnackMachineSchema }) { id, number }: CreateSnackMachineDto,
-  ): Promise<void> {
-    return this.commandBus.execute(new CreateSnackMachineCommand(id, number));
+  createSnackMachine(@Payload({ schema: createSnackMachineSchema }) { id }: CreateSnackMachineDto): Promise<void> {
+    return this.commandBus.execute(new CreateSnackMachineCommand(id));
   }
 
   @GrpcMethod('SnackMachineProtoService', 'DeleteSnackMachine')

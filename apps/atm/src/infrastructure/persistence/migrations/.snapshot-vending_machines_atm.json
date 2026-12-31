@@ -155,11 +155,12 @@
           "length": null,
           "precision": null,
           "scale": null,
-          "default": "1",
+          "default": null,
           "comment": null,
           "collation": null,
           "enumItems": [],
-          "mappedType": "integer"
+          "mappedType": "integer",
+          "generated": "identity"
         }
       },
       "indexes": [

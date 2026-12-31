@@ -49,20 +49,21 @@ describe('HeadOffice', () => {
   });
 
   describe('#startAddingAtm', () => {
-    it('should return a new id and the next number, the same ones until the atm is added, and not list it yet', () => {
+    it('should return a new id, the same one until the atm is added, and not list it yet', () => {
       const headOffice = aHeadOffice(tomorrow);
 
-      const atm = headOffice.startAddingAtm();
+      const id = headOffice.startAddingAtm();
 
-      expect(atm).toStrictEqual({ id: headOffice.pendingAtmId, number: 3 });
-      expect(headOffice.startAddingAtm()).toStrictEqual(atm);
+      expect(id).toBeInstanceOf(Id);
+      expect(headOffice.pendingAtmId).toBe(id);
+      expect(headOffice.startAddingAtm()).toBe(id);
       expect(headOffice.atmIds).toStrictEqual([firstAtmId, secondAtmId]);
     });
 
     it('should allow a 10th atm and refuse an 11th', () => {
       const headOffice = aHeadOffice(tomorrow);
       headOffice.atmIds = Array.from({ length: 9 }, () => Id.generate());
-      headOffice.finishAddingAtm(headOffice.startAddingAtm().id);
+      headOffice.finishAddingAtm(headOffice.startAddingAtm());
 
       expect(headOffice.atmIds).toHaveLength(10);
       expect(() => headOffice.startAddingAtm()).toThrow(
@@ -82,7 +83,7 @@ describe('HeadOffice', () => {
   describe('#finishAddingAtm', () => {
     it('should list the atm last and leave none pending', () => {
       const headOffice = aHeadOffice(tomorrow);
-      const { id } = headOffice.startAddingAtm();
+      const id = headOffice.startAddingAtm();
 
       headOffice.finishAddingAtm(id);
 
@@ -92,7 +93,7 @@ describe('HeadOffice', () => {
 
     it('should change nothing if the atm is listed already, even if the next one is pending', () => {
       const headOffice = aHeadOffice(tomorrow);
-      const { id: nextAtmId } = headOffice.startAddingAtm();
+      const nextAtmId = headOffice.startAddingAtm();
 
       headOffice.finishAddingAtm(Id.from(secondAtmId.value));
 
@@ -102,20 +103,21 @@ describe('HeadOffice', () => {
   });
 
   describe('#startAddingSnackMachine', () => {
-    it('should return a new id and the next number, the same ones until the snack machine is added, and not list it yet', () => {
+    it('should return a new id, the same one until the snack machine is added, and not list it yet', () => {
       const headOffice = aHeadOffice(tomorrow);
 
-      const snackMachine = headOffice.startAddingSnackMachine();
+      const id = headOffice.startAddingSnackMachine();
 
-      expect(snackMachine).toStrictEqual({ id: headOffice.pendingSnackMachineId, number: 3 });
-      expect(headOffice.startAddingSnackMachine()).toStrictEqual(snackMachine);
+      expect(id).toBeInstanceOf(Id);
+      expect(headOffice.pendingSnackMachineId).toBe(id);
+      expect(headOffice.startAddingSnackMachine()).toBe(id);
       expect(headOffice.snackMachineIds).toStrictEqual([firstSnackMachineId, secondSnackMachineId]);
     });
 
     it('should allow a 10th snack machine and refuse an 11th', () => {
       const headOffice = aHeadOffice(tomorrow);
       headOffice.snackMachineIds = Array.from({ length: 9 }, () => Id.generate());
-      headOffice.finishAddingSnackMachine(headOffice.startAddingSnackMachine().id);
+      headOffice.finishAddingSnackMachine(headOffice.startAddingSnackMachine());
 
       expect(headOffice.snackMachineIds).toHaveLength(10);
       expect(() => headOffice.startAddingSnackMachine()).toThrow(
@@ -137,7 +139,7 @@ describe('HeadOffice', () => {
   describe('#finishAddingSnackMachine', () => {
     it('should list the snack machine last and leave none pending', () => {
       const headOffice = aHeadOffice(tomorrow);
-      const { id } = headOffice.startAddingSnackMachine();
+      const id = headOffice.startAddingSnackMachine();
 
       headOffice.finishAddingSnackMachine(id);
 
@@ -147,7 +149,7 @@ describe('HeadOffice', () => {
 
     it('should change nothing if the snack machine is listed already, even if the next one is pending', () => {
       const headOffice = aHeadOffice(tomorrow);
-      const { id: nextSnackMachineId } = headOffice.startAddingSnackMachine();
+      const nextSnackMachineId = headOffice.startAddingSnackMachine();
 
       headOffice.finishAddingSnackMachine(Id.from(secondSnackMachineId.value));
 

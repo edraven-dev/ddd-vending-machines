@@ -4,7 +4,8 @@ import Currency from 'currency.js';
 import { HeadOffice } from '../../domain/head-office';
 import HeadOfficeEntity from './head-office.entity';
 
-const byNumber = (a: { number: number }, b: { number: number }): number => a.number - b.number;
+// The ids are UUID v7, so this is the order in which the machines were added
+const toSortedIds = (ids: string[]): Id[] => ids.toSorted().map((id) => Id.from(id));
 
 export class HeadOfficeMapper {
   // oxlint-disable-next-line no-empty-function
@@ -13,14 +14,8 @@ export class HeadOfficeMapper {
   static toDomain(entity: HeadOfficeEntity): HeadOffice {
     const headOffice = new HeadOffice(
       Id.from(entity.id),
-      entity.atms
-        .getItems()
-        .toSorted(byNumber)
-        .map((atm) => Id.from(atm.atmId)),
-      entity.snackMachines
-        .getItems()
-        .toSorted(byNumber)
-        .map((snackMachine) => Id.from(snackMachine.snackMachineId)),
+      toSortedIds(entity.atms.map((atm) => atm.atmId)),
+      toSortedIds(entity.snackMachines.map((snackMachine) => snackMachine.snackMachineId)),
       entity.expiresAt,
     );
     headOffice.balance = new Currency(entity.balance);
@@ -40,11 +35,8 @@ export class HeadOfficeMapper {
   static toPersistence(headOffice: HeadOffice): RequiredEntityData<HeadOfficeEntity> {
     return {
       id: headOffice.id.value,
-      atms: headOffice.atmIds.map((atmId, index) => ({ atmId: atmId.value, number: index + 1 })),
-      snackMachines: headOffice.snackMachineIds.map((snackMachineId, index) => ({
-        snackMachineId: snackMachineId.value,
-        number: index + 1,
-      })),
+      atms: headOffice.atmIds.map((atmId) => ({ atmId: atmId.value })),
+      snackMachines: headOffice.snackMachineIds.map((snackMachineId) => ({ snackMachineId: snackMachineId.value })),
       expiresAt: headOffice.expiresAt,
       pendingAtmId: headOffice.pendingAtmId?.value ?? null,
       pendingSnackMachineId: headOffice.pendingSnackMachineId?.value ?? null,

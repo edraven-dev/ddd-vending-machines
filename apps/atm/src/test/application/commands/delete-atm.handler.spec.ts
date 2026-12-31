@@ -8,7 +8,7 @@ import { Atm } from '../../../domain/atm';
 import { AtmRepository } from '../../../domain/atm.repository';
 
 describe('DeleteAtmHandler', () => {
-  const atm = new Atm(Id.generate(), 1);
+  const atm = new Atm(Id.generate());
   const repository = {
     findOne: vi.fn<AtmRepository['findOne']>(async () => atm),
     delete: vi.fn<AtmRepository['delete']>(),
@@ -51,7 +51,7 @@ describe('DeleteAtmHandler', () => {
     });
 
     it('should delete the atm holding its AtmDeletedEvent', async () => {
-      const found = new Atm(Id.generate(), 1);
+      const found = new Atm(Id.generate());
       repository.findOne.mockResolvedValueOnce(found);
       const heldEvents: unknown[] = [];
       repository.delete.mockImplementationOnce(async (deleted) => {

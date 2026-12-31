@@ -70,8 +70,8 @@ describe('CreateHeadOfficeHandler', () => {
 
       expect(factory.create.mock.calls).toStrictEqual([[id, [atmId], [snackMachineId]]]);
       expect(repository.save.mock.calls).toStrictEqual([[headOffice]]);
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId, 1]]);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId, 1]]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
       expect(headOffice.expiresAt).toStrictEqual(expiresAt);
     });
 
@@ -90,8 +90,8 @@ describe('CreateHeadOfficeHandler', () => {
       expect(snackMachineGateway.create).not.toHaveBeenCalled();
       finishSave();
       await execution;
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId, 1]]);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId, 1]]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
     });
 
     it('should create no machine and rethrow if saving the head office fails', async () => {
@@ -111,7 +111,7 @@ describe('CreateHeadOfficeHandler', () => {
       atmGateway.create.mockRejectedValueOnce(error);
 
       await expect(handler.execute(command)).rejects.toBe(error);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId, 1]]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[snackMachineId]]);
       expect(repository.save.mock.calls).toStrictEqual([[headOffice], [headOffice]]);
       const [, expiresAtOnSecondSave] = savedExpiresAt;
       expect(expiresAtOnSecondSave.getTime()).toBeLessThanOrEqual(now.getTime());
@@ -124,7 +124,7 @@ describe('CreateHeadOfficeHandler', () => {
       snackMachineGateway.create.mockRejectedValueOnce(error);
 
       await expect(handler.execute(command)).rejects.toBe(error);
-      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId, 1]]);
+      expect(atmGateway.create.mock.calls).toStrictEqual([[atmId]]);
       expect(repository.save.mock.calls).toStrictEqual([[headOffice], [headOffice]]);
       const [, expiresAtOnSecondSave] = savedExpiresAt;
       expect(expiresAtOnSecondSave.getTime()).toBeLessThanOrEqual(now.getTime());

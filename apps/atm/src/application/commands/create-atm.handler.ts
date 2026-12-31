@@ -13,9 +13,9 @@ export class CreateAtmHandler implements ICommandHandler<CreateAtmCommand, void>
     private readonly atmRepository: AtmRepository,
   ) {}
 
-  execute({ id, number }: CreateAtmCommand) {
+  execute({ id }: CreateAtmCommand) {
     return this.unitOfWork.run(async () => {
-      const atm = this.atmFactory.create(id, number);
+      const atm = this.atmFactory.create(id);
       atm.loadMoney(new Money(100, 100, 100, 100, 100, 100));
       await this.atmRepository.add(atm);
     });

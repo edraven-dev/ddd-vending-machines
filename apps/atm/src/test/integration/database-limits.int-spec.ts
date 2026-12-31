@@ -113,7 +113,7 @@ describe('Database limits against PostgreSQL', () => {
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const anAtmWith = async (money: Money): Promise<Id> => {
-    const atm = new AtmFactory().create(Id.generate(), 1);
+    const atm = new AtmFactory().create(Id.generate());
     atm.loadMoney(money);
     await inRequest(async () => repository.save(atm));
     return atm.id;

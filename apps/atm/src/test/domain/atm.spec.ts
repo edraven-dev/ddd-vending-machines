@@ -6,7 +6,7 @@ import { Atm } from '../../domain/atm';
 describe('Atm', () => {
   describe('#loadMoney', () => {
     it('should add money to money inside', () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.moneyInside = Money.Dollar;
 
       atm.loadMoney(Money.Dollar);
@@ -15,7 +15,7 @@ describe('Atm', () => {
     });
 
     it('should apply MoneyLoadedEvent with the money loaded, not the money inside', () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.moneyInside = Money.Dollar;
       const spy = vi.spyOn(atm, 'apply');
 
@@ -34,7 +34,7 @@ describe('Atm', () => {
 
   describe('#takeMoney', () => {
     it('should exchange money with commission', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.add(Money.Dollar, Money.TenCent));
 
       atm.takeMoney(new Currency(1.0));
@@ -44,7 +44,7 @@ describe('Atm', () => {
     });
 
     it('should take at least one cent as commission', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Cent);
 
       atm.takeMoney(new Currency(0.01));
@@ -53,7 +53,7 @@ describe('Atm', () => {
     });
 
     it('should round commission up to the nearest cent', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.add(Money.Dollar, Money.TenCent));
 
       atm.takeMoney(new Currency(1.1));
@@ -62,7 +62,7 @@ describe('Atm', () => {
     });
 
     it('should correctly calculate fractions modulo', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.TwentyDollar);
 
       atm.takeMoney(new Currency(20));
@@ -75,7 +75,7 @@ describe('Atm', () => {
       { amount: 14, charged: 14.14 },
       { amount: 55, charged: 55.55 },
     ])('should charge $charged for $amount, not a cent more', ({ amount, charged }) => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(new Money(0, 0, 0, 10, 10, 10));
 
       atm.takeMoney(new Currency(amount));
@@ -84,33 +84,33 @@ describe('Atm', () => {
     });
 
     it('should throw when taking negative amount', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
 
       expect(() => atm.takeMoney(new Currency(-1))).toThrow('Invalid amount');
     });
 
     it('should throw when taking zero amount', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
 
       expect(() => atm.takeMoney(new Currency(0))).toThrow('Invalid amount');
     });
 
     it('should throw when taking more money than inside', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Dollar);
 
       expect(() => atm.takeMoney(new Currency(2))).toThrow('Not enough money');
     });
 
     it('should throw when taking money that cannot be allocated', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Dollar);
 
       expect(() => atm.takeMoney(new Currency(0.1))).toThrow('Not enough change');
     });
 
     it('should apply BalanceChangedEvent', async () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Dollar);
       atm.uncommit();
 
@@ -132,7 +132,7 @@ describe('Atm', () => {
 
   describe('#delete', () => {
     it('should apply AtmDeletedEvent', () => {
-      const atm = new Atm(Id.generate(), 1);
+      const atm = new Atm(Id.generate());
       const spy = vi.spyOn(atm, 'apply');
 
       atm.delete();

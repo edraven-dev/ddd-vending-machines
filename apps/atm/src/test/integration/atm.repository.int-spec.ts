@@ -22,8 +22,14 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   const inContext = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const aCreatedAtm = (): Atm => {
-    const atm = new AtmFactory().create(Id.generate(), 1);
+    const atm = new AtmFactory().create(Id.generate());
     atm.loadMoney(Money.Dollar);
+    return atm;
+  };
+
+  const storedAtm = async ({ id }: Atm): Promise<Atm> => {
+    const atm = await inContext(async () => repository.findOne(id));
+    assert(atm, 'the atm should be stored');
     return atm;
   };
 
@@ -65,6 +71,26 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
 
   it('should create the outbox table when the database module boots', async () => {
     await expect(orm.em.fork().count(OutboxEntity)).resolves.toBe(0);
+  });
+
+  it('should give a new atm the next number, which stays the same when the atm is saved again', async () => {
+    const [first, second] = [aCreatedAtm(), aCreatedAtm()];
+    await inContext(async () => repository.add(first));
+    await inContext(async () => repository.add(second));
+    const { number } = await storedAtm(first);
+
+    await inContext(async () => {
+      const atm = await repository.findOne(first.id);
+      assert(atm, 'the first atm should be stored');
+      atm.loadMoney(Money.Dollar);
+      await repository.save(atm);
+    });
+
+    await expect(storedAtm(first)).resolves.toMatchObject({
+      number,
+      moneyInside: Money.add(Money.Dollar, Money.Dollar),
+    });
+    await expect(storedAtm(second)).resolves.toMatchObject({ number: number + 1 });
   });
 
   it('should write the atm together with one outbox row per event when saving it', async () => {

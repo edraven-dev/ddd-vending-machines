@@ -14,16 +14,13 @@ import { Slot } from './slot';
 import { SnackPile } from './snack-pile';
 
 export class SnackMachine extends AggregateRoot {
+  /** The database counts the snack machines. A new one has no number until it is read from there */
+  number!: number;
   moneyInside: Money = Money.None;
   moneyInTransaction: Currency = new Currency(0);
   readonly slots: readonly Slot[];
 
-  constructor(
-    id: Id,
-    /** Its place in the head office. It never changes */
-    readonly number: number,
-    slots: readonly Slot[] = [1, 2, 3].map((position) => new Slot(Id.generate(), position)),
-  ) {
+  constructor(id: Id, slots: readonly Slot[] = [1, 2, 3].map((position) => new Slot(Id.generate(), position))) {
     super(id);
     this.slots = slots;
   }

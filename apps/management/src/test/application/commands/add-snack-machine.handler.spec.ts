@@ -56,11 +56,10 @@ describe('AddSnackMachineHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should create a snack machine with the next number, list it and return its id and number', async () => {
-      const { id, number } = await addSnackMachine();
+    it('should create a snack machine, list it and return its id', async () => {
+      const id = await addSnackMachine();
 
-      expect(number).toBe(2);
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[id, 2]]);
+      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[id]]);
       expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, id]);
     });
 
@@ -94,7 +93,7 @@ describe('AddSnackMachineHandler', () => {
       ]);
     });
 
-    it('should rethrow a failed create and go on with the same id and number in the next command', async () => {
+    it('should rethrow a failed create and go on with the same id in the next command', async () => {
       const error = new ServiceUnavailableException();
       snackMachineGateway.create.mockRejectedValueOnce(error);
 

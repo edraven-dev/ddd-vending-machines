@@ -10,7 +10,6 @@ export interface LoadMoneyRequest {
 
 export interface CreateAtmRequest {
   id: string;
-  number: number;
 }
 
 export interface DeleteAtmRequest {

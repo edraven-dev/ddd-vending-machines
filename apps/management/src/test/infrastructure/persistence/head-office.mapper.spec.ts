@@ -16,6 +16,9 @@ describe('HeadOfficeMapper', () => {
   });
   const em = orm.em.fork();
   const expiresAt = new Date('2026-11-14T12:00:00.000Z');
+  const [firstAtmId, secondAtmId, firstSnackMachineId, secondSnackMachineId] = [1, 2, 3, 4].map((n) =>
+    Id.from(`01994d6e-000${n}-7000-8000-000000000000`),
+  );
   const cash = {
     oneCentCount: 1,
     tenCentCount: 2,
@@ -26,26 +29,16 @@ describe('HeadOfficeMapper', () => {
   };
 
   describe('#toDomain', () => {
-    const firstAtmId = Id.generate();
-    const secondAtmId = Id.generate();
-    const firstSnackMachineId = Id.generate();
-    const secondSnackMachineId = Id.generate();
     const entity = em.create(HeadOfficeEntity, {
       id: Id.generate().value,
-      atms: [
-        { atmId: secondAtmId.value, number: 2 },
-        { atmId: firstAtmId.value, number: 1 },
-      ],
-      snackMachines: [
-        { snackMachineId: secondSnackMachineId.value, number: 2 },
-        { snackMachineId: firstSnackMachineId.value, number: 1 },
-      ],
+      atms: [{ atmId: secondAtmId.value }, { atmId: firstAtmId.value }],
+      snackMachines: [{ snackMachineId: secondSnackMachineId.value }, { snackMachineId: firstSnackMachineId.value }],
       balance: 12.5,
       cash,
       expiresAt,
     });
 
-    it('should map the atms and snack machines to their ids, in the order of their numbers', () => {
+    it('should map the atms and snack machines to their ids, in the order in which they were added', () => {
       const headOffice = HeadOfficeMapper.toDomain(entity);
 
       expect(headOffice.atmIds).toEqual([firstAtmId, secondAtmId]);
@@ -70,10 +63,6 @@ describe('HeadOfficeMapper', () => {
   });
 
   describe('#toPersistence', () => {
-    const firstAtmId = Id.generate();
-    const secondAtmId = Id.generate();
-    const firstSnackMachineId = Id.generate();
-    const secondSnackMachineId = Id.generate();
     const headOffice = new HeadOffice(
       Id.generate(),
       [firstAtmId, secondAtmId],
@@ -85,16 +74,13 @@ describe('HeadOfficeMapper', () => {
     headOffice.pendingAtmId = Id.generate();
     headOffice.pendingSnackMachineId = Id.generate();
 
-    it('should write the atms and snack machines as items keyed by their ids, numbered from 1', () => {
+    it('should write the atms and snack machines as items keyed by their ids', () => {
       const data = HeadOfficeMapper.toPersistence(headOffice);
 
-      expect(data.atms).toEqual([
-        { atmId: firstAtmId.value, number: 1 },
-        { atmId: secondAtmId.value, number: 2 },
-      ]);
+      expect(data.atms).toEqual([{ atmId: firstAtmId.value }, { atmId: secondAtmId.value }]);
       expect(data.snackMachines).toEqual([
-        { snackMachineId: firstSnackMachineId.value, number: 1 },
-        { snackMachineId: secondSnackMachineId.value, number: 2 },
+        { snackMachineId: firstSnackMachineId.value },
+        { snackMachineId: secondSnackMachineId.value },
       ]);
     });
 

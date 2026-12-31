@@ -98,14 +98,14 @@ describe('ManagementController - e2e', () => {
     { path: 'add-atm', Command: AddAtmCommand },
     { path: 'add-snack-machine', Command: AddSnackMachineCommand },
   ])('POST /:id/$path', ({ path, Command }) => {
-    it('should return 201 CREATED with the id and the number of the new machine', async () => {
+    it('should return 201 CREATED with the id of the new machine', async () => {
       const machineId = Id.generate();
-      commandBusMock.execute.mockResolvedValueOnce({ id: machineId, number: 3 });
+      commandBusMock.execute.mockResolvedValueOnce(machineId);
 
       await request(app.getHttpServer())
         .post(testEndpoint(`${headOffice.id.value}/${path}`))
         .expect(HttpStatus.CREATED)
-        .expect({ id: machineId.value, number: 3 });
+        .expect({ id: machineId.value });
 
       expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new Command(headOffice.id)]);
     });

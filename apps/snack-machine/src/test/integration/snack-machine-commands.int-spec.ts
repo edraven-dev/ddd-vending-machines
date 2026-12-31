@@ -155,7 +155,7 @@ describe('Snack machine commands against PostgreSQL', () => {
     gumQuantity = 10,
     inserted = [],
   }: { gumQuantity?: number; inserted?: Money[] } = {}): Promise<Id> => {
-    const snackMachine = new SnackMachineFactory().create(Id.generate(), 1);
+    const snackMachine = new SnackMachineFactory().create(Id.generate());
     snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
     snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
     snackMachine.loadSnacks(gumPosition, new SnackPile(Snack.Gum, gumQuantity, new Currency('1.00')));
@@ -258,15 +258,14 @@ describe('Snack machine commands against PostgreSQL', () => {
   it('should leave a snack machine alone that was created while another creation with its id was still running', async () => {
     const id = Id.generate();
     const held = holdNext('add');
-    const slowCreation = track(createSnackMachine.execute(new CreateSnackMachineCommand(id, 2)));
+    const slowCreation = track(createSnackMachine.execute(new CreateSnackMachineCommand(id)));
     await reachesTheHold(slowCreation, held);
 
-    await createSnackMachine.execute(new CreateSnackMachineCommand(id, 2));
+    await createSnackMachine.execute(new CreateSnackMachineCommand(id));
     await insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar));
     held.release();
 
     await expect(slowCreation).rejects.toBeInstanceOf(EntityAlreadyExistsException);
-    await expect(inRequest(async () => repository.findOne(id))).resolves.toMatchObject({ number: 2 });
     await expect(stateOf(id)).resolves.toEqual({
       moneyInside: [10, 10, 10, 11, 10, 10],
       moneyInTransaction: 1,

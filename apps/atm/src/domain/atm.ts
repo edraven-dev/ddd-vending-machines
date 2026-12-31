@@ -1,18 +1,12 @@
 import { AggregateType, AtmDeletedEvent, BalanceChangedEvent, MoneyLoadedEvent } from '@vending-machines/events';
-import { AggregateRoot, type Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { AggregateRoot, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 
 export class Atm extends AggregateRoot {
+  /** The database counts the ATMs. A new one has no number until it is read from there */
+  number!: number;
   moneyInside = Money.None;
   moneyCharged = new Currency(0);
-
-  constructor(
-    id: Id,
-    /** Its place in the head office. It never changes */
-    readonly number: number,
-  ) {
-    super(id);
-  }
 
   loadMoney(money: Money): void {
     this.moneyInside = Money.add(this.moneyInside, money);

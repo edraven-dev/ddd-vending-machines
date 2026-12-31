@@ -1,13 +1,13 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import type { Id } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
-import type { HeadOffice, NewMachine } from '../../domain/head-office';
+import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { AtmGateway } from '../ports/atm.gateway';
 import { AddAtmCommand } from './add-atm.command';
 
 @CommandHandler(AddAtmCommand)
-export class AddAtmHandler implements ICommandHandler<AddAtmCommand, NewMachine> {
+export class AddAtmHandler implements ICommandHandler<AddAtmCommand, Id> {
   constructor(
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeRepository: HeadOfficeRepository,
@@ -16,10 +16,10 @@ export class AddAtmHandler implements ICommandHandler<AddAtmCommand, NewMachine>
 
   // The head office stores the id first. If a later step fails, the next command goes on with the same ATM
   async execute({ id }: AddAtmCommand) {
-    const atm = await this.change(id, (headOffice) => headOffice.startAddingAtm());
-    await this.atmGateway.create(atm.id, atm.number);
-    await this.change(id, (headOffice) => headOffice.finishAddingAtm(atm.id));
-    return atm;
+    const atmId = await this.change(id, (headOffice) => headOffice.startAddingAtm());
+    await this.atmGateway.create(atmId);
+    await this.change(id, (headOffice) => headOffice.finishAddingAtm(atmId));
+    return atmId;
   }
 
   private change<T>(id: Id, change: (headOffice: HeadOffice) => T): Promise<T> {

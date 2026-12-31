@@ -17,15 +17,16 @@ import { SnackMachineController } from '../../../infrastructure/http/snack-machi
 
 describe('SnackMachineController - e2e', () => {
   const [emptySlotId, sodaSlotId] = [Id.generate(), Id.generate()];
-  const snackMachine = new SnackMachine(Id.generate(), 2, [
+  const snackMachine = new SnackMachine(Id.generate(), [
     new Slot(emptySlotId, 1),
     new Slot(sodaSlotId, 2, new SnackPile(Snack.Soda, 7, new Currency('2.50'))),
   ]);
+  snackMachine.number = 57;
   snackMachine.moneyInside = new Money(0, 0, 1, 1, 0, 1);
   snackMachine.moneyInTransaction = new Currency('0.25');
   const snackMachineBody = {
     id: snackMachine.id.value,
-    number: 2,
+    number: 57,
     moneyInside: { amount: '$21.25' },
     moneyInTransaction: { amount: '¢25' },
     slots: [

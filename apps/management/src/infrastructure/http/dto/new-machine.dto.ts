@@ -1,15 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import type { NewMachine } from '../../../domain/head-office';
+import type { Id } from '@vending-machines/shared';
 
 export class NewMachineDto {
   @ApiProperty({ type: String, format: 'uuid' })
   readonly id!: string;
 
-  @ApiProperty({ type: Number })
-  readonly number!: number;
-
-  constructor({ id, number }: NewMachine) {
+  constructor(id: Id) {
     this.id = id.value;
-    this.number = number;
   }
 }

@@ -6,7 +6,7 @@ import type { CoinsAndNotes, Id } from '@vending-machines/shared';
  */
 export interface SnackMachineGateway {
   /** Also resolves if a snack machine with this id exists already. */
-  create(id: Id, number: number): Promise<void>;
+  create(id: Id): Promise<void>;
   delete(id: Id): Promise<void>;
   /** Returns what the snack machine answered, which may not be valid Money. */
   unloadMoney(id: Id, operationId: Id): Promise<CoinsAndNotes>;

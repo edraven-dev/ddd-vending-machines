@@ -41,7 +41,7 @@ describe('The built app once it runs', () => {
         'snack-machine/snack-machine.proto',
         'snack_machine.SnackMachineProtoService',
       );
-      await snackMachine.call('CreateSnackMachine', { id, number: 1 });
+      await snackMachine.call('CreateSnackMachine', { id });
       snackMachine.close();
       const response = await fetch(`${url}/api/snack-machine/${id}`);
       await response.json();

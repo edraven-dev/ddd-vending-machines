@@ -38,9 +38,9 @@ describe('AtmGrpcController', () => {
 
   describe('#createAtm', () => {
     it('should execute CreateAtmCommand', async () => {
-      await controller.createAtm({ id, number: 2 });
+      await controller.createAtm({ id });
 
-      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand(id, 2)]);
+      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand(id)]);
     });
   });
 

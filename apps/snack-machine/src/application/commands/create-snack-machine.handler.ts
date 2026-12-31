@@ -16,9 +16,9 @@ export class CreateSnackMachineHandler implements ICommandHandler<CreateSnackMac
     private readonly snackMachineRepository: SnackMachineRepository,
   ) {}
 
-  execute({ id, number }: CreateSnackMachineCommand) {
+  execute({ id }: CreateSnackMachineCommand) {
     return this.unitOfWork.run(async () => {
-      const snackMachine = this.snackMachineFactory.create(id, number);
+      const snackMachine = this.snackMachineFactory.create(id);
       snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
       snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
       snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));

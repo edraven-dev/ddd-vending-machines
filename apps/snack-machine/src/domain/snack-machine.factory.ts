@@ -3,8 +3,8 @@ import type { Id } from '@vending-machines/shared';
 import { SnackMachine } from './snack-machine';
 
 export class SnackMachineFactory {
-  create(id: Id, number: number): SnackMachine {
-    const snackMachine = new SnackMachine(id, number);
+  create(id: Id): SnackMachine {
+    const snackMachine = new SnackMachine(id);
     snackMachine.apply(
       new SnackMachineCreatedEvent({
         aggregateId: snackMachine.id,

@@ -1,4 +1,4 @@
-import { BaseEntity, Cascade, Collection } from '@mikro-orm/core';
+import { BaseEntity, Cascade, Collection, type Opt } from '@mikro-orm/core';
 import { Embedded, Entity, OneToMany, PrimaryKey, Property } from '@mikro-orm/decorators/legacy';
 import { MoneyEmbeddable } from '@vending-machines/shared/database';
 import SlotEntity from './slot.entity';
@@ -8,8 +8,9 @@ export default class SnackMachineEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
 
-  @Property({ type: 'int', default: 1 })
-  number!: number;
+  // Postgres counts the snack machines and accepts no other number
+  @Property({ type: 'int', generated: 'identity' })
+  number!: Opt<number>;
 
   @Embedded(() => MoneyEmbeddable)
   money!: MoneyEmbeddable;

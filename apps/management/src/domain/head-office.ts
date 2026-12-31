@@ -5,17 +5,10 @@ import Currency from 'currency.js';
 /** Of each kind */
 export const MAX_MACHINES = 10;
 
-export interface NewMachine {
-  id: Id;
-  number: number;
-}
-
 export class HeadOffice extends AggregateRoot {
   balance: Currency = new Currency(0);
   cash: Money = Money.None;
-  /** In the order of their numbers: the first one is ATM 1 */
   atmIds: readonly Id[];
-  /** In the order of their numbers, too */
   snackMachineIds: readonly Id[];
   /** The machines that are being added. They may exist already, even if the last try failed. */
   pendingAtmId: Id | null = null;
@@ -37,11 +30,11 @@ export class HeadOffice extends AggregateRoot {
     return this.snackMachineIds.some((id) => id.equals(snackMachineId));
   }
 
-  /** Returns what to create the ATM with. It stays the same until the ATM is added. */
-  startAddingAtm(): NewMachine {
+  /** Returns the id to create the ATM with. It stays the same until the ATM is added. */
+  startAddingAtm(): Id {
     this.assertCanAdd(this.atmIds, 'ATMs');
     this.pendingAtmId ??= Id.generate();
-    return { id: this.pendingAtmId, number: this.atmIds.length + 1 };
+    return this.pendingAtmId;
   }
 
   finishAddingAtm(atmId: Id): void {
@@ -54,11 +47,11 @@ export class HeadOffice extends AggregateRoot {
     this.pendingAtmId = null;
   }
 
-  /** Returns what to create the snack machine with. It stays the same until the snack machine is added. */
-  startAddingSnackMachine(): NewMachine {
+  /** Returns the id to create the snack machine with. It stays the same until the snack machine is added. */
+  startAddingSnackMachine(): Id {
     this.assertCanAdd(this.snackMachineIds, 'snack machines');
     this.pendingSnackMachineId ??= Id.generate();
-    return { id: this.pendingSnackMachineId, number: this.snackMachineIds.length + 1 };
+    return this.pendingSnackMachineId;
   }
 
   finishAddingSnackMachine(snackMachineId: Id): void {

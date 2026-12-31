@@ -9,7 +9,8 @@ export class AtmMapper {
   private constructor() {}
 
   static toDomain(entity: AtmEntity): Atm {
-    const atm = new Atm(Id.from(entity.id), entity.number);
+    const atm = new Atm(Id.from(entity.id));
+    atm.number = entity.number;
     atm.moneyInside = new Money(
       entity.money.oneCentCount,
       entity.money.tenCentCount,
@@ -25,7 +26,6 @@ export class AtmMapper {
   static toPersistence(atm: Atm): RequiredEntityData<AtmEntity> {
     return {
       id: atm.id.value,
-      number: atm.number,
       money: {
         oneCentCount: atm.moneyInside.oneCentCount,
         tenCentCount: atm.moneyInside.tenCentCount,
