@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
+import type { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
-import type { HeadOffice } from '../domain/head-office';
 import { HeadOfficeRepository } from '../domain/head-office.repository';
 import { DeleteHeadOfficeCommand } from './commands/delete-head-office.command';
 
@@ -18,21 +18,19 @@ export class PruneHeadOfficesService {
   ) {}
 
   async pruneExpired(isClosing: () => boolean): Promise<void> {
-    const headOffices = await this.unitOfWork.run(async () => this.headOfficeRepository.findExpired(new Date()));
-    for (let start = 0; start < headOffices.length && !isClosing(); start += BATCH_SIZE) {
-      await this.prune(headOffices.slice(start, start + BATCH_SIZE));
+    const ids = await this.unitOfWork.run(async () => this.headOfficeRepository.findExpiredIds(new Date()));
+    for (let start = 0; start < ids.length && !isClosing(); start += BATCH_SIZE) {
+      await this.prune(ids.slice(start, start + BATCH_SIZE));
     }
   }
 
-  private async prune(headOffices: HeadOffice[]): Promise<void> {
-    const results = await Promise.allSettled(
-      headOffices.map((headOffice) => this.commandBus.execute(new DeleteHeadOfficeCommand(headOffice.id))),
-    );
+  private async prune(ids: Id[]): Promise<void> {
+    const results = await Promise.allSettled(ids.map((id) => this.commandBus.execute(new DeleteHeadOfficeCommand(id))));
 
     results.forEach((result, index) => {
       if (result.status === 'rejected') {
         this.logger.warn(
-          `Head office ${headOffices[index].id.value} not pruned, retrying on the next run: ${String(result.reason)}`,
+          `Head office ${ids[index].value} not pruned, retrying on the next run: ${String(result.reason)}`,
         );
       }
     });

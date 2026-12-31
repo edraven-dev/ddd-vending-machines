@@ -206,26 +206,26 @@ describe('MikroOrmHeadOfficeRepository', () => {
     });
   });
 
-  describe('#findExpired', () => {
-    it('should call ormRepository.find with head offices expiring at or before now and populated machines', async () => {
+  describe('#findExpiredIds', () => {
+    it('should call ormRepository.find for only the ids of head offices expiring at or before now', async () => {
       const now = new Date();
       const find = vi.spyOn(ormRepository, 'find').mockImplementation(async () => []);
 
-      await repository.findExpired(now);
+      await repository.findExpiredIds(now);
 
-      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: now } }, { populate: ['atms', 'snackMachines'] });
+      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: now } }, { fields: ['id'] });
     });
 
-    it('should return a HeadOffice for every HeadOfficeEntity returned by ormRepository.find', async () => {
+    it('should return the id of every HeadOfficeEntity returned by ormRepository.find', async () => {
       const headOfficeEntities = [
         createHeadOfficeEntity(Id.generate(), [Id.generate()], [Id.generate()], expiresAt),
         createHeadOfficeEntity(Id.generate(), [Id.generate()], [Id.generate()], expiresAt),
       ];
       vi.spyOn(ormRepository, 'find').mockImplementation(async () => headOfficeEntities);
 
-      const result = await repository.findExpired(new Date());
+      const result = await repository.findExpiredIds(new Date());
 
-      expect(result.map((headOffice) => headOffice.id.value)).toEqual(headOfficeEntities.map((entity) => entity.id));
+      expect(result.map(({ value }) => value)).toEqual(headOfficeEntities.map((entity) => entity.id));
     });
   });
 

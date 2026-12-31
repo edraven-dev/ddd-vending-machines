@@ -118,6 +118,17 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
     expect(stored?.atmIds).toEqual(headOffice.atmIds);
   });
 
+  it('should find the ids of the head offices that have expired', async () => {
+    const now = new Date();
+    const [expired, current] = [now, new Date(now.getTime() + 1)].map(
+      (expiresAt) => new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], expiresAt),
+    );
+    await inContext(async () => repository.save(expired));
+    await inContext(async () => repository.save(current));
+
+    await expect(inContext(async () => repository.findExpiredIds(now))).resolves.toEqual([expired.id]);
+  });
+
   it('should remove the head office together with writing its head-office.deleted event', async () => {
     const { id } = await aStoredHeadOffice();
 
