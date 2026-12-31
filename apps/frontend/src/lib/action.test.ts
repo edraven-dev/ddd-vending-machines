@@ -1,9 +1,12 @@
+import { SpanStatusCode } from '@opentelemetry/api';
 import { error } from '@sveltejs/kit';
+import { recordSpans, serve, traceNames } from '../test/support';
 import { Action } from './action.svelte';
+import type { Fetch } from './api';
 import { Resource } from './resource.svelte';
 
 describe('Action', () => {
-  const get = vi.fn<() => Promise<string>>();
+  const get = vi.fn<(fetch: Fetch) => Promise<string>>();
   let atm: Resource<string>;
   let action: Action;
 
@@ -23,9 +26,9 @@ describe('Action', () => {
     const first = Promise.withResolvers<string>();
     const second = vi.fn<() => Promise<string>>();
 
-    const running = action.run(() => first.promise);
+    const running = action.run('unload cash', () => first.promise);
     vi.advanceTimersByTime(1_000);
-    await action.run(second);
+    await action.run('unload cash', second);
 
     expect(action.busy).toBe(true);
     expect(second).not.toHaveBeenCalled();
@@ -42,12 +45,12 @@ describe('Action', () => {
 
     for (const pause of [0, 150, 390, 390]) {
       vi.advanceTimersByTime(pause);
-      await action.run(work);
+      await action.run('add ATM', work);
     }
 
     expect(work).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(400);
-    await action.run(work);
+    await action.run('add ATM', work);
     expect(work).toHaveBeenCalledTimes(2);
   });
 
@@ -55,8 +58,8 @@ describe('Action', () => {
     const first = Promise.withResolvers<string>();
     const second = vi.fn<() => Promise<string>>().mockResolvedValue('¢10 inserted');
 
-    void action.queue(() => first.promise);
-    const last = action[press](second);
+    void action.queue('insert money', () => first.promise);
+    const last = action[press]('insert money', second);
 
     await Promise.resolve();
     expect(second).not.toHaveBeenCalled();
@@ -69,7 +72,7 @@ describe('Action', () => {
     ['the message of a refused request', () => error(400, 'Not enough money'), 'Not enough money'],
     ['any other error', () => Promise.reject(new TypeError('x is undefined')), 'TypeError: x is undefined'],
   ])('should keep %s and load what may have changed', async (_description, work, message) => {
-    await action.run(async () => work());
+    await action.run('take money', async () => work());
 
     expect(action).toMatchObject({ busy: false, failed: true, message });
     await vi.waitFor(() => expect(atm.current).toBe('new'));
@@ -79,7 +82,7 @@ describe('Action', () => {
     const slow = Promise.withResolvers<string>();
     get.mockReturnValue(slow.promise);
 
-    await action.run(async () => () => (atm.current === 'new' ? '' : 'The cash is on its way'));
+    await action.run('load cash', async () => () => (atm.current === 'new' ? '' : 'The cash is on its way'));
 
     expect(action.message).toBe('The cash is on its way');
     slow.resolve('new');
@@ -89,8 +92,57 @@ describe('Action', () => {
   it('should answer without waiting for what may have changed', async () => {
     get.mockReturnValue(new Promise(() => undefined));
 
-    await action.run(async () => 'Take your $20.00');
+    await action.run('take money', async () => 'Take your $20.00');
 
     expect(action).toMatchObject({ busy: false, message: 'Take your $20.00' });
+  });
+
+  describe('with traces', () => {
+    const request = async (fetch: Fetch) => {
+      await fetch('/api/atm/atm-1/take-money', { method: 'POST' });
+      return 'Take your $20.00';
+    };
+
+    beforeEach(() => {
+      vi.stubGlobal('fetch', serve({ 'POST /api/atm/atm-1/take-money': null, 'GET /api/atm/atm-1': 'new' }));
+      get.mockImplementation(async (fetch) => (await fetch('/api/atm/atm-1', {})).json());
+    });
+
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('should trace a press with its request and what it loads again', async () => {
+      const spans = recordSpans();
+
+      await action.run('take money', request);
+      await vi.waitFor(() => expect(atm.current).toBe('new'));
+
+      expect(spans.map(({ name }) => name).sort()).toStrictEqual(['GET', 'POST', 'take money']);
+      expect(new Set(spans.map((span) => span.spanContext().traceId)).size).toBe(1);
+    });
+
+    it('should fail the trace of a press when the display shows an error', async () => {
+      const spans = recordSpans();
+
+      await action.run('take money', async () => error(400, 'Not enough money'));
+
+      expect(spans.find(({ name }) => name === 'take money')?.status).toStrictEqual({ code: SpanStatusCode.ERROR });
+    });
+
+    it('should start the trace of a press that waits at the click, and none for a press that it ignores', async () => {
+      vi.useFakeTimers();
+      const spans = recordSpans();
+      const first = Promise.withResolvers<string>();
+
+      void action.queue('insert money', () => first.promise);
+      vi.advanceTimersByTime(1_000);
+      const bought = action.run('buy snack', request);
+      await action.run('buy snack', request);
+      vi.advanceTimersByTime(3_000);
+      first.resolve('¢10 inserted');
+      await bought;
+
+      expect(traceNames(spans)).toStrictEqual(['insert money', 'buy snack']);
+      expect(spans.find(({ name }) => name === 'buy snack')?.duration).toStrictEqual([3, 0]);
+    });
   });
 });

@@ -1,5 +1,16 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { button, FakeEventSource, lost, message, refuse, sent, serve, textIn } from '../../../test/support';
+import {
+  button,
+  FakeEventSource,
+  lost,
+  message,
+  recordSpans,
+  refuse,
+  sent,
+  serve,
+  textIn,
+  traceNames,
+} from '../../../test/support';
 import type { PageLoadEvent } from './$types';
 import { load } from './+page';
 import Page from './+page.svelte';
@@ -51,6 +62,17 @@ describe('ATM page', () => {
       status: 404,
       body: { message: 'Atm with id atm-0001 not found' },
     });
+  });
+
+  it('should trace the opening of the page and a withdrawal', async () => {
+    const spans = recordSpans();
+    answers[TAKE_MONEY] = null;
+
+    await load(loadEvent());
+    type('20');
+    enter();
+
+    await vi.waitFor(() => expect(traceNames(spans)).toStrictEqual(['open /atm/[id]', 'take money']));
   });
 
   it('should write the keys into the input and keep the focus there', () => {

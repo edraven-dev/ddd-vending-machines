@@ -1,3 +1,4 @@
+import { BatchSpanProcessor, type ReadableSpan } from '@opentelemetry/sdk-trace';
 import type { Fetch } from '#lib/api.ts';
 
 export const lost = new TypeError('Failed to fetch');
@@ -7,8 +8,8 @@ export const refuse = (statusCode: number, message: string | string[]) =>
 
 /** Answers from a table such as { 'GET /api/atm/1': atm }. A function in it is called, null is an answer without a body */
 export const serve = (answers: Record<string, unknown>) =>
-  vi.fn<Fetch>(async (path, { method = 'GET' } = {}) => {
-    const entry = answers[`${method} ${path as string}`];
+  vi.fn<Fetch>(async (path, { method = 'GET' }) => {
+    const entry = answers[`${method} ${path}`];
     const answer: unknown = await (typeof entry === 'function' ? entry() : entry);
     if (answer instanceof Error) {
       throw answer;
@@ -21,9 +22,25 @@ export const serve = (answers: Record<string, unknown>) =>
 
 /** What was sent to change something */
 export const sent = ({ mock }: ReturnType<typeof serve>) =>
-  mock.calls.flatMap(([path, { method, body } = {}]) =>
-    method ? [[method, path as string, body as string].filter(Boolean).join(' ')] : [],
+  mock.calls.flatMap(([path, { method, body }]) =>
+    method ? [[method, path, body as string].filter(Boolean).join(' ')] : [],
   );
+
+/** Switches the traces on for one test and returns the spans that would be sent */
+export const recordSpans = (): ReadableSpan[] => {
+  const spans: ReadableSpan[] = [];
+  vi.stubEnv('VITE_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT', 'http://collector.test/v1/traces');
+  const onEnd = vi.spyOn(BatchSpanProcessor.prototype, 'onEnd').mockImplementation((span) => void spans.push(span));
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+    onEnd.mockRestore();
+  });
+  return spans;
+};
+
+/** The names of the presses and pages that were traced */
+export const traceNames = (spans: ReadableSpan[]) =>
+  spans.filter(({ parentSpanContext }) => !parentSpanContext).map(({ name }) => name);
 
 /** jsdom has none */
 export class FakeEventSource extends EventTarget {

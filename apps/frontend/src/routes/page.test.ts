@@ -1,5 +1,16 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { button, FakeEventSource, lost, message, refuse, sent, serve, textIn } from '../test/support';
+import {
+  button,
+  FakeEventSource,
+  lost,
+  message,
+  recordSpans,
+  refuse,
+  sent,
+  serve,
+  textIn,
+  traceNames,
+} from '../test/support';
 import type { PageLoadEvent } from './$types';
 import { load } from './+page';
 import Page from './+page.svelte';
@@ -75,6 +86,38 @@ describe('start page', () => {
     );
     slow.resolve(atm('atm-0001', '$1.00'));
     await vi.waitFor(() => expect(cards()[0]).toBe('ATM 0001: Money inside $1.00'));
+  });
+
+  it('should load everything in one trace', async () => {
+    const spans = recordSpans();
+
+    await open();
+    await vi.waitFor(() => expect(cards().join()).not.toContain('Please wait'));
+
+    expect(spans.map(({ name }) => name).sort()).toStrictEqual(['GET', 'GET', 'GET', 'open /']);
+    expect(new Set(spans.map((span) => span.spanContext().traceId)).size).toBe(1);
+  });
+
+  it('should trace each press under its name', async () => {
+    await open();
+    await vi.waitFor(() => expect(cards().join()).not.toContain('Please wait'));
+    const spans = recordSpans();
+
+    button('Add ATM').click();
+    button('Add snack machine').click();
+    button('Load cash into ATM 0001').click();
+    button('Load 10 Soda into Snack machine 0001').click();
+    button('Unload cash from Snack machine 0001').click();
+
+    await vi.waitFor(() =>
+      expect(traceNames(spans).sort()).toStrictEqual([
+        'add ATM',
+        'add snack machine',
+        'load cash',
+        'load snacks',
+        'unload cash',
+      ]),
+    );
   });
 
   it('should show only the machine that cannot be loaded as out of order', async () => {

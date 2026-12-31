@@ -23,6 +23,11 @@ export default defineConfig({
         target: 'http://localhost:3000',
         changeOrigin: true,
       },
+      '/api/traces': {
+        target: 'http://localhost:4318',
+        changeOrigin: true,
+        rewrite: () => '/v1/traces',
+      },
     },
   },
   ssr: {
@@ -47,6 +52,8 @@ export default defineConfig({
     globals: true,
     environment: 'jsdom',
     include: ['src/**/*.{test,spec}.{js,ts}'],
+    // CircleCI sets the variable for the build, but a spec must not send its spans
+    env: { VITE_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: '' },
     coverage: {
       provider: 'v8',
       reportsDirectory: './coverage',

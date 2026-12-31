@@ -255,6 +255,9 @@ catalogs:
     '@opentelemetry/core':
       specifier: 3.2.0
       version: 3.2.0
+    '@opentelemetry/exporter-trace-otlp-http':
+      specifier: 0.303.0
+      version: 0.303.0
     '@opentelemetry/instrumentation-express':
       specifier: 0.75.0
       version: 0.75.0
@@ -839,6 +842,18 @@ importers:
 
   apps/frontend:
     devDependencies:
+      '@opentelemetry/api':
+        specifier: 'catalog:'
+        version: 1.10.0
+      '@opentelemetry/exporter-trace-otlp-http':
+        specifier: 'catalog:'
+        version: 0.303.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/resources':
+        specifier: 'catalog:'
+        version: 3.2.0(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 'catalog:'
+        version: 3.2.0(@opentelemetry/api@1.10.0)
       '@sveltejs/adapter-static':
         specifier: 4.0.2
         version: 4.0.2(@sveltejs/kit@3.6.0(@opentelemetry/api@1.10.0)(@sveltejs/vite-plugin-svelte@7.4.0(svelte@5.63.0)(vite@8.4.5(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))(svelte@5.63.0)(typescript@7.1.2)(vite@8.4.5(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))

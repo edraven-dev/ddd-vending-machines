@@ -16,6 +16,10 @@
     "test:ci": "vitest run --coverage --reporter=default --reporter=junit --outputFile.junit=./test-results/test-results.xml"
   },
   "devDependencies": {
+    "@opentelemetry/api": "catalog:",
+    "@opentelemetry/exporter-trace-otlp-http": "catalog:",
+    "@opentelemetry/resources": "catalog:",
+    "@opentelemetry/sdk-trace": "catalog:",
     "@sveltejs/adapter-static": "4.0.2",
     "@sveltejs/kit": "3.6.0",
     "@sveltejs/ts-content-mapper": "0.2.2",

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Action } from './action.svelte';
-  import { type Atm, type HeadOffice, loadCashToAtm } from './api';
+  import { type Atm, type Fetch, type HeadOffice, loadCashToAtm } from './api';
   import { cashOnItsWay } from './cash-on-its-way';
   import { machineSign } from './machine-sign';
   import Message from './message.svelte';
@@ -11,7 +11,7 @@
   const action = new Action(() => [headOffice, atm]);
   const sign = $derived(machineSign('ATM', atm.id));
 
-  const loadCash = async () => {
+  const loadCash = async (fetch: Fetch) => {
     const onItsWay = cashOnItsWay(atm);
     const { cashMoved } = await loadCashToAtm(fetch, headOffice.id, atm.id);
     return cashMoved ? `${cashMoved.amount} loaded` : onItsWay;
@@ -45,7 +45,7 @@
       class="key office-key"
       aria-label="Load cash into {sign}"
       disabled={!atm.current || !!atm.error || headOffice.current.cash.amount === '¢0'}
-      onclick={() => action.run(loadCash)}
+      onclick={() => action.run('load cash', loadCash)}
     >
       Load cash
     </button>

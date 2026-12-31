@@ -17,13 +17,13 @@
   const action = new Action(() => [headOffice, snackMachine]);
   const sign = $derived(machineSign('Snack machine', snackMachine.id));
 
-  const unloadCash = async () => {
+  const unloadCash = async (fetch: api.Fetch) => {
     const onItsWay = cashOnItsWay(snackMachine);
     const { cashMoved } = await api.unloadCashFromSnackMachine(fetch, headOffice.id, snackMachine.id);
     return cashMoved ? `${cashMoved.amount} unloaded` : onItsWay;
   };
 
-  const loadSnacks = async ({ position, snackPile }: api.Slot) => {
+  const loadSnacks = async (fetch: api.Fetch, { position, snackPile }: api.Slot) => {
     await api.loadSnacks(fetch, snackMachine.id, position, 10);
     return `10 ${snackPile.snack.name} loaded`;
   };
@@ -66,7 +66,7 @@
             class="key office-key w-full px-1"
             aria-label="Load 10 {slot.snackPile.snack.name} into {sign}"
             disabled={!!snackMachine.error}
-            onclick={() => action.queue(() => loadSnacks(slot))}
+            onclick={() => action.queue('load snacks', (fetch) => loadSnacks(fetch, slot))}
           >
             Load 10
           </button>
@@ -79,7 +79,7 @@
       class="key office-key"
       aria-label="Unload cash from {sign}"
       disabled={!snackMachine.current || !!snackMachine.error || snackMachine.current.moneyInside.amount === '¢0'}
-      onclick={() => action.run(unloadCash)}
+      onclick={() => action.run('unload cash', unloadCash)}
     >
       Unload cash
     </button>

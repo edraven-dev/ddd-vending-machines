@@ -1,6 +1,6 @@
 import { error } from '@sveltejs/kit';
 
-export type Fetch = typeof fetch;
+export type Fetch = (path: string, init: RequestInit) => Promise<Response>;
 
 interface Money {
   amount: string;

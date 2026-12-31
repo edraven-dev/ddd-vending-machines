@@ -56,15 +56,19 @@ describe('Resource', () => {
 describe('resourcesOf', () => {
   it('should load the resource of an id once and give it again the next time', async () => {
     const get = vi.fn<Get>().mockResolvedValue('new');
+    const traced = vi.fn<Fetch>();
     const resourceOf = resourcesOf(get);
 
-    const resource = resourceOf('atm-1');
+    const resource = resourceOf('atm-1', traced);
 
     expect(resource.current).toBeUndefined();
     await vi.waitFor(() => expect(resource.current).toBe('new'));
     expect(resourceOf('atm-1')).toBe(resource);
     expect(resourceOf('atm-2')).not.toBe(resource);
-    expect(get.mock.calls.map(([, id]) => id)).toStrictEqual(['atm-1', 'atm-2']);
+    expect(get.mock.calls).toStrictEqual([
+      [traced, 'atm-1'],
+      [fetch, 'atm-2'],
+    ]);
   });
 });
 
