@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Action } from './action.svelte';
   import * as api from './api';
+  import CardDisplay from './card-display.svelte';
   import { cashOnItsWay } from './cash-on-its-way';
   import { machineSign } from './machine-sign';
-  import Message from './message.svelte';
   import type { Resource } from './resource.svelte';
   import SnackPicture from './snack-picture.svelte';
 
@@ -36,21 +36,7 @@
   ]}
 >
   <h3 class="sign">{sign}</h3>
-  <div class="display">
-    {#if snackMachine.error}
-      <p class="mb-2 text-2xl">Out of order</p>
-    {:else if snackMachine.current}
-      <dl>
-        <div>
-          <dt class="text-sm">Money inside</dt>
-          <dd class="text-2xl">{snackMachine.current.moneyInside.amount}</dd>
-        </div>
-      </dl>
-    {:else}
-      <p class="mb-2 animate-wait text-2xl">Please wait...</p>
-    {/if}
-    <Message {action} />
-  </div>
+  <CardDisplay machine={snackMachine} {action} />
   <ul class="glass grid min-h-44.5 grid-cols-3 text-center text-sm">
     {#each snackMachine.current?.slots as slot (slot.id)}
       <li class="grid content-between">
@@ -78,7 +64,7 @@
     <button
       class="key office-key"
       aria-label="Unload cash from {sign}"
-      disabled={!snackMachine.current || !!snackMachine.error || snackMachine.current.moneyInside.amount === '¢0'}
+      disabled={!snackMachine.current || !!snackMachine.error || api.isZero(snackMachine.current.moneyInside)}
       onclick={() => action.run('unload cash', unloadCash)}
     >
       Unload cash

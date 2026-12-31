@@ -32,13 +32,13 @@
   const buySnack = async (fetch: api.Fetch, { position, snackPile }: api.Slot) => {
     const { moneyReturned } = await api.buySnack(fetch, snackMachine.id, position);
     snack = snackPile.snack.name;
-    change = moneyReturned.amount === '¢0' ? '' : moneyReturned.amount;
+    change = api.isZero(moneyReturned) ? '' : moneyReturned.amount;
     return `Take your ${snack}${change && ` and ${change} change`}`;
   };
 
   const returnMoney = async (fetch: api.Fetch) => {
     const { moneyReturned } = await api.returnMoney(fetch, snackMachine.id);
-    if (moneyReturned.amount === '¢0') {
+    if (api.isZero(moneyReturned)) {
       return 'No money inserted';
     }
     change = moneyReturned.amount;
