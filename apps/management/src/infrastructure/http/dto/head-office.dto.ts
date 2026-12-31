@@ -21,9 +21,6 @@ export class HeadOfficeDto {
   @ApiProperty({ type: Number, description: 'How many ATMs and how many snack machines it can have' })
   readonly maxMachines!: number;
 
-  @ApiProperty({ type: String, format: 'date-time' })
-  readonly expiresAt!: string;
-
   constructor(headOffice: HeadOffice) {
     this.id = headOffice.id.value;
     this.balance = new MoneyDto(headOffice.balance);
@@ -31,6 +28,5 @@ export class HeadOfficeDto {
     this.atmIds = headOffice.atmIds.map((atmId) => atmId.value);
     this.snackMachineIds = headOffice.snackMachineIds.map((snackMachineId) => snackMachineId.value);
     this.maxMachines = MAX_MACHINES;
-    this.expiresAt = headOffice.expiresAt.toISOString();
   }
 }

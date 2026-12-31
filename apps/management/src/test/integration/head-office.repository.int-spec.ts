@@ -2,7 +2,7 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
-import { EventType, HeadOfficeCreatedEvent, HeadOfficeDeletedEvent } from '@vending-machines/events';
+import { EventType, HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
@@ -58,17 +58,20 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
     await expect(orm.em.fork().count(OutboxEntity)).resolves.toBe(0);
   });
 
-  it('should write a new head office together with its head-office.created event', async () => {
+  it('should write a new head office together with its events', async () => {
     const headOffice = aCreatedHeadOffice();
-    const [created] = headOffice.getUncommittedEvents();
-    assert(created instanceof HeadOfficeCreatedEvent, 'the factory should raise HeadOfficeCreatedEvent');
+    const events = [...headOffice.getUncommittedEvents()];
 
     await inContext(async () => repository.save(headOffice));
 
     await expect(isStored(headOffice.id)).resolves.toBe(true);
-    await expect(outboxRows()).resolves.toMatchObject([
-      { eventId: created.eventId, eventType: EventType.HeadOfficeCreated },
+    const rows = await outboxRows();
+    expect(rows.map(({ eventType }) => eventType)).toEqual([
+      EventType.HeadOfficeCreated,
+      EventType.AtmAdded,
+      EventType.SnackMachineAdded,
     ]);
+    expect(events).toMatchObject(rows.map(({ eventId }) => ({ eventId })));
   });
 
   it.each([{ lock: false }, { lock: true }])(
@@ -95,7 +98,7 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
 
     await expect(isStored(headOffice.id)).resolves.toBe(false);
     await expect(outboxRows()).resolves.toStrictEqual([]);
-    expect(headOffice.getUncommittedEvents()).toHaveLength(1);
+    expect(headOffice.getUncommittedEvents()).toHaveLength(3);
   });
 
   it('should write only the event of the added machine when the head office is saved again', async () => {
@@ -108,9 +111,22 @@ describe('MikroOrmHeadOfficeRepository against PostgreSQL', () => {
     await expect(outboxRows()).resolves.toMatchObject([
       { eventType: EventType.HeadOfficeCreated },
       { eventType: EventType.AtmAdded },
+      { eventType: EventType.SnackMachineAdded },
+      { eventType: EventType.AtmAdded },
     ]);
     const stored = await inContext(async () => repository.findOne(headOffice.id));
     expect(stored?.atmIds).toEqual(headOffice.atmIds);
+  });
+
+  it('should find the ids of the head offices that have expired', async () => {
+    const now = new Date();
+    const [expired, current] = [now, new Date(now.getTime() + 1)].map(
+      (expiresAt) => new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], expiresAt),
+    );
+    await inContext(async () => repository.save(expired));
+    await inContext(async () => repository.save(current));
+
+    await expect(inContext(async () => repository.findExpiredIds(now))).resolves.toEqual([expired.id]);
   });
 
   it('should remove the head office together with writing its head-office.deleted event', async () => {

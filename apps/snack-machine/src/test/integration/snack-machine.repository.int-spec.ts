@@ -6,13 +6,11 @@ import { DomainEvent, EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Money } from '@vending-machines/shared';
-import Currency from 'currency.js';
 import { snackMachineEnv } from '../../config/snack-machine.env';
 import { Snack } from '../../domain/snack';
 import { SnackMachine } from '../../domain/snack-machine';
 import { SnackMachineFactory } from '../../domain/snack-machine.factory';
 import { SnackMachineRepository } from '../../domain/snack-machine.repository';
-import { SnackPile } from '../../domain/snack-pile';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import SlotEntity from '../../infrastructure/persistence/slot.entity';
 import SnackMachineEntity from '../../infrastructure/persistence/snack-machine.entity';
@@ -28,14 +26,7 @@ const toRecord = ({ eventId, eventType }: StagedRecord): StagedRecord => ({ even
 const domainEventsOf = (snackMachine: SnackMachine) =>
   snackMachine.getUncommittedEvents().filter((event) => event instanceof DomainEvent);
 
-const aNewSnackMachine = (): SnackMachine => {
-  const snackMachine = new SnackMachineFactory().create();
-  snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
-  snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
-  snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));
-  snackMachine.loadMoney(new Money(10, 10, 10, 10, 10, 10));
-  return snackMachine;
-};
+const aNewSnackMachine = (): SnackMachine => new SnackMachineFactory().create();
 
 describe('MikroOrmSnackMachineRepository against PostgreSQL', () => {
   let module: TestingModule;

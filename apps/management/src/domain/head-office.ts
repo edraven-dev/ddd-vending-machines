@@ -26,6 +26,10 @@ export class HeadOffice extends AggregateRoot {
     this.expiresAt = expiresAt;
   }
 
+  get hasExpired(): boolean {
+    return this.expiresAt.getTime() <= Date.now();
+  }
+
   hasAtm(atmId: Id): boolean {
     return this.atmIds.some((id) => id.equals(atmId));
   }
@@ -109,7 +113,7 @@ export class HeadOffice extends AggregateRoot {
 
   private assertCanAddMachine(machineIds: readonly Id[], name: string): void {
     // Its deletion may have started, and would miss the new machine
-    if (this.expiresAt.getTime() <= Date.now()) {
+    if (this.hasExpired) {
       throw new InvalidOperationException('The head office has expired');
     }
     if (machineIds.length >= MAX_MACHINES) {

@@ -7,7 +7,7 @@ const LIFETIME_IN_MS = 24 * 60 * 60 * 1000;
 export class HeadOfficeFactory {
   create(atmId: Id, snackMachineId: Id): HeadOffice {
     const expiresAt = new Date(Date.now() + LIFETIME_IN_MS);
-    const headOffice = new HeadOffice(Id.generate(), [atmId], [snackMachineId], expiresAt);
+    const headOffice = new HeadOffice(Id.generate(), [], [], expiresAt);
     headOffice.apply(
       new HeadOfficeCreatedEvent({
         aggregateId: headOffice.id,
@@ -15,6 +15,8 @@ export class HeadOfficeFactory {
         payload: {},
       }),
     );
+    headOffice.addAtm(atmId);
+    headOffice.addSnackMachine(snackMachineId);
     return headOffice;
   }
 }

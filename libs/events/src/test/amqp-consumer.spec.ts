@@ -41,6 +41,8 @@ const declarationsOf = (queue: string): string[] => [
   'assertQueue q.unrouted',
   'bindQueue q.unrouted',
   'assertExchange ex.vending-machines.events',
+  'assertExchange ex.vending-machines.events.incoming',
+  'bindExchange ex.vending-machines.events',
   'assertExchange ex.vending-machines.events.dlx',
   `assertQueue ${queue}.dlx`,
   `bindQueue ${queue}.dlx`,
@@ -465,7 +467,7 @@ describe('AmqpConsumer', () => {
       const channel = await lastConnection().connect();
 
       expect(channel.assertQueue).toHaveBeenLastCalledWith('', { exclusive: true, durable: false, autoDelete: true });
-      expect(channel.bindQueue).toHaveBeenLastCalledWith('amq.gen-1', 'ex.vending-machines.events', 'event.#');
+      expect(channel.bindQueue).toHaveBeenLastCalledWith('amq.gen-1', 'ex.vending-machines.events.incoming', 'event.#');
       expect(channel.consume).toHaveBeenCalledWith('amq.gen-1', expect.any(Function), { noAck: true });
     });
 

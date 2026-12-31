@@ -26,7 +26,6 @@ const headOffice = (cash: string, atmIds = ['atm-0001'], snackMachineIds = ['sna
   atmIds,
   snackMachineIds,
   maxMachines: 2,
-  expiresAt: '2999-01-01T00:00:00.000Z',
 });
 const atm = (id: string, moneyInside: string) => ({
   id,
@@ -219,16 +218,18 @@ describe('start page', () => {
     {
       move: 'Load cash into ATM 0001',
       path: 'load-cash-to-atm/atm-0001',
-      after: { [HEAD_OFFICE]: headOffice('¢0'), [ATM]: atm('atm-0001', '$9.00') },
+      from: { [HEAD_OFFICE]: headOffice('¢0') },
+      to: { [ATM]: atm('atm-0001', '$9.00') },
       done: 'loaded',
     },
     {
       move: 'Unload cash from Snack machine 0001',
       path: 'unload-cash-from-snack-machine/snack-machine-0001',
-      after: { [HEAD_OFFICE]: headOffice('¢0'), [SNACK_MACHINE]: snackMachine('snack-machine-0001', '$9.00') },
+      from: { [SNACK_MACHINE]: snackMachine('snack-machine-0001', '¢0') },
+      to: { [HEAD_OFFICE]: headOffice('$9.00') },
       done: 'unloaded',
     },
-  ])('$move', ({ move, path, after, done }) => {
+  ])('$move', ({ move, path, from, to, done }) => {
     it.each([
       ['the cash that moved', { cashMoved: { amount: '$528.20' } }, `$528.20 ${done}`],
       [
@@ -240,7 +241,7 @@ describe('start page', () => {
       await open();
       await vi.waitFor(() => expect(button(move).disabled).toBe(false));
       answers[`POST /api/management/head-office-1/${path}`] = () => {
-        Object.assign(answers, after);
+        Object.assign(answers, from, to);
         return answer;
       };
 
@@ -248,22 +249,22 @@ describe('start page', () => {
 
       await vi.waitFor(() => expect(message(move)).toBe(text));
       await vi.waitFor(() => expect(document.body.textContent).toContain('$9.00'));
-      expect(headOfficeDisplays()).toContain('Cash for the ATMs ¢0');
+      expect(document.body.textContent).toContain('¢0');
     });
 
     it('should say that the cash is on its way until it arrives', async () => {
       await open();
       await vi.waitFor(() => expect(button(move).disabled).toBe(false));
       answers[`POST /api/management/head-office-1/${path}`] = () => {
-        answers[HEAD_OFFICE] = after[HEAD_OFFICE];
+        Object.assign(answers, from);
         return { cashMoved: null };
       };
 
       button(move).click();
 
-      await vi.waitFor(() => expect(headOfficeDisplays()).toContain('Cash for the ATMs ¢0'));
+      await vi.waitFor(() => expect(document.body.textContent).toContain('¢0'));
       expect(message(move)).toBe('The cash is on its way');
-      Object.assign(answers, after);
+      Object.assign(answers, to);
       FakeEventSource.last.emit('open');
       await vi.waitFor(() => expect(document.body.textContent).toContain('$9.00'));
       expect(message(move)).toBe('');

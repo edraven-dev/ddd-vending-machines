@@ -31,7 +31,6 @@ describe('ManagementController - e2e', () => {
     atmIds: [firstAtmId.value, secondAtmId.value],
     snackMachineIds: [firstSnackMachineId.value, secondSnackMachineId.value],
     maxMachines: 10,
-    expiresAt: '2026-11-14T12:00:00.000Z',
   };
   const queryBusMock = { execute: async () => headOffice };
   const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };

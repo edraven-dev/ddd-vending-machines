@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
-import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, found, UnitOfWork } from '@vending-machines/shared/application';
 import { CashMove, CashMoveKind } from '../domain/cash-move';
 import { CashMoveRepository } from '../domain/cash-move.repository';
 import type { HeadOffice } from '../domain/head-office';
@@ -26,11 +26,11 @@ export class CashMovesService {
 
   startLoadToAtm(headOfficeId: Id, atmId: Id): Promise<CashMove> {
     return this.unitOfWork.run(async () => {
-      const headOffice = await this.headOfficeRepository.findOne(headOfficeId, { lock: true });
-
-      if (!headOffice) {
-        throw new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
-      }
+      const headOffice = found(
+        await this.headOfficeRepository.findOne(headOfficeId, { lock: true }),
+        'Head office',
+        headOfficeId,
+      );
       if (!headOffice.hasAtm(atmId)) {
         throw new EntityNotFoundException(`Atm with id ${atmId.value} not found in head office ${headOfficeId.value}`);
       }
@@ -52,11 +52,7 @@ export class CashMovesService {
 
   startUnloadFromSnackMachine(headOfficeId: Id, snackMachineId: Id): Promise<CashMove> {
     return this.unitOfWork.run(async () => {
-      const headOffice = await this.headOfficeRepository.findOne(headOfficeId);
-
-      if (!headOffice) {
-        throw new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`);
-      }
+      const headOffice = found(await this.headOfficeRepository.findOne(headOfficeId), 'Head office', headOfficeId);
       if (!headOffice.hasSnackMachine(snackMachineId)) {
         throw new EntityNotFoundException(
           `Snack machine with id ${snackMachineId.value} not found in head office ${headOfficeId.value}`,

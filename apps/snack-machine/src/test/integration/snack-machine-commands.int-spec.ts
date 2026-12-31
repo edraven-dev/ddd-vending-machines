@@ -153,10 +153,7 @@ describe('Snack machine commands against PostgreSQL', () => {
     inserted = [],
   }: { gumQuantity?: number; inserted?: Money[] } = {}): Promise<Id> => {
     const snackMachine = new SnackMachineFactory().create();
-    snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
-    snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
     snackMachine.loadSnacks(gumPosition, new SnackPile(Snack.Gum, gumQuantity, new Currency('1.00')));
-    snackMachine.loadMoney(new Money(10, 10, 10, 10, 10, 10));
     for (const money of inserted) {
       snackMachine.insertMoney(money);
     }

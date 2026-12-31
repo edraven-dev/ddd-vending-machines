@@ -1,7 +1,7 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/amqp/constants';
+import { INCOMING_EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { InvalidEventError } from '../../lib/invalid-event.error';
 import { Inspector, TestVhost } from './support/broker';
 import { muteLogs, type ServiceOverrides, sleep, startService, stopService, subscriptionTo } from './support/service';
@@ -23,7 +23,7 @@ describe('Consuming events from RabbitMQ', () => {
   };
 
   const publish = (queue: string, body: string, options = {}) =>
-    inspector.publish(EXCHANGE_NAME, `event.${queue}`, body, options);
+    inspector.publish(INCOMING_EXCHANGE_NAME, `event.${queue}`, body, options);
 
   const deadLetterOf = async (queue: string) => {
     await vi.waitFor(async () => expect(await inspector.messageCount(deadLetterQueueOf(queue))).toBe(1), {

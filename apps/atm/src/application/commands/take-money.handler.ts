@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
+import { found, UnitOfWork } from '@vending-machines/shared/application';
 import { AtmRepository } from '../../domain/atm.repository';
 import { TakeMoneyCommand } from './take-money.command';
 
@@ -12,11 +12,7 @@ export class TakeMoneyHandler implements ICommandHandler<TakeMoneyCommand, void>
 
   execute({ id, amount }: TakeMoneyCommand) {
     return this.unitOfWork.run(async () => {
-      const atm = await this.atmRepository.findOne(id, { lock: true });
-      if (!atm) {
-        throw new EntityNotFoundException(`Atm with id ${id.value} not found`);
-      }
-
+      const atm = found(await this.atmRepository.findOne(id, { lock: true }), 'Atm', id);
       atm.takeMoney(amount);
       await this.atmRepository.save(atm);
     });

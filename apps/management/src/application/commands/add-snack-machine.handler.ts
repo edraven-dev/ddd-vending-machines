@@ -1,6 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
 import { type Id, InvalidOperationException } from '@vending-machines/shared';
-import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
+import { EntityNotFoundException, found, UnitOfWork } from '@vending-machines/shared/application';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { AddSnackMachineCommand } from './add-snack-machine.command';
@@ -14,7 +14,10 @@ export class AddSnackMachineHandler implements ICommandHandler<AddSnackMachineCo
   ) {}
 
   async execute({ headOfficeId }: AddSnackMachineCommand) {
-    await this.unitOfWork.run(async () => (await this.findHeadOffice(headOfficeId)).assertCanAddSnackMachine());
+    await this.unitOfWork.run(async () => {
+      const headOffice = found(await this.headOfficeRepository.findOne(headOfficeId), 'Head office', headOfficeId);
+      headOffice.assertCanAddSnackMachine();
+    });
     const snackMachineId = await this.snackMachineGateway.create();
     await this.add(headOfficeId, snackMachineId).catch(async (error: unknown) => {
       // After any other error the head office may have been saved with it
@@ -28,17 +31,13 @@ export class AddSnackMachineHandler implements ICommandHandler<AddSnackMachineCo
 
   private add(headOfficeId: Id, snackMachineId: Id): Promise<void> {
     return this.unitOfWork.run(async () => {
-      const headOffice = await this.findHeadOffice(headOfficeId, { lock: true });
+      const headOffice = found(
+        await this.headOfficeRepository.findOne(headOfficeId, { lock: true }),
+        'Head office',
+        headOfficeId,
+      );
       headOffice.addSnackMachine(snackMachineId);
       await this.headOfficeRepository.save(headOffice);
     });
-  }
-
-  private async findHeadOffice(id: Id, options?: { lock?: boolean }) {
-    const headOffice = await this.headOfficeRepository.findOne(id, options);
-    if (!headOffice) {
-      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
-    }
-    return headOffice;
   }
 }

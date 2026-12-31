@@ -2,7 +2,7 @@ import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
-import type { Id } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import HeadOfficeEntity from './head-office.entity';
@@ -47,13 +47,9 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
     return HeadOfficeMapper.toDomain(headOfficeEntity);
   }
 
-  async findExpired(now: Date): Promise<HeadOffice[]> {
-    const headOfficeEntities = await this.headOfficeRepository.find(
-      { expiresAt: { $lte: now } },
-      { populate: ['atms', 'snackMachines'] },
-    );
-
-    return headOfficeEntities.map((headOfficeEntity) => HeadOfficeMapper.toDomain(headOfficeEntity));
+  async findExpiredIds(now: Date): Promise<Id[]> {
+    const headOffices = await this.headOfficeRepository.find({ expiresAt: { $lte: now } }, { fields: ['id'] });
+    return headOffices.map(({ id }) => Id.from(id));
   }
 
   async save(headOffice: HeadOffice): Promise<void> {

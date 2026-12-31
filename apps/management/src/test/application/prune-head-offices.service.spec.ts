@@ -6,16 +6,12 @@ import { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
 import { DeleteHeadOfficeCommand } from '../../application/commands/delete-head-office.command';
 import { PruneHeadOfficesService } from '../../application/prune-head-offices.service';
-import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 
 describe('PruneHeadOfficesService', () => {
-  const expiredHeadOffices = [
-    new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
-    new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
-  ];
+  const expiredIds = [Id.generate(), Id.generate()];
   const commandBus = { execute: vi.fn<CommandBus['execute']>() };
-  const repository = { findExpired: vi.fn<HeadOfficeRepository['findExpired']>(() => expiredHeadOffices) };
+  const repository = { findExpiredIds: vi.fn<HeadOfficeRepository['findExpiredIds']>(() => expiredIds) };
   let inTransaction = false;
   const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
     inTransaction = true;
@@ -55,22 +51,20 @@ describe('PruneHeadOfficesService', () => {
 
       await service.pruneExpired(() => false);
 
-      expect(repository.findExpired).toHaveBeenCalledWith(now);
+      expect(repository.findExpiredIds).toHaveBeenCalledWith(now);
     });
 
     it('should dispatch one DeleteHeadOfficeCommand per expired head office', async () => {
       await service.pruneExpired(() => false);
 
-      expect(commandBus.execute.mock.calls).toStrictEqual(
-        expiredHeadOffices.map((headOffice) => [new DeleteHeadOfficeCommand(headOffice.id)]),
-      );
+      expect(commandBus.execute.mock.calls).toStrictEqual(expiredIds.map((id) => [new DeleteHeadOfficeCommand(id)]));
     });
 
     it('should find the head offices in a transaction and dispatch the commands outside of it', async () => {
       const calls: { call: string; inTransaction: boolean }[] = [];
-      repository.findExpired.mockImplementationOnce(() => {
-        calls.push({ call: 'findExpired', inTransaction });
-        return expiredHeadOffices;
+      repository.findExpiredIds.mockImplementationOnce(() => {
+        calls.push({ call: 'findExpiredIds', inTransaction });
+        return expiredIds;
       });
       commandBus.execute.mockImplementation(async () => {
         calls.push({ call: 'execute', inTransaction });
@@ -80,7 +74,7 @@ describe('PruneHeadOfficesService', () => {
 
       expect(transactional).toHaveBeenCalledOnce();
       expect(calls).toEqual([
-        { call: 'findExpired', inTransaction: true },
+        { call: 'findExpiredIds', inTransaction: true },
         { call: 'execute', inTransaction: false },
         { call: 'execute', inTransaction: false },
       ]);
@@ -88,30 +82,27 @@ describe('PruneHeadOfficesService', () => {
 
     it('should warn about a head office that was not pruned and still prune the others', async () => {
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
-      const [failing, pruned] = expiredHeadOffices;
+      const [failing, pruned] = expiredIds;
       commandBus.execute.mockRejectedValueOnce(new ServiceUnavailableException());
 
       await expect(service.pruneExpired(() => false)).resolves.toBeUndefined();
 
       expect(commandBus.execute.mock.calls).toStrictEqual([
-        [new DeleteHeadOfficeCommand(failing.id)],
-        [new DeleteHeadOfficeCommand(pruned.id)],
+        [new DeleteHeadOfficeCommand(failing)],
+        [new DeleteHeadOfficeCommand(pruned)],
       ]);
       expect(warn).toHaveBeenCalledOnce();
       expect(warn).toHaveBeenCalledWith(
-        `Head office ${failing.id.value} not pruned, retrying on the next run: ServiceUnavailableException: Service Unavailable`,
+        `Head office ${failing.value} not pruned, retrying on the next run: ServiceUnavailableException: Service Unavailable`,
         'PruneHeadOfficesService',
       );
     });
 
     describe('when more than ten head offices have expired', () => {
-      const headOffices = Array.from(
-        { length: 25 },
-        () => new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date()),
-      );
+      const ids = Array.from({ length: 25 }, () => Id.generate());
 
       beforeEach(() => {
-        repository.findExpired.mockReturnValueOnce(headOffices);
+        repository.findExpiredIds.mockReturnValueOnce(ids);
       });
 
       it('should delete ten at a time', async () => {
@@ -126,9 +117,7 @@ describe('PruneHeadOfficesService', () => {
 
         await service.pruneExpired(() => false);
 
-        expect(commandBus.execute.mock.calls).toStrictEqual(
-          headOffices.map((headOffice) => [new DeleteHeadOfficeCommand(headOffice.id)]),
-        );
+        expect(commandBus.execute.mock.calls).toStrictEqual(ids.map((id) => [new DeleteHeadOfficeCommand(id)]));
         expect(Math.max(...running)).toBe(10);
       });
 

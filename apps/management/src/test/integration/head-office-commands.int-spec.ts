@@ -67,7 +67,7 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
     vi.restoreAllMocks();
   });
 
-  it('should store the head office with its head-office.created event once both machines are created', async () => {
+  it('should store the head office with its events once both machines are created', async () => {
     const storedDuringTheCall: HeadOfficeEntity[] = [];
     snackMachineGateway.create.mockImplementationOnce(async () => {
       storedDuringTheCall.push(...(await storedHeadOffices()));
@@ -78,7 +78,11 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
 
     expect(storedDuringTheCall).toEqual([]);
     await expect(storedHeadOffices()).resolves.toMatchObject([{ id: id.value }]);
-    await expect(storedEventTypes()).resolves.toStrictEqual([EventType.HeadOfficeCreated]);
+    await expect(storedEventTypes()).resolves.toStrictEqual([
+      EventType.HeadOfficeCreated,
+      EventType.AtmAdded,
+      EventType.SnackMachineAdded,
+    ]);
   });
 
   it('should store nothing if a machine is not created', async () => {
@@ -101,6 +105,6 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
     await expect(storedHeadOffices()).resolves.toStrictEqual([]);
     await expect(orm.em.fork().count(HeadOfficeAtmEntity)).resolves.toBe(0);
     await expect(orm.em.fork().count(HeadOfficeSnackMachineEntity)).resolves.toBe(0);
-    await expect(storedEventTypes()).resolves.toStrictEqual([EventType.HeadOfficeCreated, EventType.HeadOfficeDeleted]);
+    expect((await storedEventTypes()).at(-1)).toBe(EventType.HeadOfficeDeleted);
   });
 });

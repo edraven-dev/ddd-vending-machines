@@ -1,7 +1,7 @@
 import { AggregateType, EventType } from '@vending-machines/events';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
-import { EXCHANGE_NAME } from '../../../../../libs/events/src/lib/amqp/constants';
+import { INCOMING_EXCHANGE_NAME } from '../../../../../libs/events/src/lib/amqp/constants';
 import { Inspector } from '../../../../../libs/events/src/test/integration/support/broker';
 import { startApp } from '../../../../../tools/vitest/start-app';
 
@@ -27,7 +27,7 @@ describe('The built app once it runs', () => {
       expect((await open('not-an-id')).status).toBe(400);
       received = (await open(event.aggregateId)).text();
       const inspector = await Inspector.open(app.vhost);
-      await inspector.publish(EXCHANGE_NAME, `event.${event.eventType}`, EJSON.stringify(event));
+      await inspector.publish(INCOMING_EXCHANGE_NAME, `event.${event.eventType}`, EJSON.stringify(event));
       await inspector.close();
     });
 

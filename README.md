@@ -144,7 +144,7 @@ The metrics cover the HTTP requests, the SQL, and Node's event loop, memory and 
 
 atm, snack-machine and management measure their outbox, and management also its cash moves. All replicas of an app report the same numbers, so take the maximum of them, not the sum.
 
-Only RabbitMQ knows the depth of its queues. Its [Prometheus endpoint](https://www.rabbitmq.com/docs/prometheus) reports it for each queue under `/metrics/per-object`; `/metrics` only has the totals. Alert on messages in the `*.dlx` queues and in `q.unrouted`. While event-streams runs, `q.unrouted` stays empty even if `q.event-store` is missing, so also alert when event-store isn't ready.
+Only RabbitMQ knows the depth of its queues. Its [Prometheus endpoint](https://www.rabbitmq.com/docs/prometheus) reports it for each queue under `/metrics/per-object`; `/metrics` only has the totals. Alert on messages in the `*.dlx` queues and in `q.unrouted`.
 
 The SDK reads its [`OTEL_*` variables](https://opentelemetry.io/docs/languages/sdk-configuration/) itself, so unlike an invalid setting of ours a wrong one doesn't stop the app. [libs/telemetry](libs/telemetry/README.md) describes how the apps set it up.
 
@@ -332,7 +332,7 @@ The page learns only what has changed and has to ask the app that owns it for th
 
 The frontend is a static site. Its host has to answer every path that isn't a file, e.g. `/atm/<id>`, with `index.html`.
 
-- `/` shows the head office of this browser and its machines. The first visit creates the head office, and the browser keeps only its id. When it has expired, the next visit creates a new one, and an open page does so once the old one is deleted.
+- `/` shows the head office of this browser and its machines. The first visit creates the head office, and the browser keeps only its id. An expired one answers 404, even before the hourly job deletes it. The next visit then creates a new one, and so does an open page as soon as it loads the head office again.
 - `/atm/<id>` and `/snack-machine/<id>` are the machines. They work for everybody who has the link.
 
 The sign on a machine ends with the last four characters of its id, so `grep -i` finds the machine in the logs.

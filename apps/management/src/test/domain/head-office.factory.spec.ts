@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { AggregateType, HeadOfficeCreatedEvent } from '@vending-machines/events';
+import { AggregateType, EventType } from '@vending-machines/events';
 import { Id } from '@vending-machines/shared';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
 
@@ -19,13 +19,17 @@ describe('HeadOfficeFactory', () => {
   });
 
   describe('#create', () => {
-    it('should raise exactly one HeadOfficeCreatedEvent for the head office', () => {
-      const headOffice = factory.create(Id.generate(), Id.generate());
+    it('should raise the events of the head office and of its first two machines', () => {
+      const atmId = Id.generate();
+      const snackMachineId = Id.generate();
 
-      const events = headOffice.getUncommittedEvents();
-      expect(events).toStrictEqual([expect.any(HeadOfficeCreatedEvent)]);
-      expect(events).toMatchObject([
-        { aggregateId: headOffice.id.value, aggregateType: AggregateType.HeadOffice, payload: {} },
+      const headOffice = factory.create(atmId, snackMachineId);
+
+      const aggregate = { aggregateId: headOffice.id.value, aggregateType: AggregateType.HeadOffice };
+      expect(headOffice.getUncommittedEvents()).toMatchObject([
+        { ...aggregate, eventType: EventType.HeadOfficeCreated, payload: {} },
+        { ...aggregate, eventType: EventType.AtmAdded, payload: { atmId: atmId.value } },
+        { ...aggregate, eventType: EventType.SnackMachineAdded, payload: { snackMachineId: snackMachineId.value } },
       ]);
     });
 

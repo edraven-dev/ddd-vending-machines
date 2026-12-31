@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
+import { found, UnitOfWork } from '@vending-machines/shared/application';
 import { SnackMachineRepository } from '../../domain/snack-machine.repository';
 import { LoadSnacksCommand } from './load-snacks.command';
 
@@ -12,11 +12,7 @@ export class LoadSnacksHandler implements ICommandHandler<LoadSnacksCommand, voi
 
   execute({ id, position, quantity }: LoadSnacksCommand) {
     return this.unitOfWork.run(async () => {
-      const snackMachine = await this.snackMachineRepository.findOne(id, { lock: true });
-      if (!snackMachine) {
-        throw new EntityNotFoundException(`Snack machine with id ${id.value} not found`);
-      }
-
+      const snackMachine = found(await this.snackMachineRepository.findOne(id, { lock: true }), 'Snack machine', id);
       const snackPile = snackMachine.getSnackPile(position);
       snackMachine.loadSnacks(position, snackPile.addQuantity(quantity));
       await this.snackMachineRepository.save(snackMachine);

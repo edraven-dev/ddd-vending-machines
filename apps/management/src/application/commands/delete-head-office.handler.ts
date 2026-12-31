@@ -1,5 +1,5 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
+import { found, UnitOfWork } from '@vending-machines/shared/application';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { allSettledOrThrow } from '../all-settled-or-throw';
 import { AtmGateway } from '../ports/atm.gateway';
@@ -16,10 +16,9 @@ export class DeleteHeadOfficeHandler implements ICommandHandler<DeleteHeadOffice
   ) {}
 
   async execute({ id }: DeleteHeadOfficeCommand) {
-    const headOffice = await this.unitOfWork.run(async () => this.headOfficeRepository.findOne(id, { lock: true }));
-    if (!headOffice) {
-      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
-    }
+    const headOffice = await this.unitOfWork.run(async () =>
+      found(await this.headOfficeRepository.findOne(id, { lock: true }), 'Head office', id),
+    );
 
     await allSettledOrThrow([
       ...headOffice.atmIds.map((atmId) => this.atmGateway.delete(atmId)),

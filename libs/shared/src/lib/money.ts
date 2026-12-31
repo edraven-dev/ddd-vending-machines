@@ -39,13 +39,8 @@ export class Money extends ValueObject {
   readonly twentyDollarCount: number;
 
   get amount(): Currency {
-    return new Currency(this.oneCentCount)
-      .multiply(0.01)
-      .add(new Currency(this.tenCentCount).multiply(0.1))
-      .add(new Currency(this.quarterCount).multiply(0.25))
-      .add(new Currency(this.oneDollarCount).multiply(1))
-      .add(new Currency(this.fiveDollarCount).multiply(5))
-      .add(new Currency(this.twentyDollarCount).multiply(20));
+    const cents = this.toCoinsAndNotes().reduce((sum, count, kind) => sum + count * VALUES[kind], 0);
+    return new Currency(cents / 100);
   }
 
   constructor(

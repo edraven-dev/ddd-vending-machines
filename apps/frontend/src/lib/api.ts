@@ -2,9 +2,11 @@ import { error } from '@sveltejs/kit';
 
 export type Fetch = (path: string, init: RequestInit) => Promise<Response>;
 
-interface Money {
+export interface Money {
   amount: string;
 }
+
+export const isZero = ({ amount }: Money): boolean => amount === '¢0';
 
 export interface HeadOffice {
   id: string;
@@ -13,7 +15,6 @@ export interface HeadOffice {
   atmIds: string[];
   snackMachineIds: string[];
   maxMachines: number;
-  expiresAt: string;
 }
 
 export interface Atm {

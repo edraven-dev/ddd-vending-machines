@@ -46,7 +46,7 @@ describe('ATM commands against PostgreSQL', () => {
 
   const anAtmWith = async (money: Money): Promise<Id> => {
     const atm = new AtmFactory().create();
-    atm.loadMoney(money);
+    atm.moneyInside = money;
     await inRequest(async () => repository.save(atm));
     return atm.id;
   };

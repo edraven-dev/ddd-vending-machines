@@ -6,7 +6,7 @@ import { closeConnection, openConnection } from './amqp-connection';
 import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
 import { assertEventsExchange } from './amqp.topology';
 import { deferred, isNack, messageOf, replyCodeOf, settleWithin } from './amqp.util';
-import { EXCHANGE_NAME } from './constants';
+import { INCOMING_EXCHANGE_NAME } from './constants';
 import { PublishRefusedError } from './publish-refused.error';
 
 export type PublishProperties = Pick<Options.Publish, 'messageId' | 'type' | 'timestamp' | 'headers'>;
@@ -81,7 +81,7 @@ export class AmqpPublisher {
     // After an outage, the client sends the message again with the same headers, but outside of the trace
     const headers = { ...properties.headers };
     propagation.inject(trace.setSpan(context.active(), span), headers);
-    const publishing = channel.publish(EXCHANGE_NAME, routingKey, content, {
+    const publishing = channel.publish(INCOMING_EXCHANGE_NAME, routingKey, content, {
       persistent: true,
       contentType: 'application/json',
       appId: this.options.appName,
