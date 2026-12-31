@@ -1,29 +1,23 @@
-<script>
-  import { SvelteToast } from '@zerodevx/svelte-toast';
+<script lang="ts">
+  import { page } from '$app/state';
   import '../app.css';
-  import Header from '../components/header.svelte';
-  import { title } from '../lib/title';
 
   let { children } = $props();
-
-  const options = { pausable: true, reversed: true, intro: { y: 192 } };
 </script>
 
-<svelte:head>
-  <title>{title}</title>
-</svelte:head>
-
-<div class="dark min-h-screen bg-black text-gray-200 p-10">
-  <Header />
-  {@render children()}
+<div class="mx-auto max-w-6xl p-3 text-zinc-200 sm:px-8 sm:py-5">
+  {#if page.url.pathname !== '/'}
+    <nav class="mb-1">
+      <a class="inline-flex min-h-11 items-center gap-2 text-zinc-400 hover:text-white" href="/">
+        <span aria-hidden="true">←</span>
+        Head office
+      </a>
+    </nav>
+  {/if}
+  <main>
+    <!-- From one ATM to the next SvelteKit keeps the page, but its message, note and amount belong to one machine -->
+    {#key page.url.pathname}
+      {@render children()}
+    {/key}
+  </main>
 </div>
-<SvelteToast {options} />
-
-<style lang="postcss">
-  :root {
-    --toastContainerTop: auto;
-    --toastContainerRight: auto;
-    --toastContainerBottom: 8rem;
-    --toastContainerLeft: calc(50vw - 8rem);
-  }
-</style>

@@ -274,7 +274,7 @@ If the head office refuses the machine in step 3, because it filled up, expired 
 
 ## Event streams
 
-event-streams tells an open page about the [domain events](libs/events/README.md) of the head offices, ATMs and snack machines that it shows, whoever caused them. The frontend doesn't use it yet. `GET /api/event-streams?aggregateIds=<id>,<id>` answers with a stream of server-sent events:
+event-streams tells an open page about the [domain events](libs/events/README.md) of the head offices, ATMs and snack machines that it shows, whoever caused them. `GET /api/event-streams?aggregateIds=<id>,<id>` answers with a stream of server-sent events:
 
 ```
 data: {"eventType":"atm.balance-changed","aggregateId":"01a2bdf7-17cb-7791-b6e7-54c0be8f44ab"}
@@ -287,6 +287,19 @@ The page learns only what has changed and has to ask the app that owns it for th
 - **Ended streams:** a browser opens a new one by itself after a few seconds, but gives up if the answer isn't a 200, e.g. while no instance is ready. The page then has to open the next one.
 - **RabbitMQ down:** the pages hear of no change until it is back, and event-streams isn't ready.
 - **Quiet streams:** a `ping` event every 20 s keeps proxies from closing them. A page that gets none knows that its connection is dead.
+
+## Frontend
+
+The frontend is a static site. Its host has to answer every path that isn't a file, e.g. `/atm/<id>`, with `index.html`.
+
+- `/` shows the head office of this browser and its machines. The first visit creates the head office, and the browser keeps only its id. When it has expired, the next visit creates a new one, and an open page does so once the old one is deleted.
+- `/atm/<id>` and `/snack-machine/<id>` are the machines. They work for everybody who has the link.
+
+The sign on a machine ends with the last four characters of its id, so `grep -i` finds the machine in the logs.
+
+A page shows only what a `GET` answered, never what it expects after a press. It loads a head office or a machine again when an [event stream](#event-streams) names it, after each press on it, and every 5 s after a failed request. So the amounts are also right after a lost answer, and a page recovers by itself after an outage. While event-streams is down, it doesn't show what others do until the next press.
+
+CI uploads the code first, then the `index.html` that names it, and deletes the old code last, so the site stays up during a deploy.
 
 ## CI and Docker
 
