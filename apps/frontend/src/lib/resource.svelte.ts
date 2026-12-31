@@ -22,7 +22,8 @@ export class Resource<T> {
     this.current = $state.raw(current);
   }
 
-  async refresh(): Promise<void> {
+  /** The request belongs to the trace that `fetch` comes from. */
+  async refresh(fetch: Fetch = globalThis.fetch): Promise<void> {
     this.#requests += 1;
     const request = this.#requests;
     const [answer] = await Promise.allSettled([this.#get(fetch, this.id)]);
@@ -43,12 +44,12 @@ export class Resource<T> {
 /** Creates and loads the resource of an id once, so that a machine keeps its state when another one is added. */
 export const resourcesOf = <T>(get: Get<T>) => {
   const resources = new Map<string, Resource<T | undefined>>();
-  return (id: string): Resource<T | undefined> => {
+  return (id: string, fetch?: Fetch): Resource<T | undefined> => {
     let resource = resources.get(id);
     if (!resource) {
       resource = new Resource<T | undefined>(id, get, undefined);
       resources.set(id, resource);
-      void resource.refresh();
+      void resource.refresh(fetch);
     }
     return resource;
   };

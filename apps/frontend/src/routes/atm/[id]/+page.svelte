@@ -31,7 +31,7 @@
   // The input keeps the focus, otherwise Enter on the keyboard would press the last clicked key again
   const keepFocus = (event: MouseEvent) => event.preventDefault();
 
-  const takeMoney = async () => {
+  const takeMoney = async (fetch: api.Fetch) => {
     const money = currency(amount);
     // Emptied first, so that pressing Enter again doesn't take the money twice
     amount = '';
@@ -44,7 +44,7 @@
   const enter = (event: SubmitEvent) => {
     event.preventDefault();
     if (Number(amount) > 0) {
-      void action.run(takeMoney);
+      void action.run('take money', takeMoney);
     }
   };
 </script>

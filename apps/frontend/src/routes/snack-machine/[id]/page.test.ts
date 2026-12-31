@@ -1,5 +1,16 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { button, FakeEventSource, lost, message, refuse, sent, serve, textIn } from '../../../test/support';
+import {
+  button,
+  FakeEventSource,
+  lost,
+  message,
+  recordSpans,
+  refuse,
+  sent,
+  serve,
+  textIn,
+  traceNames,
+} from '../../../test/support';
 import type { PageLoadEvent } from './$types';
 import { load } from './+page';
 import Page from './+page.svelte';
@@ -54,6 +65,28 @@ describe('snack machine page', () => {
     answers[SNACK_MACHINE] = refuse(404, 'Snack machine with id snack-machine-0001 not found');
 
     await expect(load(loadEvent())).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('should trace the opening of the page and each press under its name', async () => {
+    vi.useFakeTimers({ toFake: ['performance'] });
+    const spans = recordSpans();
+    answers[INSERT_MONEY] = null;
+
+    await load(loadEvent());
+    button('Insert $1').click();
+    button(SODA).click();
+    await vi.waitFor(() => expect(traceNames(spans)).toHaveLength(3));
+    vi.advanceTimersByTime(400);
+    button('Return money').click();
+
+    await vi.waitFor(() =>
+      expect(traceNames(spans)).toStrictEqual([
+        'open /snack-machine/[id]',
+        'insert money',
+        'buy snack',
+        'return money',
+      ]),
+    );
   });
 
   it('should insert every coin, one after the other', async () => {

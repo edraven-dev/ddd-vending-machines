@@ -121,12 +121,16 @@ The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. wi
 
 The NestJS apps record traces and metrics with [OpenTelemetry](https://opentelemetry.io). Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of a collector, e.g. `http://localhost:4318`, and they send them there. Without it they send nothing. Any backend that takes OTLP works.
 
-A trace holds everything that a request caused, however late: the calls to other apps, the SQL, the events and what their handlers did, also after an event waited in the outbox or a job retried a cash move. Each run of a job has a trace of its own. Health checks have none, and neither have requests with `Accept: text/event-stream`, which is how a browser opens an [event stream](#event-streams).
+The frontend records traces too, so that a trace starts with the click. Build it with `VITE_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, the full address for traces as the browser sees it. `/api/traces`, a path on the frontend's own host, needs no CORS. Without the variable the frontend sends nothing, and its build contains no OpenTelemetry.
+
+A trace holds everything that a click or a request caused, however late: the calls to other apps, the SQL, the events and what their handlers did, also after an event waited in the outbox or a job retried a cash move. Each run of a job has a trace of its own. Health checks have none, and neither have requests with `Accept: text/event-stream`, which is how a browser opens an [event stream](#event-streams).
 
 - **Finding a request:** every HTTP answer that belongs to a trace has its id in the `X-Trace-Id` header. The log lines of the request have it in `trace_id`, even when nothing is sent.
 - **Clients:** a request with a `traceparent` header continues the trace of its client. So a client can also choose the id, or switch off the spans of its own requests.
+- **Frontend:** a press that sends something is a trace, e.g. `load cash`, and so is the opening of a page, e.g. `open /atm/[id]`. The trace also has the requests that load the head office and the machine again after the press. All other requests, e.g. after an [event](#event-streams), start their trace in the app.
 - **Values:** the SQL in the spans has `?` instead of them. Request lines and HTTP spans have the IP address and the user agent of the client.
-- **Losses:** an app that crashes sends its traces first. One that is killed can't, and loses its running spans, the finished ones of the last 5 s and up to a minute of metrics. If the collector is away for more than a few seconds, the traces and metrics of that time are lost.
+- **Losses:** an app that crashes sends its traces first. One that is killed can't, and loses its running spans, the finished ones of the last 5 s and up to a minute of metrics. If the collector is away for more than a few seconds, the traces and metrics of that time are lost. The browser sends its spans every 5 s and when its page is hidden. If they don't arrive, e.g. because of an ad blocker, the trace lacks its start and keeps the rest.
+- **Locally:** put `VITE_OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=/api/traces` into `apps/frontend/.env`. `pnpm dev` passes this path on to a collector at `http://localhost:4318`. For a build, set the variable in the shell, because Turborepo doesn't notice a change in `.env`.
 
 The metrics cover the HTTP requests, the SQL, and Node's event loop, memory and garbage collection. These ones show work that piles up:
 
@@ -228,7 +232,43 @@ What is missing without each of them:
 | annotation and `otel_annotations` | log lines can get another service name than the traces                                                   |
 | the operators                     | log lines have no trace id, status and duration are only text, and the Errors page of Kibana stays empty |
 
-The annotation and the pod attributes are untested so far, because they need a cluster. Kibana shows its service map only with a Platinum licence.
+The traces of the browser come from outside, so they get a receiver and a pipeline of their own in the gateway collector. Anybody can send there, and in Elastic an attribute can choose the service and even the index. So the filter keeps only what the frontend sends. This also goes into the second values file:
+
+```yaml
+collectors:
+  gateway:
+    config:
+      receivers:
+        otlp/browser:
+          protocols:
+            http:
+              endpoint: ${env:OTEL_K8S_POD_IP}:4319
+              traces_url_path: /api/traces # as on the frontend's host, so the route needs no rewrite
+              max_request_body_size: 1048576
+      processors:
+        transform/browser:
+          trace_statements: # a group for each level: in a single one, all would run only for spans with events
+            - statements:
+                - keep_keys(resource.attributes, ["telemetry.sdk.language", "telemetry.sdk.name", "telemetry.sdk.version"])
+                - set(resource.attributes["service.name"], "frontend")
+            - statements:
+                - keep_keys(scope.attributes, [])
+                - set(scope.name, "frontend")
+            - statements:
+                - keep_keys(span.attributes, ["error.type", "http.request.method", "http.response.status_code", "server.address", "server.port", "url.full"])
+            - statements:
+                - keep_keys(spanevent.attributes, [])
+      service:
+        pipelines:
+          traces/browser:
+            receivers: [otlp/browser]
+            processors: [transform/browser, batch, elasticapm] # the rest as in the pipeline "traces" of Elastic's file
+            exporters: [debug, elasticapm, elasticsearch/otel]
+```
+
+The path `/api/traces` of the frontend's host, and nothing else, has to lead to port 4319 of the Service `opentelemetry-kube-stack-gateway-collector`. To check it, open the path in the browser: the collector answers 405, the frontend's host would answer with its start page. Also limit the requests per client in front of it, e.g. with a rate limiting rule in Cloudflare. A browser sends about one every 5 s while somebody uses the page, and repeats a failed one up to 4 times within 10 s.
+
+The annotation, the pod attributes and the route are untested so far, because they need a cluster. Kibana shows its service map only with a Platinum licence.
 
 ## Shutdown
 
@@ -303,7 +343,7 @@ CI uploads the code first, then the `index.html` that names it, and deletes the 
 
 ## CI and Docker
 
-CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers, and with Valkey for management. A deploy updates the k8s manifests only for the images it rebuilt. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
+CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers, and with Valkey for management. A deploy updates the k8s manifests only for the images it rebuilt. The frontend is built with the `VITE_*` variables of the CircleCI project, so a new value goes live only with the next change of the frontend. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
 
 ## Upgrade note: Compose services and Valkey
 

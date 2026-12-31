@@ -1,19 +1,17 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import AddCard from '#lib/add-card.svelte';
-  import { addAtm, addSnackMachine, getAtm, getSnackMachine } from '#lib/api.ts';
+  import { addAtm, addSnackMachine } from '#lib/api.ts';
   import AtmCard from '#lib/atm-card.svelte';
-  import { keepUpToDate, resourcesOf } from '#lib/resource.svelte.ts';
+  import { keepUpToDate } from '#lib/resource.svelte.ts';
   import SnackMachineCard from '#lib/snack-machine-card.svelte';
   import type { PageProps } from './$types';
 
   let { data }: PageProps = $props();
 
-  const headOffice = untrack(() => data.headOffice);
-  const atmOf = resourcesOf(getAtm);
-  const snackMachineOf = resourcesOf(getSnackMachine);
-  const atms = $derived(headOffice.current.atmIds.map(atmOf));
-  const snackMachines = $derived(headOffice.current.snackMachineIds.map(snackMachineOf));
+  const { headOffice, atmOf, snackMachineOf } = untrack(() => data);
+  const atms = $derived(headOffice.current.atmIds.map((id) => atmOf(id)));
+  const snackMachines = $derived(headOffice.current.snackMachineIds.map((id) => snackMachineOf(id)));
 
   keepUpToDate(headOffice, () => [...atms, ...snackMachines]);
 </script>

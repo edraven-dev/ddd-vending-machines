@@ -21,7 +21,7 @@
 
   keepUpToDate(snackMachine);
 
-  const insertMoney = async (inserted: string) => {
+  const insertMoney = async (fetch: api.Fetch, inserted: string) => {
     const counts = MONEY.map((money) => (money === inserted ? 1 : 0));
     await api.insertMoney(fetch, snackMachine.id, counts);
     snack = '';
@@ -29,14 +29,14 @@
     return `${inserted} inserted`;
   };
 
-  const buySnack = async ({ position, snackPile }: api.Slot) => {
+  const buySnack = async (fetch: api.Fetch, { position, snackPile }: api.Slot) => {
     const { moneyReturned } = await api.buySnack(fetch, snackMachine.id, position);
     snack = snackPile.snack.name;
     change = moneyReturned.amount === '¢0' ? '' : moneyReturned.amount;
     return `Take your ${snack}${change && ` and ${change} change`}`;
   };
 
-  const returnMoney = async () => {
+  const returnMoney = async (fetch: api.Fetch) => {
     const { moneyReturned } = await api.returnMoney(fetch, snackMachine.id);
     if (moneyReturned.amount === '¢0') {
       return 'No money inserted';
@@ -93,7 +93,7 @@
             class="key w-16"
             aria-label="Buy {slot.snackPile.snack.name} for {slot.snackPile.price}"
             disabled={slot.snackPile.quantity === 0}
-            onclick={() => action.run(() => buySnack(slot))}
+            onclick={() => action.run('buy snack', (fetch) => buySnack(fetch, slot))}
           >
             Buy
           </button>
@@ -106,14 +106,14 @@
       {#each MONEY as money, index (money)}
         <button
           class={['coin size-13 [--metal:var(--color-amber-700)]', 'coin size-12', 'coin size-15'][index] ?? 'banknote'}
-          onclick={() => action.queue(() => insertMoney(money))}
+          onclick={() => action.queue('insert money', (fetch) => insertMoney(fetch, money))}
         >
           <span class="sr-only">Insert</span>
           {money}
         </button>
       {/each}
     </div>
-    <button class="key" onclick={() => action.run(returnMoney)}>Return money</button>
+    <button class="key" onclick={() => action.run('return money', returnMoney)}>Return money</button>
     <div class="opening h-24 self-end" data-label="Change" aria-hidden="true">
       {#if change}
         <span
