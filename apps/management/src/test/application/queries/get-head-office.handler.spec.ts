@@ -7,7 +7,7 @@ import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
 
 describe('GetHeadOfficeHandler', () => {
-  const headOffice = new HeadOffice(Id.generate(), [], [], new Date('2026-11-14T12:00:00.000Z'));
+  const headOffice = new HeadOffice(Id.generate(), [], [], new Date(Date.now() + 60_000));
   const repository = { findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice) };
   let handler: GetHeadOfficeHandler;
 
@@ -33,6 +33,13 @@ describe('GetHeadOfficeHandler', () => {
       const id = headOffice.id;
 
       await expect(handler.execute(new GetHeadOfficeQuery(id))).rejects.toThrow(EntityNotFoundException);
+    });
+
+    it('should throw EntityNotFoundException if HeadOffice has expired', async () => {
+      const expired = new HeadOffice(Id.generate(), [], [], new Date());
+      repository.findOne.mockResolvedValueOnce(expired);
+
+      await expect(handler.execute(new GetHeadOfficeQuery(expired.id))).rejects.toThrow(EntityNotFoundException);
     });
 
     it('should return the head office it found', async () => {

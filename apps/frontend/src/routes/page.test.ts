@@ -26,7 +26,6 @@ const headOffice = (cash: string, atmIds = ['atm-0001'], snackMachineIds = ['sna
   atmIds,
   snackMachineIds,
   maxMachines: 2,
-  expiresAt: '2999-01-01T00:00:00.000Z',
 });
 const atm = (id: string, moneyInside: string) => ({
   id,

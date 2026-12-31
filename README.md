@@ -332,7 +332,7 @@ The page learns only what has changed and has to ask the app that owns it for th
 
 The frontend is a static site. Its host has to answer every path that isn't a file, e.g. `/atm/<id>`, with `index.html`.
 
-- `/` shows the head office of this browser and its machines. The first visit creates the head office, and the browser keeps only its id. When it has expired, the next visit creates a new one, and an open page does so once the old one is deleted.
+- `/` shows the head office of this browser and its machines. The first visit creates the head office, and the browser keeps only its id. An expired one answers 404, even before the hourly job deletes it. The next visit then creates a new one, and so does an open page as soon as it loads the head office again.
 - `/atm/<id>` and `/snack-machine/<id>` are the machines. They work for everybody who has the link.
 
 The sign on a machine ends with the last four characters of its id, so `grep -i` finds the machine in the logs.

@@ -2,7 +2,7 @@ import { refuse, sent, serve } from '../test/support';
 import { openHeadOffice } from './head-office';
 
 describe('openHeadOffice', () => {
-  const headOffice = (id: string, expiresAt = '2999-01-01T00:00:00.000Z') => ({ id, expiresAt });
+  const headOffice = (id: string) => ({ id });
 
   afterEach(() => {
     localStorage.clear();
@@ -33,13 +33,10 @@ describe('openHeadOffice', () => {
     expect(sent(fetchMock)).toStrictEqual([]);
   });
 
-  it.each([
-    ['is deleted', refuse(404, 'Not found')],
-    ['has expired', headOffice('head-office-1', '2000-01-01T00:00:00.000Z')],
-  ])('should create another head office when the old one %s', async (_description, answer) => {
+  it('should create another head office when the old one is gone', async () => {
     localStorage.setItem('headOfficeId', 'head-office-1');
     const fetchMock = serve({
-      'GET /api/management/head-office-1': answer,
+      'GET /api/management/head-office-1': refuse(404, 'Not found'),
       'POST /api/management': headOffice('head-office-2'),
     });
 

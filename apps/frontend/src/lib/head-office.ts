@@ -5,9 +5,7 @@ const STORAGE_KEY = 'headOfficeId';
 
 const findHeadOffice = async (fetch: Fetch, id: string): Promise<HeadOffice | null> => {
   try {
-    const headOffice = await getHeadOffice(fetch, id);
-    // An expired one still answers until the hourly job deletes it
-    return new Date(headOffice.expiresAt) > new Date() ? headOffice : null;
+    return await getHeadOffice(fetch, id);
   } catch (thrown) {
     if (isHttpError(thrown, 404)) {
       return null;

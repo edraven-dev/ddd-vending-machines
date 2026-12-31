@@ -13,7 +13,6 @@ export interface HeadOffice {
   atmIds: string[];
   snackMachineIds: string[];
   maxMachines: number;
-  expiresAt: string;
 }
 
 export interface Atm {
