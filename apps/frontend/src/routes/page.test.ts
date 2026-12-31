@@ -1,124 +1,282 @@
-import { isHttpError } from '@sveltejs/kit';
-import { loadSession, saveSession, type Session } from '../lib/session';
+import { flushSync, mount, unmount } from 'svelte';
+import { button, FakeEventSource, lost, message, refuse, sent, serve, textIn } from '../test/support';
 import type { PageLoadEvent } from './$types';
 import { load } from './+page';
+import Page from './+page.svelte';
 
-const loadEvent = (fetch: PageLoadEvent['fetch']): PageLoadEvent => ({
-  data: null,
-  depends: vi.fn<PageLoadEvent['depends']>(),
-  fetch,
-  params: {},
-  parent: () => Promise.resolve({}),
-  route: { id: '/' },
-  setHeaders: vi.fn<PageLoadEvent['setHeaders']>(),
-  tracing: { enabled: false } as PageLoadEvent['tracing'],
-  untrack: (fn) => fn(),
-  url: new URL('http://localhost/'),
+const HEAD_OFFICE = 'GET /api/management/head-office-1';
+const ATM = 'GET /api/atm/atm-0001';
+const SNACK_MACHINE = 'GET /api/snack-machine/snack-machine-0001';
+
+const headOffice = (cash: string, atmIds = ['atm-0001'], snackMachineIds = ['snack-machine-0001']) => ({
+  id: 'head-office-1',
+  balance: { amount: '¢20' },
+  cash: { amount: cash },
+  atmIds,
+  snackMachineIds,
+  maxMachines: 2,
+  expiresAt: '2999-01-01T00:00:00.000Z',
+});
+const atm = (id: string, moneyInside: string) => ({
+  id,
+  moneyInside: { amount: moneyInside },
+  moneyCharged: { amount: '¢0' },
+});
+const snackMachine = (id: string, moneyInside: string, quantity = 10) => ({
+  id,
+  moneyInside: { amount: moneyInside },
+  moneyInTransaction: { amount: '¢0' },
+  slots: [{ id: 'slot-1', position: 2, snackPile: { snack: { name: 'Soda' }, price: '$2.50', quantity } }],
 });
 
-describe('home page load', () => {
-  const session: Session = {
-    headOfficeId: 'head-office-1',
-    atmId: 'atm-1',
-    snackMachineId: 'snack-machine-1',
-    expiresAt: '2026-11-14T08:00:00.000Z',
+describe('start page', () => {
+  let answers: Record<string, unknown>;
+  let fetchMock: ReturnType<typeof serve>;
+  let page: Record<string, unknown>;
+
+  const open = async () => {
+    const data = await load({ fetch: fetchMock } as unknown as PageLoadEvent);
+    page = mount(Page, { target: document.body, props: { data, params: {} } });
+    flushSync();
   };
-  const headOffice = {
-    id: 'head-office-1',
-    atmIds: ['atm-1'],
-    snackMachineIds: ['snack-machine-1'],
-    expiresAt: '2026-11-14T08:00:00.000Z',
-  };
-  const createdHeadOffice = {
-    id: 'head-office-2',
-    atmIds: ['atm-2', 'atm-3'],
-    snackMachineIds: ['snack-machine-2', 'snack-machine-3'],
-    expiresAt: '2026-11-14T12:00:00.000Z',
-  };
-  const createdSession: Session = {
-    headOfficeId: 'head-office-2',
-    atmId: 'atm-2',
-    snackMachineId: 'snack-machine-2',
-    expiresAt: '2026-11-14T12:00:00.000Z',
-  };
+  const cards = () =>
+    [...document.querySelectorAll('article')].map((card) =>
+      ['h3', '.display'].map((part) => card.querySelector(part)?.textContent.replaceAll(/\s+/g, ' ').trim()).join(': '),
+    );
+  const headOfficeDisplays = () => textIn('section dl');
 
   beforeEach(() => {
+    localStorage.setItem('headOfficeId', 'head-office-1');
+    answers = {
+      [HEAD_OFFICE]: headOffice('$264.60'),
+      [ATM]: atm('atm-0001', '$1.00'),
+      [SNACK_MACHINE]: snackMachine('snack-machine-0001', '$3.00'),
+    };
+    fetchMock = serve(answers);
+    vi.stubGlobal('fetch', fetchMock);
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+
+  afterEach(async () => {
+    await unmount(page);
+    vi.unstubAllGlobals();
     localStorage.clear();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
+  it('should open at once and show each machine when its state arrives', async () => {
+    const slow = Promise.withResolvers<unknown>();
+    answers[ATM] = slow.promise;
+
+    await open();
+
+    expect(headOfficeDisplays()).toBe('Balance from ATM fees ¢20 Cash for the ATMs $264.60');
+    await vi.waitFor(() =>
+      expect(cards()).toStrictEqual(['ATM 0001: Please wait...', 'Snack machine 0001: Money inside $3.00']),
+    );
+    slow.resolve(atm('atm-0001', '$1.00'));
+    await vi.waitFor(() => expect(cards()[0]).toBe('ATM 0001: Money inside $1.00'));
   });
 
-  it('should return the head office of the stored session', async () => {
-    saveSession(session);
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(headOffice));
+  it('should show only the machine that cannot be loaded as out of order', async () => {
+    answers[ATM] = lost;
 
-    await expect(load(loadEvent(fetchMock))).resolves.toStrictEqual({ headOffice });
-    expect(fetchMock.mock.calls).toStrictEqual([['/api/management/head-office-1']]);
-    expect(loadSession()).toStrictEqual(session);
+    await open();
+
+    await vi.waitFor(() =>
+      expect(cards()).toStrictEqual(['ATM 0001: Out of order', 'Snack machine 0001: Money inside $3.00']),
+    );
   });
 
-  it('should start a session with the first atm and snack machine when none is stored', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(createdHeadOffice));
+  it('should show what changes in the head office and its machines', async () => {
+    await open();
+    expect(FakeEventSource.last.url).toMatch(/=head-office-1,atm-0001,snack-machine-0001$/);
 
-    await expect(load(loadEvent(fetchMock))).resolves.toStrictEqual({ headOffice: createdHeadOffice });
-    expect(fetchMock.mock.calls).toStrictEqual([['/api/management', { method: 'POST' }]]);
-    expect(loadSession()).toStrictEqual(createdSession);
+    answers[HEAD_OFFICE] = headOffice('¢0');
+    answers[ATM] = atm('atm-0001', '$265.60');
+    answers[SNACK_MACHINE] = snackMachine('snack-machine-0001', '$5.50', 9);
+    for (const id of ['head-office-1', 'atm-0001', 'snack-machine-0001']) {
+      FakeEventSource.last.tell(id);
+    }
+
+    await vi.waitFor(() =>
+      expect(cards()).toStrictEqual(['ATM 0001: Money inside $265.60', 'Snack machine 0001: Money inside $5.50']),
+    );
+    expect(headOfficeDisplays()).toContain('Cash for the ATMs ¢0');
+    expect(document.body.textContent).toContain('9 left');
   });
 
-  it('should start a new session when the stored one has expired', async () => {
-    saveSession({ ...session, expiresAt: '2026-11-13T12:00:00.000Z' });
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(createdHeadOffice));
+  it('should show the head office as out of order when it cannot be loaded again', async () => {
+    await open();
+    answers[HEAD_OFFICE] = refuse(502, 'Bad Gateway');
 
-    await expect(load(loadEvent(fetchMock))).resolves.toStrictEqual({ headOffice: createdHeadOffice });
-    expect(fetchMock.mock.calls).toStrictEqual([['/api/management', { method: 'POST' }]]);
-    expect(loadSession()).toStrictEqual(createdSession);
+    FakeEventSource.last.tell('head-office-1');
+
+    await vi.waitFor(() =>
+      expect(headOfficeDisplays()).toBe('Balance from ATM fees Out of order Cash for the ATMs Out of order'),
+    );
   });
 
-  it('should start a new session when the head office of the stored one is gone', async () => {
-    saveSession(session);
-    const fetchMock = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response(null, { status: 404 }))
-      .mockResolvedValueOnce(Response.json(createdHeadOffice));
+  it.each([
+    {
+      name: 'ATM',
+      path: 'add-atm',
+      id: 'atm-0002',
+      full: headOffice('$264.60', ['atm-0001', 'atm-0002']),
+      state: { 'GET /api/atm/atm-0002': atm('atm-0002', '$22.00') },
+      other: 'snack machine',
+    },
+    {
+      name: 'snack machine',
+      path: 'add-snack-machine',
+      id: 'snack-machine-0002',
+      full: headOffice('$264.60', ['atm-0001'], ['snack-machine-0001', 'snack-machine-0002']),
+      state: { 'GET /api/snack-machine/snack-machine-0002': snackMachine('snack-machine-0002', '$22.00') },
+      other: 'ATM',
+    },
+  ])(
+    'should add a $name and take the empty place away at the limit',
+    async ({ name, path, id, full, state, other }) => {
+      await open();
+      answers[`POST /api/management/head-office-1/${path}`] = () => {
+        Object.assign(answers, state, { [HEAD_OFFICE]: full });
+        return { id };
+      };
 
-    await expect(load(loadEvent(fetchMock))).resolves.toStrictEqual({ headOffice: createdHeadOffice });
-    expect(fetchMock.mock.calls).toStrictEqual([
-      ['/api/management/head-office-1'],
-      ['/api/management', { method: 'POST' }],
+      button(`Add ${name}`).click();
+
+      await vi.waitFor(() => expect(cards()).toHaveLength(3));
+      expect(cards().join(', ').toLowerCase()).toContain(`${name} 0002: `.toLowerCase());
+      await vi.waitFor(() => expect(document.body.textContent).toContain('$22.00'));
+      expect(FakeEventSource.last.url).toContain(id);
+      expect(() => button(`Add ${name}`)).toThrow('there should be');
+      expect(button(`Add ${other}`)).toBeDefined();
+    },
+  );
+
+  it('should say what was added while there are places left', async () => {
+    answers[HEAD_OFFICE] = headOffice('$264.60', []);
+    await open();
+    answers['POST /api/management/head-office-1/add-atm'] = { id: 'atm-0001' };
+
+    button('Add ATM').click();
+
+    await vi.waitFor(() => expect(message('Add ATM')).toBe('Added ATM 0001'));
+  });
+
+  it('should say why nothing was added', async () => {
+    await open();
+    answers['POST /api/management/head-office-1/add-atm'] = refuse(400, 'The head office has expired');
+
+    button('Add ATM').click();
+
+    await vi.waitFor(() => expect(message('Add ATM')).toBe('The head office has expired'));
+  });
+
+  describe.each([
+    {
+      move: 'Load cash into ATM 0001',
+      path: 'load-cash-to-atm/atm-0001',
+      after: { [HEAD_OFFICE]: headOffice('¢0'), [ATM]: atm('atm-0001', '$9.00') },
+      done: 'loaded',
+    },
+    {
+      move: 'Unload cash from Snack machine 0001',
+      path: 'unload-cash-from-snack-machine/snack-machine-0001',
+      after: { [HEAD_OFFICE]: headOffice('¢0'), [SNACK_MACHINE]: snackMachine('snack-machine-0001', '$9.00') },
+      done: 'unloaded',
+    },
+  ])('$move', ({ move, path, after, done }) => {
+    it.each([
+      ['the cash that moved', { cashMoved: { amount: '$528.20' } }, `$528.20 ${done}`],
+      [
+        'why it failed',
+        refuse(400, 'Cannot unload money during transaction'),
+        'Cannot unload money during transaction',
+      ],
+    ])('should show %s and the new amounts', async (_description, answer, text) => {
+      await open();
+      await vi.waitFor(() => expect(button(move).disabled).toBe(false));
+      answers[`POST /api/management/head-office-1/${path}`] = () => {
+        Object.assign(answers, after);
+        return answer;
+      };
+
+      button(move).click();
+
+      await vi.waitFor(() => expect(message(move)).toBe(text));
+      await vi.waitFor(() => expect(document.body.textContent).toContain('$9.00'));
+      expect(headOfficeDisplays()).toContain('Cash for the ATMs ¢0');
+    });
+
+    it('should say that the cash is on its way until it arrives', async () => {
+      await open();
+      await vi.waitFor(() => expect(button(move).disabled).toBe(false));
+      answers[`POST /api/management/head-office-1/${path}`] = () => {
+        answers[HEAD_OFFICE] = after[HEAD_OFFICE];
+        return { cashMoved: null };
+      };
+
+      button(move).click();
+
+      await vi.waitFor(() => expect(headOfficeDisplays()).toContain('Cash for the ATMs ¢0'));
+      expect(message(move)).toBe('The cash is on its way');
+      Object.assign(answers, after);
+      FakeEventSource.last.emit('open');
+      await vi.waitFor(() => expect(document.body.textContent).toContain('$9.00'));
+      expect(message(move)).toBe('');
+    });
+  });
+
+  it('should offer no cash move that cannot move anything', async () => {
+    answers[HEAD_OFFICE] = headOffice('¢0');
+    answers[SNACK_MACHINE] = snackMachine('snack-machine-0001', '¢0');
+
+    await open();
+
+    await vi.waitFor(() =>
+      expect(cards()).toStrictEqual([expect.stringContaining('$1.00'), expect.stringContaining('¢0')]),
+    );
+    expect(button('Unload cash from Snack machine 0001').disabled).toBe(true);
+    expect(button('Load cash into ATM 0001').disabled).toBe(true);
+  });
+
+  it('should offer nothing at a machine that is unknown or out of order, except to open it', async () => {
+    const enabled = () => [...document.querySelectorAll<HTMLButtonElement>('article button:enabled')].length;
+    await open();
+    expect(enabled()).toBe(0);
+    await vi.waitFor(() => expect(enabled()).toBe(3));
+
+    Object.assign(answers, { [ATM]: lost, [SNACK_MACHINE]: lost });
+    FakeEventSource.last.emit('open');
+
+    await vi.waitFor(() => expect(enabled()).toBe(0));
+  });
+
+  it('should load snacks into the position of the slot', async () => {
+    await open();
+    await vi.waitFor(() => expect(cards()[1]).toContain('$3.00'));
+    answers['PATCH /api/snack-machine/snack-machine-0001/load-snacks'] = () => {
+      answers[SNACK_MACHINE] = snackMachine('snack-machine-0001', '$3.00', 20);
+      return null;
+    };
+
+    button('Load 10 Soda into Snack machine 0001').click();
+
+    await vi.waitFor(() => expect(message('Load 10 Soda into Snack machine 0001')).toBe('10 Soda loaded'));
+    await vi.waitFor(() => expect(document.body.textContent).toContain('20 left'));
+    expect(sent(fetchMock)).toStrictEqual([
+      'PATCH /api/snack-machine/snack-machine-0001/load-snacks {"position":2,"quantity":10}',
     ]);
-    expect(loadSession()).toStrictEqual(createdSession);
   });
 
-  it('should fail with the status of a failed head office lookup and keep the session', async () => {
-    saveSession(session);
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 500 }));
+  it('should count every press on "Load 10"', async () => {
+    answers['PATCH /api/snack-machine/snack-machine-0001/load-snacks'] = null;
+    await open();
+    await vi.waitFor(() => expect(document.body.textContent).toContain('10 left'));
 
-    const thrown = await load(loadEvent(fetchMock)).catch((caught: unknown) => caught);
+    button('Load 10 Soda into Snack machine 0001').click();
+    button('Load 10 Soda into Snack machine 0001').click();
 
-    expect(isHttpError(thrown, 500)).toBe(true);
-    expect(fetchMock.mock.calls).toStrictEqual([['/api/management/head-office-1']]);
-    expect(loadSession()).toStrictEqual(session);
-  });
-
-  it('should fail with the status of a failed session start and store nothing', async () => {
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 503 }));
-
-    const thrown = await load(loadEvent(fetchMock)).catch((caught: unknown) => caught);
-
-    expect(isHttpError(thrown, 503)).toBe(true);
-    expect(localStorage.getItem('session')).toBeNull();
-  });
-
-  it('should remove the legacy head office id', async () => {
-    localStorage.setItem('id', 'head-office-0');
-    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(createdHeadOffice));
-
-    await load(loadEvent(fetchMock));
-
-    expect(localStorage.getItem('id')).toBeNull();
+    await vi.waitFor(() => expect(sent(fetchMock)).toHaveLength(2));
   });
 });

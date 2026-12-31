@@ -86,6 +86,7 @@
     "@nestjs/testing": "catalog:",
     "@opentelemetry/sdk-metrics": "catalog:",
     "@oxc-node/core": "catalog:",
+    "@types/express": "catalog:",
     "@types/node": "catalog:",
     "@types/supertest": "catalog:",
     "@vitest/coverage-v8": "catalog:",

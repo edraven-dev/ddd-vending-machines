@@ -137,8 +137,10 @@ jobs:
           name: Build frontend and upload
           command: |
             pnpm turbo run build --filter=frontend
-            aws s3 rm s3://ddd-vending-machines<%= branch === 'master' ? '-prod' : '-dev' %>/ --recursive --endpoint-url=$AWS_ENDPOINT_URL
-            aws s3 cp ./apps/frontend/build s3://ddd-vending-machines<%= branch === 'master' ? '-prod' : '-dev' %>/ --recursive --endpoint-url=$AWS_ENDPOINT_URL
+            # index.html after the code that it names, and the old code last, so that the site stays up
+            aws s3 cp ./apps/frontend/build s3://ddd-vending-machines<%= branch === 'master' ? '-prod' : '-dev' %>/ --recursive --exclude index.html --endpoint-url=$AWS_ENDPOINT_URL
+            aws s3 cp ./apps/frontend/build/index.html s3://ddd-vending-machines<%= branch === 'master' ? '-prod' : '-dev' %>/ --endpoint-url=$AWS_ENDPOINT_URL
+            aws s3 sync ./apps/frontend/build s3://ddd-vending-machines<%= branch === 'master' ? '-prod' : '-dev' %>/ --delete --endpoint-url=$AWS_ENDPOINT_URL
     <% }}} if ((branch === 'develop' || branch === 'master') && buildable_projects.length) { %>
   push-git-tag:
     <<: *defaults

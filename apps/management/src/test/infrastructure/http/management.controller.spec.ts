@@ -1,6 +1,7 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
-import { Id } from '@vending-machines/shared';
+import { Id, Money } from '@vending-machines/shared';
+import type { Response } from 'express';
 import { AddAtmCommand } from '../../../application/commands/add-atm.command';
 import { AddSnackMachineCommand } from '../../../application/commands/add-snack-machine.command';
 import { CreateHeadOfficeCommand } from '../../../application/commands/create-head-office.command';
@@ -16,6 +17,7 @@ describe('ManagementController', () => {
   const queryBus = {
     execute: vi.fn<() => Promise<HeadOffice>>(async () => new HeadOffice(Id.generate(), [], [], new Date())),
   };
+  const response = { status: vi.fn<Response['status']>() } as unknown as Response;
   let controller: ManagementController;
 
   beforeAll(async () => {
@@ -90,44 +92,32 @@ describe('ManagementController', () => {
   });
 
   describe('#loadCashToAtm', () => {
-    it('should execute LoadCashToAtmCommand with the head office id and the ATM id', async () => {
+    it('should execute LoadCashToAtmCommand and return the cash that was moved', async () => {
       const id = Id.generate();
       const atmId = Id.generate();
+      commandBus.execute.mockResolvedValueOnce(Money.Dollar);
 
-      await controller.loadCashToAtm(id, atmId);
+      await expect(controller.loadCashToAtm(id, atmId, response)).resolves.toEqual({ cashMoved: { amount: '$1.00' } });
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([new LoadCashToAtmCommand(id, atmId)]);
-    });
-
-    it('should execute GetHeadOfficeQuery after the command', async () => {
-      const id = Id.generate();
-
-      await controller.loadCashToAtm(id, Id.generate());
-
-      expect(queryBus.execute.mock.lastCall).toStrictEqual([new GetHeadOfficeQuery(id)]);
-      expect(commandBus.execute.mock.invocationCallOrder[0]).toBeLessThan(queryBus.execute.mock.invocationCallOrder[0]);
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 
   describe('#unloadCashFromSnackMachine', () => {
-    it('should execute UnloadCashFromSnackMachineCommand with the head office id and the snack machine id', async () => {
+    it('should execute UnloadCashFromSnackMachineCommand and return the cash that was moved', async () => {
       const id = Id.generate();
       const snackMachineId = Id.generate();
+      commandBus.execute.mockResolvedValueOnce(Money.Dollar);
 
-      await controller.unloadCashFromSnackMachine(id, snackMachineId);
+      await expect(controller.unloadCashFromSnackMachine(id, snackMachineId, response)).resolves.toEqual({
+        cashMoved: { amount: '$1.00' },
+      });
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([
         new UnloadCashFromSnackMachineCommand(id, snackMachineId),
       ]);
-    });
-
-    it('should execute GetHeadOfficeQuery after the command', async () => {
-      const id = Id.generate();
-
-      await controller.unloadCashFromSnackMachine(id, Id.generate());
-
-      expect(queryBus.execute.mock.lastCall).toStrictEqual([new GetHeadOfficeQuery(id)]);
-      expect(commandBus.execute.mock.invocationCallOrder[0]).toBeLessThan(queryBus.execute.mock.invocationCallOrder[0]);
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 });

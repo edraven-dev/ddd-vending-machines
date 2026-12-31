@@ -39,16 +39,11 @@ describe('AtmController', () => {
   });
 
   describe('#takeMoney', () => {
-    it('should execute ReturnMoneyCommand', async () => {
+    it('should execute TakeMoneyCommand and nothing that could fail after it', async () => {
       await controller.takeMoney({ amount: new Currency(1) }, id);
 
       expect(commandBus.execute).toHaveBeenCalledWith(new TakeMoneyCommand(id, new Currency(1)));
-    });
-
-    it('should execute GetAtmQuery', async () => {
-      await controller.takeMoney({ amount: new Currency(1) }, id);
-
-      expect(queryBus.execute).toHaveBeenCalledWith(new GetAtmQuery(id));
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 });

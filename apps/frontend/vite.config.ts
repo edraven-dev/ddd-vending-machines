@@ -37,6 +37,8 @@ export default defineConfig({
     // SvelteKit 3 no longer reads svelte.config.js: Kit options and vite-plugin-svelte options go here
     sveltekit({
       adapter: adapter({ fallback: 'index.html' }),
+      // Saves a round trip on the first visit
+      output: { bundleStrategy: 'single' },
       preprocess: vitePreprocess(),
     }),
     tailwindcss(),

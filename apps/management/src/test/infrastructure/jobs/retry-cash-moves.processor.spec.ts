@@ -38,7 +38,7 @@ describe('RetryCashMovesProcessor', () => {
   const cashMovesService = {
     findStale: vi.fn<CashMovesService['findStale']>(async () => moves),
     claim: vi.fn<CashMovesService['claim']>(async (id) => claimed.find((move) => move.id.equals(id)) ?? null),
-    run: vi.fn<CashMovesService['run']>(async () => undefined),
+    run: vi.fn<CashMovesService['run']>(async () => Money.None),
   };
   const findRow = vi.fn<
     (entity: typeof CashMoveEntity, where: { id: string }) => Promise<Pick<CashMoveEntity, 'traceContext'> | null>
@@ -76,6 +76,7 @@ describe('RetryCashMovesProcessor', () => {
       vi.useFakeTimers({ now, toFake: ['Date'] });
       cashMovesService.run.mockImplementation(async () => {
         vi.advanceTimersByTime(60_000);
+        return Money.None;
       });
 
       await processor.process();
@@ -95,6 +96,7 @@ describe('RetryCashMovesProcessor', () => {
         steps.push(`start ${move.id.value}`);
         await Promise.resolve();
         steps.push(`end ${move.id.value}`);
+        return Money.None;
       });
 
       await processor.process();
@@ -111,6 +113,7 @@ describe('RetryCashMovesProcessor', () => {
       const ranIn: (string | undefined)[] = [];
       cashMovesService.run.mockImplementation(async () => {
         ranIn.push(trace.getActiveSpan()?.spanContext().traceId);
+        return Money.None;
       });
 
       await processor.process();
@@ -197,6 +200,7 @@ describe('RetryCashMovesProcessor', () => {
       cashMovesService.run.mockImplementationOnce(async () => {
         processor.worker.emit('closing', 'closing queue');
         await Promise.resolve();
+        return Money.None;
       });
 
       await processor.process();

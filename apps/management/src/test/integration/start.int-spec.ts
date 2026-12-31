@@ -135,7 +135,7 @@ describe('The built app once it runs', () => {
             method: 'POST',
           },
         );
-        expect(response.status).toBe(503);
+        expect(response.status).toBe(202);
         traceId = response.headers.get('X-Trace-Id');
         // The job leaves a move alone for 30 s after each attempt
         await orm.em.fork().nativeUpdate(CashMoveEntity, { headOffice: id }, { lastAttemptAt: new Date(0) });

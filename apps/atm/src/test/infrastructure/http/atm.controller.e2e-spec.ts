@@ -81,12 +81,11 @@ describe('AtmController - e2e', () => {
   });
 
   describe('POST /:id/take-money', () => {
-    it('should return 200 OK', () => {
+    it('should return 204 NO CONTENT', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/take-money`)
         .send({ amount: '20' })
-        .expect(HttpStatus.OK)
-        .expect(atmBody);
+        .expect(HttpStatus.NO_CONTENT);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {

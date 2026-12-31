@@ -1,4 +1,4 @@
-import { GatewayTimeoutException, ServiceUnavailableException } from '@nestjs/common';
+import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
@@ -79,6 +79,8 @@ describe('CashMovesService', () => {
     }),
   };
 
+  const logger = { warn: vi.fn<Logger['warn']>() };
+
   const theAtmFails = (error: unknown): void => {
     atmGateway.loadMoney.mockImplementationOnce(async () => {
       calls.push(`load the atm ${where()}`);
@@ -117,6 +119,7 @@ describe('CashMovesService', () => {
         { provide: CashMoveRepository, useValue: cashMoveRepository },
         { provide: AtmGateway, useValue: atmGateway },
         { provide: SnackMachineGateway, useValue: snackMachineGateway },
+        { provide: Logger, useValue: logger },
       ],
     }).compile();
 
@@ -270,7 +273,7 @@ describe('CashMovesService', () => {
         const move = aLoadMove();
         storedMove = storedCopyOf(move);
 
-        await service.run(move);
+        await expect(service.run(move)).resolves.toStrictEqual(move.money);
 
         expect(calls).toStrictEqual([
           'load the atm outside a transaction',
@@ -361,7 +364,7 @@ describe('CashMovesService', () => {
         const move = anUnloadMove();
         storedMove = storedCopyOf(move);
 
-        await service.run(move);
+        await expect(service.run(move)).resolves.toStrictEqual(new Money(0, 0, 0, 1, 1, 0));
 
         expect(calls).toStrictEqual([
           'unload the snack machine outside a transaction',
@@ -545,6 +548,49 @@ describe('CashMovesService', () => {
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
       expect(headOfficeRepository.save).not.toHaveBeenCalled();
       expect(transactional).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('#runNow', () => {
+    it.each([
+      { name: 'loaded into the atm', aMove: aLoadMove, moved: new Money(1, 2, 3, 4, 5, 6) },
+      { name: 'taken out of the snack machine', aMove: anUnloadMove, moved: new Money(0, 0, 0, 1, 1, 0) },
+    ])('should return the money that was $name', async ({ aMove, moved }) => {
+      await expect(service.runNow(aMove())).resolves.toStrictEqual(moved);
+    });
+
+    it('should return null and log why when the atm does not answer, because the move is retried', async () => {
+      const move = aLoadMove();
+      storedMove = storedCopyOf(move);
+      theAtmFails(new ServiceUnavailableException());
+
+      await expect(service.runNow(move)).resolves.toBeNull();
+
+      expect(cashMoveRepository.delete).not.toHaveBeenCalled();
+      expect(logger.warn.mock.calls).toStrictEqual([
+        [
+          `Cash move ${move.id.value} (load-to-atm, head office ${move.headOfficeId.value}, machine ${move.machineId.value}) goes on in the background: ServiceUnavailableException: Service Unavailable`,
+        ],
+      ]);
+    });
+
+    it('should return null when the cash has moved but the move could not be ended', async () => {
+      const move = anUnloadMove();
+      storedMove = storedCopyOf(move);
+      cashMoveRepository.delete.mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
+
+      await expect(service.runNow(move)).resolves.toBeNull();
+    });
+
+    it.each([
+      new EntityNotFoundException('Atm with id 1 not found'),
+      new InvalidOperationException('Money cannot be negative'),
+    ])('should rethrow the refusal of the atm: $message', async (error) => {
+      theAtmFails(error);
+
+      await expect(service.runNow(aLoadMove())).rejects.toBe(error);
+
+      expect(logger.warn).not.toHaveBeenCalled();
     });
   });
 

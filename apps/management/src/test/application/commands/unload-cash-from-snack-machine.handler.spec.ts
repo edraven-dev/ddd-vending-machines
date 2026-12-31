@@ -1,4 +1,3 @@
-import { GatewayTimeoutException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
@@ -21,7 +20,7 @@ describe('UnloadCashFromSnackMachineHandler', () => {
   );
   const cashMovesService = {
     startUnloadFromSnackMachine: vi.fn<CashMovesService['startUnloadFromSnackMachine']>(async () => move),
-    run: vi.fn<CashMovesService['run']>(async () => undefined),
+    runNow: vi.fn<CashMovesService['runNow']>(async () => Money.Dollar),
   };
   let handler: UnloadCashFromSnackMachineHandler;
 
@@ -42,22 +41,18 @@ describe('UnloadCashFromSnackMachineHandler', () => {
       await handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
 
       expect(cashMovesService.startUnloadFromSnackMachine.mock.calls).toStrictEqual([[headOfficeId, snackMachineId]]);
-      expect(cashMovesService.run.mock.calls).toStrictEqual([[move]]);
+      expect(cashMovesService.runNow.mock.calls).toStrictEqual([[move]]);
       expect(cashMovesService.startUnloadFromSnackMachine.mock.invocationCallOrder[0]).toBeLessThan(
-        cashMovesService.run.mock.invocationCallOrder[0],
+        cashMovesService.runNow.mock.invocationCallOrder[0],
       );
     });
 
-    it('should wait until the move has run', async () => {
-      let ran = false;
-      cashMovesService.run.mockImplementationOnce(async () => {
-        await Promise.resolve();
-        ran = true;
-      });
+    it.each([Money.Dollar, null])('should return what became of the move: %o', async (moved) => {
+      cashMovesService.runNow.mockResolvedValueOnce(moved);
 
-      await handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId));
-
-      expect(ran).toBe(true);
+      await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId))).resolves.toBe(
+        moved,
+      );
     });
 
     it('should rethrow the error of the start and run nothing', async () => {
@@ -68,12 +63,12 @@ describe('UnloadCashFromSnackMachineHandler', () => {
         error,
       );
 
-      expect(cashMovesService.run).not.toHaveBeenCalled();
+      expect(cashMovesService.runNow).not.toHaveBeenCalled();
     });
 
     it('should rethrow the error of the run unchanged', async () => {
-      const error = new GatewayTimeoutException();
-      cashMovesService.run.mockRejectedValueOnce(error);
+      const error = new EntityNotFoundException('Snack machine not found');
+      cashMovesService.runNow.mockRejectedValueOnce(error);
 
       await expect(handler.execute(new UnloadCashFromSnackMachineCommand(headOfficeId, snackMachineId))).rejects.toBe(
         error,
