@@ -11,7 +11,7 @@ describe('BullConfig', () => {
     const config = new ConfigService<ManagementEnv, true>(managementEnv.parse({ NODE_ENV: nodeEnv }));
 
     expect(new BullConfig(config, new Logger()).createSharedConfiguration()).toStrictEqual({
-      connection: { host: 'localhost', port: 6_379, db },
+      connection: { host: 'localhost', port: 6_379, db, socketTimeout: 15_000 },
     });
   });
 });

@@ -555,6 +555,28 @@ describe('Relaying the outbox to RabbitMQ', () => {
       await expect(failedAttemptsBeforeRecovery()).resolves.toBeGreaterThanOrEqual(2);
       expect(relayWarnings()).toHaveLength(1);
     });
+
+    it('should go on once the connection to a Postgres that is gone without a word has been closed', async () => {
+      const databaseProxy = await startProxy(env.DB_HOST, env.DB_PORT);
+      const limits = databaseLimits(config, Logger);
+      const app = await start({
+        database: {
+          host: '127.0.0.1',
+          port: databaseProxy.port,
+          driverOptions: { ...limits, stream: () => limits.stream().setTimeout(500) },
+        },
+      });
+      await bindQueue('q.relay.silent-database');
+
+      databaseProxy.silence();
+
+      await vi.waitFor(() => expect(recoveries()).toStrictEqual([1]), { timeout: 5_000 });
+      expect(relayWarnings()).toStrictEqual([
+        [expect.stringContaining('Postgres has not answered for'), OutboxRelay.name],
+      ]);
+      await app.record([moneyLoaded()]);
+      await messagesIn('q.relay.silent-database', 1);
+    });
   });
 
   describe('running two relays on one database', () => {

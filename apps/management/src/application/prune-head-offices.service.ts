@@ -1,8 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { CommandBus } from '@nestjs/cqrs';
 import { UnitOfWork } from '@vending-machines/shared/application';
+import type { HeadOffice } from '../domain/head-office';
 import { HeadOfficeRepository } from '../domain/head-office.repository';
 import { DeleteHeadOfficeCommand } from './commands/delete-head-office.command';
+
+// Each deletion takes a connection to Postgres and one to each machine
+const BATCH_SIZE = 10;
 
 @Injectable()
 export class PruneHeadOfficesService {
@@ -13,8 +17,14 @@ export class PruneHeadOfficesService {
     private readonly logger: Logger,
   ) {}
 
-  async pruneExpired(): Promise<void> {
+  async pruneExpired(isClosing: () => boolean): Promise<void> {
     const headOffices = await this.unitOfWork.run(async () => this.headOfficeRepository.findExpired(new Date()));
+    for (let start = 0; start < headOffices.length && !isClosing(); start += BATCH_SIZE) {
+      await this.prune(headOffices.slice(start, start + BATCH_SIZE));
+    }
+  }
+
+  private async prune(headOffices: HeadOffice[]): Promise<void> {
     const results = await Promise.allSettled(
       headOffices.map((headOffice) => this.commandBus.execute(new DeleteHeadOfficeCommand(headOffice.id))),
     );

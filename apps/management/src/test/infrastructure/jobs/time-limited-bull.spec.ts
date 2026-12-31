@@ -31,11 +31,6 @@ import {
 } from '../../../infrastructure/jobs/time-limited-bull';
 import { ManagementModule } from '../../../management.module';
 
-vi.mock('@nestjs/microservices', async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  ClientProxyFactory: { create: () => ({ getService: () => ({}) }) },
-}));
-
 const providedByDatabaseModule: unknown[] = [
   UnitOfWork,
   HeadOfficeRepository,

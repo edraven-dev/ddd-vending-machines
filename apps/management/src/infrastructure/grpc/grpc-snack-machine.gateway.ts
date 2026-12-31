@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
-import { ClientProxyFactory, Transport } from '@nestjs/microservices';
 import { ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
 import type { CoinsAndNotes, Id } from '@vending-machines/shared';
@@ -7,6 +6,7 @@ import { join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
 import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import type { ManagementEnv } from '../../config/management.env';
+import { connectPerCall } from './grpc-connection';
 import { withDeadline } from './grpc-deadline';
 import { mapGrpcErrors } from './map-grpc-errors';
 
@@ -48,13 +48,16 @@ export const SnackMachineGatewayProvider: Provider = {
 export const SnackMachineProtoServiceProvider: Provider = {
   provide: SNACK_MACHINE_PROTO_SERVICE,
   inject: [ConfigService],
-  useFactory: (config: ConfigService<ManagementEnv, true>) =>
-    ClientProxyFactory.create({
-      transport: Transport.GRPC,
-      options: {
-        package: 'snack_machine',
-        protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
-        url: config.get('SNACK_MACHINE_GRPC_URL', { infer: true }),
-      },
-    }).getService<SnackMachineProtoService>('SnackMachineProtoService'),
+  useFactory: (config: ConfigService<ManagementEnv, true>): SnackMachineProtoService => {
+    const connect = connectPerCall<SnackMachineProtoService>('SnackMachineProtoService', {
+      package: 'snack_machine',
+      protoPath: join(import.meta.dirname, 'assets/snack-machine/snack-machine.proto'),
+      url: config.get('SNACK_MACHINE_GRPC_URL', { infer: true }),
+    });
+    return {
+      unloadMoney: (...args) => connect((snackMachine) => snackMachine.unloadMoney(...args)),
+      createSnackMachine: (...args) => connect((snackMachine) => snackMachine.createSnackMachine(...args)),
+      deleteSnackMachine: (...args) => connect((snackMachine) => snackMachine.deleteSnackMachine(...args)),
+    };
+  },
 };

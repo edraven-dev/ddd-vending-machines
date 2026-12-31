@@ -1,6 +1,9 @@
+import { MikroORM } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { ConfigService, type SharedEnv } from '@vending-machines/config';
+import { once } from 'node:events';
 import { databaseLimits } from '../lib/database/database-limits';
+import { runMigrations } from '../lib/database/run-migrations';
 
 describe('databaseLimits', () => {
   const limits = databaseLimits(
@@ -22,8 +25,41 @@ describe('databaseLimits', () => {
     expect(limits).toEqual({
       connectionTimeoutMillis: 100,
       options: '-c lock_timeout=200 -c statement_timeout=300 -c transaction_timeout=400',
+      stream: expect.any(Function),
       onPoolCreated: expect.any(Function),
     });
+  });
+
+  it('should close a connection that has been silent for 30 s longer than the transaction limit', async () => {
+    const socket = limits.stream();
+    expect(socket.timeout).toBe(30_400);
+
+    const closed = once(socket, 'close');
+    socket.emit('timeout');
+
+    await expect(closed).rejects.toThrow('Postgres has not answered for 30400 ms');
+  });
+
+  it.each([
+    { outcome: 'succeeded', migrate: () => Promise.resolve() },
+    { outcome: 'failed', migrate: () => Promise.reject(new Error('syntax error')) },
+  ])('should keep a silent connection while migrations run, but not once they have $outcome', async ({ migrate }) => {
+    const socket = limits.stream();
+    socket.on('error', () => undefined);
+    let closedMeanwhile: boolean | undefined;
+    const transactional = (): Promise<void> => {
+      socket.emit('timeout');
+      closedMeanwhile = socket.destroyed;
+      return migrate();
+    };
+    const em = { fork: () => ({ setSessionContext: () => undefined, transactional }) };
+    const orm: MikroORM = Object.setPrototypeOf({ em }, MikroORM.prototype);
+
+    await Promise.allSettled([runMigrations(orm)]);
+    socket.emit('timeout');
+
+    expect(closedMeanwhile).toBe(false);
+    expect(socket.destroyed).toBe(true);
   });
 
   it('should close a pool as usual when its queries end', async () => {
