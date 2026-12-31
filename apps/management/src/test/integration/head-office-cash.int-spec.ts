@@ -2,7 +2,8 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
-import { AggregateType, MoneyTakenEvent } from '@vending-machines/events';
+import { AggregateType, EventType, MoneyTakenEvent } from '@vending-machines/events';
+import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
@@ -214,6 +215,13 @@ describe('Head-office cash moves against PostgreSQL', () => {
       aggregateType: AggregateType.Atm,
       payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee },
     });
+
+  const query = () => inRequest(() => getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId)));
+
+  const cashOnItsWay = async () => (await query()).cashMoves.map(({ machineId }) => machineId.value);
+
+  const stagedEvents = async () =>
+    (await orm.em.fork().find(OutboxEntity, {}, { orderBy: { position: 'asc' } })).map(({ eventType }) => eventType);
 
   const loadCashToAtm = (id = atmId) => loadCash.execute(new LoadCashToAtmCommand(headOfficeId, id));
 
@@ -676,7 +684,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await Promise.race([held.started, load]);
 
       const start = performance.now();
-      const headOffice = await inRequest(async () => getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId)));
+      const { headOffice } = await query();
       const elapsed = performance.now() - start;
       held.release();
       await load;
@@ -688,15 +696,84 @@ describe('Head-office cash moves against PostgreSQL', () => {
     it('should move the cash within a request and let the query of that request see the result', async () => {
       snackMachineGateway.unloadMoney.mockImplementationOnce(async () => [0, 0, 0, 0, 1, 0]);
 
-      const headOffice = await inRequest(async () => {
+      const { headOffice, cashMoves } = await inRequest(async () => {
         await loadCashToAtm();
         await unloadCashFromSnackMachine();
         return getHeadOffice.execute(new GetHeadOfficeQuery(headOfficeId));
       });
 
       expect(headOffice.cash).toStrictEqual(Money.FiveDollar);
+      expect(cashMoves).toStrictEqual([]);
       const { cash } = await storedHeadOffice();
       expect(cash).toStrictEqual(Money.FiveDollar);
+    });
+  });
+
+  describe('telling the pages', () => {
+    const { MoneyLoaded, MoneyUnloaded, CashMoveStarted, CashMoveEnded } = EventType;
+
+    it('should name the atm from the start of a load until its end', async () => {
+      const held = holdNextLoadMoney();
+      const load = inBackground(loadCashToAtm());
+      await Promise.race([held.started, load]);
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([atmId.value]);
+      await expect(stagedEvents()).resolves.toStrictEqual([MoneyUnloaded, CashMoveStarted]);
+      held.release();
+      await load;
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([]);
+      await expect(stagedEvents()).resolves.toStrictEqual([MoneyUnloaded, CashMoveStarted, CashMoveEnded]);
+    });
+
+    it('should name the snack machine from the start of an unload until its end', async () => {
+      const held = holdNextUnloadMoney([0, 0, 0, 0, 1, 0]);
+      const unload = inBackground(unloadCashFromSnackMachine());
+      await Promise.race([held.started, unload]);
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([snackMachineId.value]);
+      await expect(stagedEvents()).resolves.toStrictEqual([CashMoveStarted]);
+      held.release();
+      await unload;
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([]);
+      await expect(stagedEvents()).resolves.toStrictEqual([CashMoveStarted, MoneyLoaded, CashMoveEnded]);
+    });
+
+    it('should name a snack machine until its own cash arrives, whatever else happens to the cash of the head office', async () => {
+      snackMachineGateway.unloadMoney.mockRejectedValueOnce(new ServiceUnavailableException());
+      await expect(unloadCashFromSnackMachine()).resolves.toBeNull();
+      const pending = await theOnlyStoredMove();
+
+      await unloadCashFromSnackMachine(otherSnackMachineId);
+      await loadCashToAtm();
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([snackMachineId.value]);
+      await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
+      await expect(cashOnItsWay()).resolves.toStrictEqual([]);
+    });
+
+    it.each([
+      {
+        name: 'load',
+        refuse: (error: Error) => atmGateway.loadMoney.mockRejectedValueOnce(error),
+        move: () => loadCashToAtm(),
+        events: [MoneyUnloaded, CashMoveStarted, MoneyLoaded, CashMoveEnded],
+      },
+      {
+        name: 'unload',
+        refuse: (error: Error) => snackMachineGateway.unloadMoney.mockRejectedValueOnce(error),
+        move: () => unloadCashFromSnackMachine(),
+        events: [CashMoveStarted, CashMoveEnded],
+      },
+    ])('should end a refused $name for the pages too', async ({ refuse, move, events }) => {
+      const refusal = new EntityNotFoundException('not found');
+      refuse(refusal);
+
+      await expect(move()).rejects.toBe(refusal);
+
+      await expect(cashOnItsWay()).resolves.toStrictEqual([]);
+      await expect(stagedEvents()).resolves.toStrictEqual(events);
     });
   });
 

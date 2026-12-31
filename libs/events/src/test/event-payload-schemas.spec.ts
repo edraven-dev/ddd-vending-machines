@@ -43,6 +43,11 @@ const idPayload = (field: string): Samples => ({
   invalid: [{}, { [field]: 'chocolate' }, { [field]: snack.snackId.toUpperCase() }],
 });
 
+const cashMovePayload: Samples = {
+  valid: [{ cashMoveId: snack.snackId, machineId: snack.snackId }],
+  invalid: [{ cashMoveId: snack.snackId }, { machineId: snack.snackId }, { cashMoveId: 'load', machineId: 'atm' }],
+};
+
 const samples: Record<EventType, Samples> = {
   [EventType.AtmCreated]: emptyPayload,
   [EventType.AtmDeleted]: emptyPayload,
@@ -56,6 +61,8 @@ const samples: Record<EventType, Samples> = {
     ],
   },
   [EventType.AtmAdded]: idPayload('atmId'),
+  [EventType.CashMoveEnded]: cashMovePayload,
+  [EventType.CashMoveStarted]: cashMovePayload,
   [EventType.HeadOfficeBalanceChanged]: amountPayload,
   [EventType.HeadOfficeCreated]: emptyPayload,
   [EventType.HeadOfficeDeleted]: emptyPayload,

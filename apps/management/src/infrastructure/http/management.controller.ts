@@ -34,7 +34,8 @@ export class ManagementController {
   @ApiOkResponse({ type: HeadOfficeDto })
   @ApiNotFoundResponse()
   async getById(@Param('id', { schema: idSchema }) id: Id): Promise<HeadOfficeDto> {
-    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
+    const { headOffice, cashMoves } = await this.queryBus.execute(new GetHeadOfficeQuery(id));
+    return new HeadOfficeDto(headOffice, cashMoves);
   }
 
   @Post()
@@ -44,7 +45,7 @@ export class ManagementController {
   })
   @ApiCreatedResponse({ type: HeadOfficeDto })
   async create(): Promise<HeadOfficeDto> {
-    return new HeadOfficeDto(await this.commandBus.execute(new CreateHeadOfficeCommand()));
+    return new HeadOfficeDto(await this.commandBus.execute(new CreateHeadOfficeCommand()), []);
   }
 
   @Post(':id/add-atm')

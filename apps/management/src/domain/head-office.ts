@@ -1,14 +1,17 @@
 import {
   AggregateType,
   AtmAddedEvent,
+  CashMoveEndedEvent,
+  CashMoveStartedEvent,
   HeadOfficeBalanceChangedEvent,
   HeadOfficeDeletedEvent,
   MoneyLoadedEvent,
   MoneyUnloadedEvent,
   SnackMachineAddedEvent,
 } from '@vending-machines/events';
-import { AggregateRoot, type Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { AggregateRoot, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
+import { CashMove, type CashMoveKind } from './cash-move';
 
 export const MAX_MACHINES = 10;
 
@@ -103,6 +106,28 @@ export class HeadOffice extends AggregateRoot {
       }),
     );
     return moneyToReturn;
+  }
+
+  startCashMove(kind: CashMoveKind, machineId: Id, money: Money): CashMove {
+    const move = new CashMove(Id.generate(), kind, this.id, machineId, money, 1, new Date());
+    this.apply(
+      new CashMoveStartedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { cashMoveId: move.id.value, machineId: machineId.value },
+      }),
+    );
+    return move;
+  }
+
+  endCashMove(move: CashMove): void {
+    this.apply(
+      new CashMoveEndedEvent({
+        aggregateId: this.id,
+        aggregateType: AggregateType.HeadOffice,
+        payload: { cashMoveId: move.id.value, machineId: move.machineId.value },
+      }),
+    );
   }
 
   delete(): void {

@@ -15,6 +15,8 @@ export interface HeadOffice {
   atmIds: string[];
   snackMachineIds: string[];
   maxMachines: number;
+  /** The machines whose cash move has not ended */
+  cashOnItsWay: string[];
 }
 
 export interface Atm {

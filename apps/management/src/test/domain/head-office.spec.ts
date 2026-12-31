@@ -1,6 +1,7 @@
 import { AggregateType, EventType, HeadOfficeDeletedEvent } from '@vending-machines/events';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
+import { CashMove, CashMoveKind } from '../../domain/cash-move';
 import { HeadOffice } from '../../domain/head-office';
 
 describe('HeadOffice', () => {
@@ -162,6 +163,44 @@ describe('HeadOffice', () => {
 
       expect(result).toEqual(Money.None);
       expect(headOffice.cash).toEqual(Money.None);
+    });
+  });
+
+  describe('#startCashMove', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('should return a new move whose first attempt starts now', () => {
+      const now = new Date('2026-12-10T12:00:00.000Z');
+      vi.useFakeTimers({ now, toFake: ['Date'] });
+      const headOffice = aHeadOffice();
+
+      const move = headOffice.startCashMove(CashMoveKind.LoadToAtm, firstAtmId, Money.Dollar);
+
+      expect(move).toEqual(
+        new CashMove(expect.any(Id), CashMoveKind.LoadToAtm, headOffice.id, firstAtmId, Money.Dollar, 1, now),
+      );
+      expect(eventsOf(headOffice)).toMatchObject([
+        { eventType: EventType.CashMoveStarted, payload: { cashMoveId: move.id.value, machineId: firstAtmId.value } },
+      ]);
+    });
+  });
+
+  describe('#endCashMove', () => {
+    it('should say which move of which machine has ended', () => {
+      const headOffice = aHeadOffice();
+      const move = headOffice.startCashMove(CashMoveKind.UnloadFromSnackMachine, firstSnackMachineId, Money.None);
+      headOffice.uncommit();
+
+      headOffice.endCashMove(move);
+
+      expect(eventsOf(headOffice)).toMatchObject([
+        {
+          eventType: EventType.CashMoveEnded,
+          payload: { cashMoveId: move.id.value, machineId: firstSnackMachineId.value },
+        },
+      ]);
     });
   });
 });

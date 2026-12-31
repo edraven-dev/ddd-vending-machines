@@ -1,7 +1,8 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { Action } from './action.svelte';
 
-  let { action }: { action: Action } = $props();
+  let { action, children }: { action: Action; children?: Snippet } = $props();
 </script>
 
 <!-- Two lines high on a display, so that the keys below don't move when a longer answer appears -->
@@ -11,4 +12,5 @@
   {:else}
     {action.message}
   {/if}
+  {@render children?.()}
 </p>

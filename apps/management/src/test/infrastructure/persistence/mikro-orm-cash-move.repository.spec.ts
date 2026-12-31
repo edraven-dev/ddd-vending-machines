@@ -104,6 +104,23 @@ describe('MikroOrmCashMoveRepository', () => {
     });
   });
 
+  describe('#findByHeadOffice', () => {
+    it('should return every move of the head office', async () => {
+      const moves = [aMove(), aMove(1)];
+      const find = vi
+        .spyOn(ormRepository, 'find')
+        .mockImplementation(async () => moves.map((move) => anEntityOf(move)));
+      const headOfficeId = Id.generate();
+
+      const found = await repository.findByHeadOffice(headOfficeId);
+
+      expect(find.mock.calls).toStrictEqual([[{ headOffice: headOfficeId.value }]]);
+      expect(found.map((move) => CashMoveMapper.toPersistence(move))).toStrictEqual(
+        moves.map((move) => CashMoveMapper.toPersistence(move)),
+      );
+    });
+  });
+
   describe('#findStale', () => {
     it('should find the moves last attempted before the given time, oldest first', async () => {
       const find = vi.spyOn(ormRepository, 'find').mockImplementation(async () => []);

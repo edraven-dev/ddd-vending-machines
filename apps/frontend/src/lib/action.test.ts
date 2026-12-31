@@ -78,17 +78,6 @@ describe('Action', () => {
     await vi.waitFor(() => expect(atm.current).toBe('new'));
   });
 
-  it('should answer with a text that may change later', async () => {
-    const slow = Promise.withResolvers<string>();
-    get.mockReturnValue(slow.promise);
-
-    await action.run('load cash', async () => () => (atm.current === 'new' ? '' : 'The cash is on its way'));
-
-    expect(action.message).toBe('The cash is on its way');
-    slow.resolve('new');
-    await vi.waitFor(() => expect(action.message).toBe(''));
-  });
-
   it('should answer without waiting for what may have changed', async () => {
     get.mockReturnValue(new Promise(() => undefined));
 

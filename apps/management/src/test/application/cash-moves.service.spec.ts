@@ -1,5 +1,6 @@
 import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
+import { EventType } from '@vending-machines/events';
 import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { z } from 'zod';
@@ -20,6 +21,7 @@ describe('CashMovesService', () => {
   const headOfficeCash = new Money(1, 2, 3, 4, 5, 6);
   const calls: string[] = [];
   const savedHeadOfficeCash: Money[] = [];
+  const savedEvents: object[] = [];
   const savedMoveAttempts: { attempts: number; lastAttemptAt: Date }[] = [];
   let transactionCount = 0;
   let currentTransaction = 0;
@@ -48,6 +50,7 @@ describe('CashMovesService', () => {
     save: vi.fn<HeadOfficeRepository['save']>(async (headOffice) => {
       calls.push(`save the head office ${where()}`);
       savedHeadOfficeCash.push(headOffice.cash);
+      savedEvents.push(...headOffice.getUncommittedEvents());
     }),
   };
   const cashMoveRepository = {
@@ -129,6 +132,7 @@ describe('CashMovesService', () => {
   beforeEach(() => {
     calls.length = 0;
     savedHeadOfficeCash.length = 0;
+    savedEvents.length = 0;
     savedMoveAttempts.length = 0;
     transactionCount = 0;
     storedHeadOffice = aHeadOffice(headOfficeCash);
@@ -154,6 +158,10 @@ describe('CashMovesService', () => {
       expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
       expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
       expect(savedHeadOfficeCash).toStrictEqual([Money.None]);
+      expect(savedEvents).toMatchObject([
+        { eventType: EventType.MoneyUnloaded },
+        { eventType: EventType.CashMoveStarted, payload: { cashMoveId: move.id.value } },
+      ]);
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
       expect(move.kind).toBe(CashMoveKind.LoadToAtm);
       expect(move.headOfficeId).toStrictEqual(headOfficeId);
@@ -206,13 +214,20 @@ describe('CashMovesService', () => {
   });
 
   describe('#startUnloadFromSnackMachine', () => {
-    it('should read the head office without a lock and save a new unload move with no money, in one transaction', async () => {
+    it('should lock the head office and save it with a new unload move with no money, in one transaction', async () => {
       vi.useFakeTimers({ now, toFake: ['Date'] });
 
       const move = await service.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
 
-      expect(calls).toStrictEqual(['find the head office in transaction 1', 'save the move in transaction 1']);
-      expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId]]);
+      expect(calls).toStrictEqual([
+        'find the head office with a lock in transaction 1',
+        'save the head office in transaction 1',
+        'save the move in transaction 1',
+      ]);
+      expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
+      expect(savedEvents).toMatchObject([
+        { eventType: EventType.CashMoveStarted, payload: { cashMoveId: move.id.value } },
+      ]);
       expect(cashMoveRepository.save.mock.calls).toStrictEqual([[move]]);
       expect(z.uuidv7().safeParse(move.id.value).success).toBe(true);
       expect(move.kind).toBe(CashMoveKind.UnloadFromSnackMachine);
@@ -226,8 +241,7 @@ describe('CashMovesService', () => {
     it('should leave the cash of the head office alone until the snack machine is unloaded', async () => {
       await service.startUnloadFromSnackMachine(headOfficeId, snackMachineId);
 
-      expect(storedHeadOffice?.cash).toStrictEqual(headOfficeCash);
-      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(savedHeadOfficeCash).toStrictEqual([headOfficeCash]);
     });
 
     it('should throw EntityNotFoundException and save nothing when the head office does not exist', async () => {
@@ -269,7 +283,7 @@ describe('CashMovesService', () => {
         expect(snackMachineGateway.unloadMoney).not.toHaveBeenCalled();
       });
 
-      it('should lock the move and delete it once the atm has loaded the money, without touching the head office', async () => {
+      it('should lock the head office before the move and end the move once the atm has loaded the money, in one transaction', async () => {
         const move = aLoadMove();
         storedMove = storedCopyOf(move);
 
@@ -277,13 +291,17 @@ describe('CashMovesService', () => {
 
         expect(calls).toStrictEqual([
           'load the atm outside a transaction',
+          'find the head office with a lock in transaction 1',
           'find the move with a lock in transaction 1',
+          'save the head office in transaction 1',
           'delete the move in transaction 1',
         ]);
         expect(cashMoveRepository.findOne.mock.calls).toStrictEqual([[move.id, { lock: true }]]);
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
-        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
-        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+        expect(savedHeadOfficeCash).toStrictEqual([headOfficeCash]);
+        expect(savedEvents).toMatchObject([
+          { eventType: EventType.CashMoveEnded, payload: { cashMoveId: move.id.value } },
+        ]);
       });
 
       it.each([
@@ -310,6 +328,10 @@ describe('CashMovesService', () => {
           expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
           expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
           expect(savedHeadOfficeCash).toStrictEqual([Money.add(Money.Dollar, new Money(1, 2, 3, 4, 5, 6))]);
+          expect(savedEvents).toMatchObject([
+            { eventType: EventType.MoneyLoaded },
+            { eventType: EventType.CashMoveEnded, payload: { cashMoveId: move.id.value } },
+          ]);
           expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
           expect(cashMoveRepository.save).not.toHaveBeenCalled();
         },
@@ -327,24 +349,6 @@ describe('CashMovesService', () => {
         await expect(service.run(move)).rejects.toBe(error);
 
         expect(calls).toStrictEqual(['load the atm outside a transaction']);
-      });
-
-      it('should delete the move without a refund when its head office is gone', async () => {
-        storedHeadOffice = null;
-        const move = aLoadMove();
-        storedMove = storedCopyOf(move);
-        const error = new EntityNotFoundException('Atm with id 1 not found');
-        theAtmFails(error);
-
-        await expect(service.run(move)).rejects.toBe(error);
-
-        expect(calls).toStrictEqual([
-          'load the atm outside a transaction',
-          'find the head office with a lock in transaction 1',
-          'find the move with a lock in transaction 1',
-          'delete the move in transaction 1',
-        ]);
-        expect(headOfficeRepository.save).not.toHaveBeenCalled();
       });
     });
 
@@ -377,6 +381,10 @@ describe('CashMovesService', () => {
         expect(headOfficeRepository.findOne.mock.calls).toStrictEqual([[headOfficeId, { lock: true }]]);
         expect(headOfficeRepository.save.mock.calls).toStrictEqual([[storedHeadOffice]]);
         expect(savedHeadOfficeCash).toStrictEqual([Money.add(headOfficeCash, new Money(0, 0, 0, 1, 1, 0))]);
+        expect(savedEvents).toMatchObject([
+          { eventType: EventType.MoneyLoaded },
+          { eventType: EventType.CashMoveEnded, payload: { cashMoveId: move.id.value } },
+        ]);
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
       });
 
@@ -395,12 +403,16 @@ describe('CashMovesService', () => {
 
         expect(calls).toStrictEqual([
           'unload the snack machine outside a transaction',
+          'find the head office with a lock in transaction 1',
           'find the move with a lock in transaction 1',
+          'save the head office in transaction 1',
           'delete the move in transaction 1',
         ]);
         expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
-        expect(headOfficeRepository.findOne).not.toHaveBeenCalled();
-        expect(headOfficeRepository.save).not.toHaveBeenCalled();
+        expect(savedHeadOfficeCash).toStrictEqual([headOfficeCash]);
+        expect(savedEvents).toMatchObject([
+          { eventType: EventType.CashMoveEnded, payload: { cashMoveId: move.id.value } },
+        ]);
       });
 
       it.each([
@@ -415,22 +427,6 @@ describe('CashMovesService', () => {
         await expect(service.run(move)).rejects.toBe(error);
 
         expect(calls).toStrictEqual(['unload the snack machine outside a transaction']);
-      });
-
-      it('should delete the move without a credit when its head office is gone', async () => {
-        storedHeadOffice = null;
-        const move = anUnloadMove();
-        storedMove = storedCopyOf(move);
-
-        await service.run(move);
-
-        expect(calls).toStrictEqual([
-          'unload the snack machine outside a transaction',
-          'find the head office with a lock in transaction 1',
-          'find the move with a lock in transaction 1',
-          'delete the move in transaction 1',
-        ]);
-        expect(headOfficeRepository.save).not.toHaveBeenCalled();
       });
 
       it('should leave the move for a retry when the snack machine answers with money that is not valid', async () => {
@@ -448,52 +444,34 @@ describe('CashMovesService', () => {
       });
     });
 
-    describe.each([
-      {
-        kind: 'a load to an atm',
-        aMove: aLoadMove,
-        theMachineFails: theAtmFails,
-        locksOnSuccess: [lockTheMove],
-        locksOnRefusal: [lockTheHeadOffice, lockTheMove],
-      },
-      {
-        kind: 'an unload from a snack machine',
-        aMove: anUnloadMove,
-        theMachineFails: theSnackMachineFails,
-        locksOnSuccess: [lockTheHeadOffice, lockTheMove],
-        locksOnRefusal: [lockTheMove],
-      },
-    ])('$kind whose move is gone by the time the call returns', (kind) => {
-      it('should change nothing when the call succeeds', async () => {
-        await service.run(kind.aMove());
+    const kinds = [
+      { kind: 'a load to an atm', aMove: aLoadMove, theMachineFails: theAtmFails },
+      { kind: 'an unload from a snack machine', aMove: anUnloadMove, theMachineFails: theSnackMachineFails },
+    ];
 
-        expect(calls.slice(1)).toStrictEqual(kind.locksOnSuccess);
+    describe.each(kinds)('$kind whose move is gone by the time the call returns', ({ aMove, theMachineFails }) => {
+      it.each([
+        { name: 'ended', headOffice: aHeadOffice(headOfficeCash) },
+        { name: 'was deleted with its head office', headOffice: null },
+      ])('should change nothing when the call succeeds, but the move $name', async ({ headOffice }) => {
+        storedHeadOffice = headOffice;
+
+        await service.run(aMove());
+
+        expect(calls.slice(1)).toStrictEqual([lockTheHeadOffice, lockTheMove]);
       });
 
       it('should change nothing and rethrow when the machine refuses the move', async () => {
         const error = new EntityNotFoundException('not found');
-        kind.theMachineFails(error);
+        theMachineFails(error);
 
-        await expect(service.run(kind.aMove())).rejects.toBe(error);
+        await expect(service.run(aMove())).rejects.toBe(error);
 
-        expect(calls.slice(1)).toStrictEqual(kind.locksOnRefusal);
+        expect(calls.slice(1)).toStrictEqual([lockTheHeadOffice, lockTheMove]);
       });
     });
 
-    describe.each([
-      {
-        kind: 'a load to an atm',
-        aMove: aLoadMove,
-        theMachineFails: theAtmFails,
-        locks: [lockTheHeadOffice, lockTheMove],
-      },
-      {
-        kind: 'an unload from a snack machine',
-        aMove: anUnloadMove,
-        theMachineFails: theSnackMachineFails,
-        locks: [lockTheMove],
-      },
-    ])('$kind that was called before', ({ aMove, theMachineFails, locks }) => {
+    describe.each(kinds)('$kind that was called before', ({ aMove, theMachineFails }) => {
       it.each([
         { name: 'a retry', attempts: 2 },
         { name: 'its first call, but a retry has started since', attempts: 1 },
@@ -508,7 +486,7 @@ describe('CashMovesService', () => {
 
           await expect(service.run(move)).rejects.toBe(error);
 
-          expect(calls.slice(1)).toStrictEqual(locks);
+          expect(calls.slice(1)).toStrictEqual([lockTheHeadOffice, lockTheMove]);
         },
       );
     });
@@ -533,7 +511,7 @@ describe('CashMovesService', () => {
 
       await expect(service.run(move)).rejects.toBe(error);
 
-      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(savedHeadOfficeCash).toStrictEqual([headOfficeCash]);
       expect(cashMoveRepository.delete.mock.calls).toStrictEqual([[storedMove]]);
     });
 
@@ -546,7 +524,7 @@ describe('CashMovesService', () => {
       await expect(service.run(move)).rejects.toBe(error);
 
       expect(cashMoveRepository.save).not.toHaveBeenCalled();
-      expect(headOfficeRepository.save).not.toHaveBeenCalled();
+      expect(savedHeadOfficeCash).toStrictEqual([headOfficeCash]);
       expect(transactional).toHaveBeenCalledOnce();
     });
   });
