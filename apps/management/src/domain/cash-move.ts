@@ -35,4 +35,8 @@ export class CashMove extends Entity {
     this.attempts += 1;
     this.lastAttemptAt = at;
   }
+
+  toString(): string {
+    return `Cash move ${this.id.value} (${this.kind}, head office ${this.headOfficeId.value}, machine ${this.machineId.value})`;
+  }
 }

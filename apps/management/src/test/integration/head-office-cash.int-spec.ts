@@ -278,7 +278,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         movesDuringTheCall.push(await storedMoves());
       });
 
-      await loadCashToAtm();
+      await expect(loadCashToAtm()).resolves.toStrictEqual(initialCash);
 
       expect(atmGateway.loadMoney.mock.calls).toStrictEqual([[atmId, initialCash, expect.any(Id)]]);
       const [[, , { value: operationId }]] = atmGateway.loadMoney.mock.calls;
@@ -303,7 +303,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
     it('should keep a load whose call timed out, with the cash out of the head office, and finish it with the same operation id 30 s later', async () => {
       atmGateway.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
 
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
 
       const pending = await theOnlyStoredMove();
       expect(pending).toMatchObject({ kind: 'load-to-atm', money: initialCoinsAndNotes, attempts: 1 });
@@ -323,7 +323,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
     it('should retry a move only once its last attempt is more than 30 s old', async () => {
       atmGateway.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
       const pending = await theOnlyStoredMove();
 
       await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 29));
@@ -342,7 +342,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       atmGateway.loadMoney
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockRejectedValueOnce(new ServiceUnavailableException());
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
       const pending = await theOnlyStoredMove();
       const firstRetryAt = secondsAfter(pending.lastAttemptAt, 31);
 
@@ -393,7 +393,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       atmGateway.loadMoney
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockRejectedValueOnce(new EntityNotFoundException(`Atm with id ${atmId.value} not found`));
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
       const pending = await theOnlyStoredMove();
 
       await retryStaleMovesAt(secondsAfter(pending.lastAttemptAt, 31));
@@ -416,7 +416,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         return [0, 0, 0, 0, 1, 0];
       });
 
-      await unloadCashFromSnackMachine();
+      await expect(unloadCashFromSnackMachine()).resolves.toStrictEqual(Money.FiveDollar);
 
       expect(snackMachineGateway.unloadMoney.mock.calls).toStrictEqual([[snackMachineId, expect.any(Id)]]);
       const [[, { value: operationId }]] = snackMachineGateway.unloadMoney.mock.calls;
@@ -443,7 +443,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockImplementationOnce(async () => [0, 0, 0, 0, 0, 1]);
 
-      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(unloadCashFromSnackMachine()).resolves.toBeNull();
 
       const pending = await theOnlyStoredMove();
       expect(pending).toMatchObject({ kind: 'unload-from-snack-machine', money: noCoinsAndNotes, attempts: 1 });
@@ -486,7 +486,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockRejectedValueOnce(new InvalidOperationException('Cannot unload money during transaction'))
         .mockImplementationOnce(async () => [0, 0, 0, 0, 0, 1]);
-      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(unloadCashFromSnackMachine()).resolves.toBeNull();
       const pending = await theOnlyStoredMove();
       const firstRetryAt = secondsAfter(pending.lastAttemptAt, 31);
 
@@ -704,7 +704,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         .mockRejectedValueOnce(connectionLost)
         .mockRejectedValueOnce(connectionLost);
 
-      await expect(unloadCashFromSnackMachine()).rejects.toBe(connectionLost);
+      await expect(unloadCashFromSnackMachine()).resolves.toBeNull();
 
       const pending = await theOnlyStoredMove();
       expect(pending.attempts).toBe(1);
@@ -754,8 +754,8 @@ describe('Head-office cash moves against PostgreSQL', () => {
       snackMachineGateway.unloadMoney
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockImplementationOnce(async () => [0, 0, 0, 0, 1, 0]);
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
-      await expect(unloadCashFromSnackMachine()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
+      await expect(unloadCashFromSnackMachine()).resolves.toBeNull();
       const [failing, finishing] = await storedMoves();
       expect([failing.kind, finishing.kind]).toStrictEqual(['load-to-atm', 'unload-from-snack-machine']);
       const retryAt = secondsAfter(finishing.lastAttemptAt, 31);
@@ -775,7 +775,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       atmGateway.loadMoney
         .mockRejectedValueOnce(new GatewayTimeoutException())
         .mockRejectedValueOnce(new ServiceUnavailableException());
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
       const { id, lastAttemptAt } = await theOnlyStoredMove();
       await updateStoredMove(id, { attempts: 9 });
       const tenthAttemptAt = secondsAfter(lastAttemptAt, 31);
@@ -790,7 +790,9 @@ describe('Head-office cash moves against PostgreSQL', () => {
           'RetryCashMovesProcessor',
         ],
       ]);
-      expect(warn).not.toHaveBeenCalled();
+      expect(warn.mock.calls).toStrictEqual([
+        [`${name} goes on in the background: GatewayTimeoutException: Gateway Timeout`, 'CashMovesService'],
+      ]);
 
       await retryStaleMovesAt(secondsAfter(tenthAttemptAt, 31));
 
@@ -800,7 +802,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
     it('should delete the pending moves of a head office that is deleted, so that nothing retries them', async () => {
       atmGateway.loadMoney.mockRejectedValueOnce(new GatewayTimeoutException());
-      await expect(loadCashToAtm()).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(loadCashToAtm()).resolves.toBeNull();
       const pending = await theOnlyStoredMove();
 
       await inRequest(async () => {
@@ -828,7 +830,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       });
       held.release();
 
-      await expect(unload).resolves.toBeUndefined();
+      await expect(unload).resolves.toStrictEqual(Money.FiveDollar);
       await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
       await expect(storedMoves()).resolves.toStrictEqual([]);
     });
@@ -836,13 +838,12 @@ describe('Head-office cash moves against PostgreSQL', () => {
 
   describe('finishing a move while its head office is deleted', () => {
     const notFound = new EntityNotFoundException('not found');
-    const finished = { status: 'fulfilled', value: undefined };
     const kinds = [
       {
         name: 'an unload to credit',
         start: () => cashMoves.startUnloadFromSnackMachine(headOfficeId, snackMachineId),
         answer: () => snackMachineGateway.unloadMoney.mockResolvedValueOnce([0, 0, 0, 0, 1, 0]),
-        result: finished,
+        result: { status: 'fulfilled', value: Money.FiveDollar },
       },
       {
         name: 'a load to refund',
@@ -864,7 +865,10 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await waitUntilBlocked(deleting);
       held.release();
 
-      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([kind.result, finished]);
+      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([
+        kind.result,
+        { status: 'fulfilled', value: undefined },
+      ]);
       await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
       await expect(storedMoves()).resolves.toStrictEqual([]);
     });
@@ -891,7 +895,10 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await waitUntilBlocked(finishing);
       released.resolve();
 
-      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([kind.result, finished]);
+      await expect(Promise.allSettled([finishing, deleting])).resolves.toStrictEqual([
+        kind.result,
+        { status: 'fulfilled', value: undefined },
+      ]);
       await expect(inRequest(async () => repository.findOne(headOfficeId))).resolves.toBeNull();
       await expect(storedMoves()).resolves.toStrictEqual([]);
     });

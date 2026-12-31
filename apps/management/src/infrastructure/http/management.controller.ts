@@ -1,6 +1,7 @@
-import { Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, Post, Res } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import {
+  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiCreatedResponse,
   ApiNotFoundResponse,
@@ -8,13 +9,15 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { Id, idSchema } from '@vending-machines/shared';
+import { Id, idSchema, type Money } from '@vending-machines/shared';
+import type { Response } from 'express';
 import { AddAtmCommand } from '../../application/commands/add-atm.command';
 import { AddSnackMachineCommand } from '../../application/commands/add-snack-machine.command';
 import { CreateHeadOfficeCommand } from '../../application/commands/create-head-office.command';
 import { LoadCashToAtmCommand } from '../../application/commands/load-cash-to-atm.command';
 import { UnloadCashFromSnackMachineCommand } from '../../application/commands/unload-cash-from-snack-machine.command';
 import { GetHeadOfficeQuery } from '../../application/queries/get-head-office.query';
+import { CashMovedDto } from './dto/cash-moved.dto';
 import { HeadOfficeDto } from './dto/head-office.dto';
 import { NewMachineDto } from './dto/new-machine.dto';
 
@@ -68,28 +71,40 @@ export class ManagementController {
   @Post(':id/load-cash-to-atm/:atmId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Load cash to ATM', description: 'Loads cash to ATM' })
-  @ApiOkResponse({ type: HeadOfficeDto })
+  @ApiOkResponse({ type: CashMovedDto })
+  @ApiAcceptedResponse({ type: CashMovedDto, description: 'The ATM did not answer, the cash gets there later' })
   @ApiBadRequestResponse({ description: 'Invalid UUID provided' })
   @ApiNotFoundResponse({ description: 'Head office or ATM not found' })
   async loadCashToAtm(
     @Param('id', { schema: idSchema }) id: Id,
     @Param('atmId', { schema: idSchema }) atmId: Id,
-  ): Promise<HeadOfficeDto> {
-    await this.commandBus.execute(new LoadCashToAtmCommand(id, atmId));
-    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CashMovedDto> {
+    return this.answer(await this.commandBus.execute(new LoadCashToAtmCommand(id, atmId)), response);
   }
 
   @Post(':id/unload-cash-from-snack-machine/:snackMachineId')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: 'Unload cash from snack machine', description: 'Unloads cash from snack machine' })
-  @ApiOkResponse({ type: HeadOfficeDto })
+  @ApiOkResponse({ type: CashMovedDto })
+  @ApiAcceptedResponse({ type: CashMovedDto, description: 'The snack machine did not answer, the cash comes later' })
   @ApiBadRequestResponse({ description: 'Invalid UUID provided' })
   @ApiNotFoundResponse({ description: 'Head office or snack machine not found' })
   async unloadCashFromSnackMachine(
     @Param('id', { schema: idSchema }) id: Id,
     @Param('snackMachineId', { schema: idSchema }) snackMachineId: Id,
-  ): Promise<HeadOfficeDto> {
-    await this.commandBus.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId));
-    return new HeadOfficeDto(await this.queryBus.execute(new GetHeadOfficeQuery(id)));
+    @Res({ passthrough: true }) response: Response,
+  ): Promise<CashMovedDto> {
+    return this.answer(
+      await this.commandBus.execute(new UnloadCashFromSnackMachineCommand(id, snackMachineId)),
+      response,
+    );
+  }
+
+  private answer(cashMoved: Money | null, response: Response): CashMovedDto {
+    if (!cashMoved) {
+      response.status(HttpStatus.ACCEPTED);
+    }
+    return new CashMovedDto(cashMoved);
   }
 }

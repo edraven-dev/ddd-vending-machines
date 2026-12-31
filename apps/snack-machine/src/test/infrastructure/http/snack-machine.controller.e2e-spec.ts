@@ -101,12 +101,11 @@ describe('SnackMachineController - e2e', () => {
   });
 
   describe('POST /:id/insert-money', () => {
-    it('should return 200 OK', () => {
+    it('should return 204 NO CONTENT', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [1, 0, 0, 0, 0, 0] })
-        .expect(HttpStatus.OK)
-        .expect(snackMachineBody);
+        .expect(HttpStatus.NO_CONTENT);
     });
 
     it('should return 400 BAD REQUEST when payload is not an array', async () => {
@@ -179,7 +178,7 @@ describe('SnackMachineController - e2e', () => {
         .post(`${testEndpoint(Id.generate().value)}/buy-snack`)
         .send({ position: 1 })
         .expect(HttpStatus.OK)
-        .expect({ ...snackMachineBody, moneyReturned: { amount: '¢25' } });
+        .expect({ moneyReturned: { amount: '¢25' } });
     });
 
     it('should return 400 BAD REQUEST when payload is not an integer', async () => {
@@ -233,7 +232,7 @@ describe('SnackMachineController - e2e', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/return-money`)
         .expect(HttpStatus.OK)
-        .expect({ ...snackMachineBody, moneyReturned: { amount: '¢25' } });
+        .expect({ moneyReturned: { amount: '¢25' } });
     });
 
     it('should lowercase an uppercase id', async () => {
@@ -281,12 +280,11 @@ describe('SnackMachineController - e2e', () => {
   });
 
   describe('PATCH /:id/load-snacks', () => {
-    it('should return 200 OK', () => {
+    it('should return 204 NO CONTENT', () => {
       return request(app.getHttpServer())
         .patch(`${testEndpoint(Id.generate().value)}/load-snacks`)
         .send({ position: 1, quantity: 1 })
-        .expect(HttpStatus.OK)
-        .expect(snackMachineBody);
+        .expect(HttpStatus.NO_CONTENT);
     });
 
     it('should return 400 BAD REQUEST when position is not a integer', async () => {

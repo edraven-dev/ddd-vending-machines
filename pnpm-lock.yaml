@@ -1059,6 +1059,9 @@ importers:
       '@oxc-node/core':
         specifier: 'catalog:'
         version: 1.1.0
+      '@types/express':
+        specifier: 'catalog:'
+        version: 5.0.6
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12

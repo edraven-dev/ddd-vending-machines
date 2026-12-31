@@ -9,7 +9,6 @@ import { ReturnMoneyCommand } from '../../../application/commands/return-money.c
 import { GetMoneyInMachineQuery, type MoneyInMachine } from '../../../application/queries/get-money-in-machine.query';
 import { GetSnackMachineQuery } from '../../../application/queries/get-snack-machine.query';
 import { SnackMachine } from '../../../domain/snack-machine';
-import { MoneyReturnedDto } from '../../../infrastructure/http/dto/money-returned.dto';
 import { SnackMachineController } from '../../../infrastructure/http/snack-machine.controller';
 
 describe('SnackMachineController', () => {
@@ -54,77 +53,31 @@ describe('SnackMachineController', () => {
       await controller.insertMoney({ money }, id);
 
       expect(commandBus.execute).toHaveBeenCalledWith(new InsertMoneyCommand(id, new Money(...money)));
-    });
-
-    it('should execute GetSnackMachineQuery', async () => {
-      const id = Id.generate();
-      const money: CoinsAndNotes = [1, 0, 0, 0, 0, 0];
-
-      await controller.insertMoney({ money }, id);
-
-      expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 
   describe('#buySnack', () => {
-    beforeEach(() => {
-      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
-    });
-
-    it('should execute BuySnackCommand', async () => {
+    it('should execute BuySnackCommand and return the change', async () => {
       const id = Id.generate();
+      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
 
-      await controller.buySnack({ position: 1 }, id);
+      await expect(controller.buySnack({ position: 1 }, id)).resolves.toEqual({ moneyReturned: { amount: '¢25' } });
 
       expect(commandBus.execute).toHaveBeenCalledWith(new BuySnackCommand(id, 1));
-    });
-
-    it('should execute GetSnackMachineQuery', async () => {
-      const id = Id.generate();
-
-      await controller.buySnack({ position: 1 }, id);
-
-      expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
-    });
-
-    it('should return the snack machine and the change', async () => {
-      const snackMachine = new SnackMachine(Id.generate());
-      queryBus.execute.mockResolvedValueOnce(snackMachine);
-
-      await expect(controller.buySnack({ position: 1 }, snackMachine.id)).resolves.toStrictEqual(
-        new MoneyReturnedDto(snackMachine, Money.Quarter),
-      );
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 
   describe('#returnMoney', () => {
-    beforeEach(() => {
-      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
-    });
-
-    it('should execute ReturnMoneyCommand', async () => {
+    it('should execute ReturnMoneyCommand and return the money that comes out', async () => {
       const id = Id.generate();
+      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
 
-      await controller.returnMoney(id);
+      await expect(controller.returnMoney(id)).resolves.toEqual({ moneyReturned: { amount: '¢25' } });
 
       expect(commandBus.execute).toHaveBeenCalledWith(new ReturnMoneyCommand(id));
-    });
-
-    it('should execute GetSnackMachineQuery', async () => {
-      const id = Id.generate();
-
-      await controller.returnMoney(id);
-
-      expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
-    });
-
-    it('should return the snack machine and the money that comes out', async () => {
-      const snackMachine = new SnackMachine(Id.generate());
-      queryBus.execute.mockResolvedValueOnce(snackMachine);
-
-      await expect(controller.returnMoney(snackMachine.id)).resolves.toStrictEqual(
-        new MoneyReturnedDto(snackMachine, Money.Quarter),
-      );
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 
@@ -148,16 +101,7 @@ describe('SnackMachineController', () => {
       await controller.loadSnacks({ position, quantity }, id);
 
       expect(commandBus.execute).toHaveBeenCalledWith(new LoadSnacksCommand(id, position, quantity));
-    });
-
-    it('should execute GetSnackMachineQuery', async () => {
-      const id = Id.generate();
-      const position = 1;
-      const quantity = 10;
-
-      await controller.loadSnacks({ position, quantity }, id);
-
-      expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
+      expect(queryBus.execute).not.toHaveBeenCalled();
     });
   });
 });

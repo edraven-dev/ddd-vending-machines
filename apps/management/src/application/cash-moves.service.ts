@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
 import { CashMove, CashMoveKind } from '../domain/cash-move';
@@ -8,6 +8,11 @@ import { HeadOfficeRepository } from '../domain/head-office.repository';
 import { AtmGateway } from './ports/atm.gateway';
 import { SnackMachineGateway } from './ports/snack-machine.gateway';
 
+type Refusal = EntityNotFoundException | InvalidOperationException;
+
+const isRefusal = (error: unknown): error is Refusal =>
+  error instanceof EntityNotFoundException || error instanceof InvalidOperationException;
+
 @Injectable()
 export class CashMovesService {
   constructor(
@@ -16,6 +21,7 @@ export class CashMovesService {
     private readonly cashMoveRepository: CashMoveRepository,
     private readonly atmGateway: AtmGateway,
     private readonly snackMachineGateway: SnackMachineGateway,
+    private readonly logger: Logger,
   ) {}
 
   startLoadToAtm(headOfficeId: Id, atmId: Id): Promise<CashMove> {
@@ -71,14 +77,27 @@ export class CashMovesService {
     });
   }
 
-  async run(move: CashMove): Promise<void> {
-    const unloaded = await this.call(move).catch(async (error: unknown) => {
-      if (error instanceof EntityNotFoundException || error instanceof InvalidOperationException) {
+  /** Returns the money that was moved, or null if the move goes on in the background. */
+  async runNow(move: CashMove): Promise<Money | null> {
+    return this.run(move).catch((error: unknown) => {
+      if (isRefusal(error)) {
+        throw error;
+      }
+      this.logger.warn(`${String(move)} goes on in the background: ${String(error)}`);
+      return null;
+    });
+  }
+
+  async run(move: CashMove): Promise<Money> {
+    const answer = await this.call(move).catch(async (error: unknown) => {
+      if (isRefusal(error)) {
         await this.abandon(move, error);
       }
       throw error;
     });
-    await this.complete(move, new Money(...unloaded));
+    const moved = new Money(...answer);
+    await this.complete(move, moved);
+    return moved;
   }
 
   findStale(before: Date): Promise<CashMove[]> {
@@ -104,10 +123,10 @@ export class CashMovesService {
     }
 
     await this.atmGateway.loadMoney(move.machineId, move.money, move.id);
-    return Money.None.toCoinsAndNotes();
+    return move.money.toCoinsAndNotes();
   }
 
-  private complete({ id, kind, headOfficeId }: CashMove, unloaded: Money): Promise<void> {
+  private complete({ id, kind, headOfficeId }: CashMove, moved: Money): Promise<void> {
     return this.unitOfWork.run(async () => {
       const headOffice =
         kind === CashMoveKind.UnloadFromSnackMachine
@@ -118,15 +137,12 @@ export class CashMovesService {
         return;
       }
 
-      await this.credit(headOffice, unloaded);
+      await this.credit(headOffice, moved);
       await this.cashMoveRepository.delete(move);
     });
   }
 
-  private abandon(
-    { id, kind, headOfficeId }: CashMove,
-    refusal: EntityNotFoundException | InvalidOperationException,
-  ): Promise<void> {
+  private abandon({ id, kind, headOfficeId }: CashMove, refusal: Refusal): Promise<void> {
     return this.unitOfWork.run(async () => {
       const headOffice =
         kind === CashMoveKind.LoadToAtm ? await this.headOfficeRepository.findOne(headOfficeId, { lock: true }) : null;

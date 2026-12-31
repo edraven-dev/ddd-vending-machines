@@ -1,6 +1,13 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Id, idSchema } from '@vending-machines/shared';
 import { TakeMoneyCommand } from '../../application/commands/take-money.command';
 import { GetAtmQuery } from '../../application/queries/get-atm.query';
@@ -25,16 +32,15 @@ export class AtmController {
   }
 
   @Post(':id/take-money')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Take money from ATM', description: 'Takes money from ATM' })
-  @ApiOkResponse({ type: AtmDto })
+  @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'Validation errors' })
   @ApiNotFoundResponse({ description: 'ATM not found' })
   async takeMoney(
     @Body({ schema: takeMoneySchema }) requestDto: TakeMoneyDto,
     @Param('id', { schema: idSchema }) id: Id,
-  ): Promise<AtmDto> {
+  ): Promise<void> {
     await this.commandBus.execute(new TakeMoneyCommand(id, requestDto.amount));
-    return new AtmDto(await this.queryBus.execute(new GetAtmQuery(id)));
   }
 }

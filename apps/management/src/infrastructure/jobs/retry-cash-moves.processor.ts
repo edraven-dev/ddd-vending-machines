@@ -59,16 +59,13 @@ export class RetryCashMovesProcessor extends WorkerHost {
   }
 
   private async retry(move: CashMove): Promise<void> {
-    const { id, kind, headOfficeId, machineId, attempts } = move;
-    const name = `Cash move ${id.value} (${kind}, head office ${headOfficeId.value}, machine ${machineId.value})`;
-
     try {
       await this.cashMovesService.run(move);
-      this.logger.log(`${name} finished on attempt ${attempts}`);
+      this.logger.log(`${String(move)} finished on attempt ${move.attempts}`);
     } catch (error) {
       const outcome = error instanceof EntityNotFoundException ? 'abandoned' : 'failed';
-      const message = `${name} ${outcome} on attempt ${attempts}: ${String(error)}`;
-      if (attempts % ATTEMPTS_PER_ERROR === 0) {
+      const message = `${String(move)} ${outcome} on attempt ${move.attempts}: ${String(error)}`;
+      if (move.attempts % ATTEMPTS_PER_ERROR === 0) {
         this.logger.error(message);
       } else {
         this.logger.warn(message);

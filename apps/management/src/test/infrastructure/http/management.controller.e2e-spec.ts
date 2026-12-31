@@ -121,21 +121,32 @@ describe('ManagementController - e2e', () => {
   });
 
   describe('POST /:id/load-cash-to-atm/:atmId', () => {
-    it('should return 200 OK and pass both ids to LoadCashToAtmCommand', async () => {
+    it('should return 200 OK with the cash that was moved and pass both ids to LoadCashToAtmCommand', async () => {
       const id = Id.generate();
       const atmId = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(new Money(0, 0, 2, 0, 1, 0));
 
       await request(app.getHttpServer())
         .post(testEndpoint(`${id.value}/load-cash-to-atm/${atmId.value}`))
         .expect(HttpStatus.OK)
-        .expect(headOfficeBody);
+        .expect({ cashMoved: { amount: '$5.50' } });
 
       expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new LoadCashToAtmCommand(id, atmId)]);
+    });
+
+    it('should return 202 ACCEPTED when the move goes on in the background', async () => {
+      commandBusMock.execute.mockResolvedValueOnce(null);
+
+      await request(app.getHttpServer())
+        .post(testEndpoint(`${Id.generate().value}/load-cash-to-atm/${Id.generate().value}`))
+        .expect(HttpStatus.ACCEPTED)
+        .expect({ cashMoved: null });
     });
 
     it('should lowercase uppercase ids', async () => {
       const id = Id.generate();
       const atmId = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(Money.None);
 
       await request(app.getHttpServer())
         .post(testEndpoint(`${id.value.toUpperCase()}/load-cash-to-atm/${atmId.value.toUpperCase()}`))
@@ -162,18 +173,28 @@ describe('ManagementController - e2e', () => {
   });
 
   describe('POST /:id/unload-cash-from-snack-machine/:snackMachineId', () => {
-    it('should return 200 OK and pass both ids to UnloadCashFromSnackMachineCommand', async () => {
+    it('should return 200 OK with the cash that was moved and pass both ids to UnloadCashFromSnackMachineCommand', async () => {
       const id = Id.generate();
       const snackMachineId = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(new Money(0, 0, 2, 0, 1, 0));
 
       await request(app.getHttpServer())
         .post(testEndpoint(`${id.value}/unload-cash-from-snack-machine/${snackMachineId.value}`))
         .expect(HttpStatus.OK)
-        .expect(headOfficeBody);
+        .expect({ cashMoved: { amount: '$5.50' } });
 
       expect(commandBusMock.execute.mock.lastCall).toStrictEqual([
         new UnloadCashFromSnackMachineCommand(id, snackMachineId),
       ]);
+    });
+
+    it('should return 202 ACCEPTED when the move goes on in the background', async () => {
+      commandBusMock.execute.mockResolvedValueOnce(null);
+
+      await request(app.getHttpServer())
+        .post(testEndpoint(`${Id.generate().value}/unload-cash-from-snack-machine/${Id.generate().value}`))
+        .expect(HttpStatus.ACCEPTED)
+        .expect({ cashMoved: null });
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {

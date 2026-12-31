@@ -1,6 +1,13 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
-import { ApiBadRequestResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBadRequestResponse,
+  ApiNoContentResponse,
+  ApiNotFoundResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Id, idSchema, Money } from '@vending-machines/shared';
 import { BuySnackCommand } from '../../application/commands/buy-snack.command';
 import { InsertMoneyCommand } from '../../application/commands/insert-money.command';
@@ -42,17 +49,16 @@ export class SnackMachineController {
   }
 
   @Post(':id/insert-money')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Insert money into snack machine', description: 'Inserts money into snack machine' })
-  @ApiOkResponse({ type: SnackMachineDto })
+  @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'Validation errors' })
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
   async insertMoney(
     @Body({ schema: insertMoneySchema }) requestDto: InsertMoneyDto,
     @Param('id', { schema: idSchema }) id: Id,
-  ): Promise<SnackMachineDto> {
+  ): Promise<void> {
     await this.commandBus.execute(new InsertMoneyCommand(id, new Money(...requestDto.money)));
-    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 
   @Post(':id/buy-snack')
@@ -65,8 +71,7 @@ export class SnackMachineController {
     @Body({ schema: buySnackSchema }) buySnackDto: BuySnackDto,
     @Param('id', { schema: idSchema }) id: Id,
   ): Promise<MoneyReturnedDto> {
-    const change = await this.commandBus.execute(new BuySnackCommand(id, buySnackDto.position));
-    return new MoneyReturnedDto(await this.queryBus.execute(new GetSnackMachineQuery(id)), change);
+    return new MoneyReturnedDto(await this.commandBus.execute(new BuySnackCommand(id, buySnackDto.position)));
   }
 
   @Post(':id/return-money')
@@ -76,21 +81,19 @@ export class SnackMachineController {
   @ApiBadRequestResponse({ description: 'Validation errors' })
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
   async returnMoney(@Param('id', { schema: idSchema }) id: Id): Promise<MoneyReturnedDto> {
-    const moneyReturned = await this.commandBus.execute(new ReturnMoneyCommand(id));
-    return new MoneyReturnedDto(await this.queryBus.execute(new GetSnackMachineQuery(id)), moneyReturned);
+    return new MoneyReturnedDto(await this.commandBus.execute(new ReturnMoneyCommand(id)));
   }
 
   @Patch(':id/load-snacks')
-  @HttpCode(HttpStatus.OK)
+  @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'Load snacks into snack machine', description: 'Loads snacks into snack machine' })
-  @ApiOkResponse({ type: SnackMachineDto })
+  @ApiNoContentResponse()
   @ApiBadRequestResponse({ description: 'Validation errors' })
   @ApiNotFoundResponse({ description: 'Snack machine not found' })
   async loadSnacks(
     @Body({ schema: loadSnacksSchema }) requestDto: LoadSnacksDto,
     @Param('id', { schema: idSchema }) id: Id,
-  ): Promise<SnackMachineDto> {
+  ): Promise<void> {
     await this.commandBus.execute(new LoadSnacksCommand(id, requestDto.position, requestDto.quantity));
-    return new SnackMachineDto(await this.queryBus.execute(new GetSnackMachineQuery(id)));
   }
 }
