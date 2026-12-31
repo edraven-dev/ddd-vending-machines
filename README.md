@@ -19,7 +19,7 @@ docker compose up -d   # database (Postgres), job-store (Valkey), broker (Rabbit
 
 Any Compose-compatible tool works the same way, e.g. `podman compose up -d`. `compose.yaml` and the `Containerfile` name their images in full (`docker.io/...`), so no short-name registry setup is needed.
 
-Each service reads its settings from `apps/<app>/.env` (see `.env.example`). Unset ones have defaults. A service with an invalid setting doesn't start and logs what is wrong; [libs/config](libs/config/README.md) describes how to add and read one.
+Each service reads its settings from `apps/<app>/.env` (see `.env.example`). Unset ones have defaults. With `pnpm dev`, the frontend expects snack-machine on port 3000 (the default), atm on 3100, management on 3200 and event-store on 3300, so set `PORT` for the last three. A service with an invalid setting doesn't start and logs what is wrong; [libs/config](libs/config/README.md) describes how to add and read one.
 
 Shared dependency versions live in the `catalog` of `pnpm-workspace.yaml`; packages reference them as `"catalog:"`, so bump a version there to update every app at once.
 
@@ -43,7 +43,7 @@ pnpm turbo run test --filter=atm   # any task for one package
 
 The source of a NestJS app is sorted into three layers. Imports only point from `infrastructure` to `application` to `domain`:
 
-- `domain`: the aggregates, their factories and the interfaces of their repositories. event-store has none, because it only stores events
+- `domain`: the aggregates, their factories and the interfaces of their repositories. event-store has none, because it only stores events and passes them on
 - `application`: the use cases, i.e. the command, query and event handlers and the services, and in `ports` the interfaces of what else they need
 - `infrastructure`: one folder per technology (`http`, `grpc`, `jobs`, `messaging`, `persistence`), with the controllers and jobs that start a use case and the classes that implement the interfaces
 
@@ -55,7 +55,7 @@ A port is an interface and a symbol of the same name. The class that implements 
 
 ```ts
 export interface AtmGateway {
-  create(id: Id): Promise<void>;
+  create(): Promise<Id>;
 }
 
 export const AtmGateway = Symbol('AtmGateway');
@@ -107,11 +107,11 @@ Each NestJS app serves [Terminus](https://docs.nestjs.com/reliability/terminus) 
 - `GET /api/health/live` runs no checks, so it fails only when the process can't answer or is shutting down
 - `GET /api/health/ready` pings Postgres (management also checks Valkey, reported as `redis`; event-store also checks that it can publish to RabbitMQ and consumes its queue) and returns 503 with the reason when one of them is not ready. atm, snack-machine and management don't check RabbitMQ: they keep serving commands while it is down, and their events wait in the outbox
 
-event-store listens on `PORT` for these routes only. The request logger skips both routes.
+event-store listens on `PORT` only for these routes and its [live updates](#live-updates). event-store has no request logger, and the one of the other apps skips the health checks.
 
 ## Logging
 
-The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. with `pnpm dev`, the lines are readable instead. `context` names the class that logged, `err` is the error with its stack, and `trace_id` belongs to the [trace](#traces-and-metrics) of the request, event or job (a terminal doesn't show it). Each answered HTTP request under `/api` ends with a line such as `GET /api/atm/1 200`, with its details and its duration in `params`. Only a request whose body can't be read, e.g. broken JSON, has none.
+The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. with `pnpm dev`, the lines are readable instead. `context` names the class that logged, `err` is the error with its stack, and `trace_id` belongs to the [trace](#traces-and-metrics) of the request, event or job (a terminal doesn't show it). Each HTTP request under `/api` that atm, management or snack-machine answers ends with a line such as `GET /api/atm/1 200`, with its details and its duration in `params`. Only a request whose body can't be read, e.g. broken JSON, has none.
 
 `NEST_LOG_LEVEL` sets the lowest level to log: `verbose`, `debug`, `log`, `warn`, `error` or `fatal`. Unset, the apps log everything. Nest reads this variable itself, so unlike an invalid setting of ours a wrong value doesn't stop the app: Nest warns about it and logs everything.
 
@@ -121,9 +121,9 @@ The NestJS apps write one JSON object per line to stdout. In a terminal, e.g. wi
 
 The NestJS apps record traces and metrics with [OpenTelemetry](https://opentelemetry.io). Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the address of a collector, e.g. `http://localhost:4318`, and they send them there. Without it they send nothing. Any backend that takes OTLP works.
 
-A trace holds everything that a request caused, however late: the calls to other apps, the SQL, the events and what their handlers did, also after an event waited in the outbox or a job retried a cash move. Each run of a job has a trace of its own. Health checks have none.
+A trace holds everything that a request caused, however late: the calls to other apps, the SQL, the events and what their handlers did, also after an event waited in the outbox or a job retried a cash move. Each run of a job has a trace of its own. Health checks have none, and neither have requests with `Accept: text/event-stream`, which is how a browser asks for [live updates](#live-updates).
 
-- **Finding a request:** every HTTP answer except those of the health checks has the id of its trace in the `X-Trace-Id` header. The log lines of the request have it in `trace_id`, even when nothing is sent.
+- **Finding a request:** every HTTP answer that belongs to a trace has its id in the `X-Trace-Id` header. The log lines of the request have it in `trace_id`, even when nothing is sent.
 - **Clients:** a request with a `traceparent` header continues the trace of its client. So a client can also choose the id, or switch off the spans of its own requests.
 - **Values:** the SQL in the spans has `?` instead of them. Request lines and HTTP spans have the IP address and the user agent of the client.
 - **Losses:** an app that crashes sends its traces first. One that is killed can't, and loses its running spans, the finished ones of the last 5 s and up to a minute of metrics. If the collector is away for more than a few seconds, the traces and metrics of that time are lost.
@@ -234,8 +234,9 @@ The annotation and the pod attributes are untested so far, because they need a c
 
 On SIGTERM or SIGINT an app lets the work it has started finish, then exits with code 0:
 
-- both health checks answer 503 at once, and every response says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
+- both health checks answer 503 at once, and every response but an event stream says `Connection: close`, so that clients leave their keep-alive connections before the server closes them
 - management stops a running job after the cash move, or the batch of head offices or inbox records, in progress; the next run does the rest. It waits at most `JOB_DRAIN_TIMEOUT_MS` (10000) for a job, or for Valkey when that is down, and then exits without it. The app starts only if this limit is at least 1 s above `GRPC_DEADLINE_MS`, so that the cash move in progress can finish
+- event-store ends its [event streams](#live-updates) at once, and the browsers open new ones
 - the RabbitMQ consumers finish their running handlers and the outbox relay its batch (up to 10 s each). If RabbitMQ has stopped answering, stopping the consumers also takes until its heartbeat times out, at most 15 s after it went silent
 - HTTP keeps serving during all of this, and for at least 1 s unless no connection is open. The server then stops accepting connections, closes idle keep-alive connections, waits for the requests in flight and cuts any still running after `HTTP_DRAIN_TIMEOUT_MS` (10000)
 - atm and snack-machine refuse new gRPC calls as soon as the outbox relay is done and let the calls in flight finish, for at most `HTTP_DRAIN_TIMEOUT_MS`; management gives each of its calls a deadline (`GRPC_DEADLINE_MS`, 5000)
@@ -270,6 +271,21 @@ A head office starts with one ATM and one snack machine and can have up to 10 of
 A new head office gets its first two machines in the same way: management creates both, then saves the head office with their ids.
 
 If the head office refuses the machine in step 3, because it filled up, expired or was deleted in the meantime, management deletes the machine again. After any other failure, such as a lost answer or a crash, a machine that no head office lists can stay in the database of atm or snack-machine. Nobody knows its id and it doesn't count towards the 10, so nothing cleans it up.
+
+## Live updates
+
+`GET /api/event-store/events?aggregateIds=<id>,<id>` tells an open page about every [domain event](libs/events/README.md) of these head offices, ATMs and snack machines, whoever caused it. The answer is a stream of server-sent events:
+
+```
+data: {"eventType":"atm.balance-changed","aggregateId":"01a2bdf7-17cb-7791-b6e7-54c0be8f44ab"}
+```
+
+The events come from RabbitMQ, like those that event-store saves. The page learns only what has changed and then asks the app that owns it for the new state, so an event that comes twice or out of order does no harm.
+
+- **Several instances:** they share `q.event-store`, so each event is saved by one of them. For the streams, each has a temporary queue of its own.
+- **Missed events:** no event is sent again. So a page loads everything it shows whenever its stream opens. After event-store has lost RabbitMQ and has it back, it ends all streams, and the browsers open new ones within seconds.
+- **RabbitMQ down:** the pages hear of no change until it is back, and event-store isn't ready.
+- **Quiet streams:** a `ping` event every 20 s keeps proxies from closing them. A page that gets none knows that its connection is dead.
 
 ## CI and Docker
 

@@ -63,3 +63,9 @@ export const assertSubscription = async (
   });
   await channel.bindQueue(queue, EXCHANGE_NAME, routingKey);
 };
+
+export const assertTemporaryQueue = async (channel: TopologyChannel, routingKey: string): Promise<string> => {
+  const { queue } = await channel.assertQueue('', { exclusive: true, durable: false, autoDelete: true });
+  await channel.bindQueue(queue, EXCHANGE_NAME, routingKey);
+  return queue;
+};

@@ -53,7 +53,8 @@ export class FakeChannel extends EventEmitter {
     (exchange: string, type: string, options?: Options.AssertExchange) => Promise<Replies.AssertExchange>
   >(async (exchange) => this.rpc(`assertExchange ${exchange}`, { exchange }));
   readonly assertQueue = vi.fn<(queue: string, options?: Options.AssertQueue) => Promise<Replies.AssertQueue>>(
-    async (queue) => this.rpc(`assertQueue ${queue}`, { queue, messageCount: 0, consumerCount: 0 }),
+    async (queue) =>
+      this.rpc(`assertQueue ${queue}`, { queue: queue || 'amq.gen-1', messageCount: 0, consumerCount: 0 }),
   );
   readonly bindQueue = vi.fn<(queue: string, source: string, pattern: string) => Promise<Replies.Empty>>(
     async (queue) => this.rpc(`bindQueue ${queue}`, {}),

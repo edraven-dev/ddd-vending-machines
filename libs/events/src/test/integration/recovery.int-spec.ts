@@ -80,6 +80,20 @@ describe('Recovering from connection loss and broker cancels', () => {
     await vi.waitFor(() => expect(handled).toStrictEqual(['after']));
   });
 
+  it('should listen again after the connection drops, and say so', async () => {
+    const heard: string[] = [];
+    const onListening = vi.fn<() => void>();
+    const running = await start();
+    running.listen({ routingKey: 'event.#', handler: (content) => void heard.push(content.toString()), onListening });
+    await vi.waitFor(() => expect(onListening).toHaveBeenCalledOnce());
+
+    proxy.drop();
+    await vi.waitFor(() => expect(onListening).toHaveBeenCalledTimes(2), { timeout: 5_000 });
+    await publish('heard', 'after');
+
+    await vi.waitFor(() => expect(heard).toStrictEqual(['after']));
+  });
+
   it('should settle a message only on the channel that delivered it, so that no other message is lost', async () => {
     const staleA = deferred();
     const releaseB = deferred();

@@ -11,6 +11,10 @@ export default defineConfig({
         target: 'http://localhost:3100',
         changeOrigin: true,
       },
+      '/api/event-store': {
+        target: 'http://localhost:3300',
+        changeOrigin: true,
+      },
       '/api/management': {
         target: 'http://localhost:3200',
         changeOrigin: true,

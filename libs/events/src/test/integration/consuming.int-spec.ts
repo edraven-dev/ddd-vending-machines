@@ -65,6 +65,24 @@ describe('Consuming events from RabbitMQ', () => {
     await expect(inspector.messageCount('q.acked')).resolves.toBe(0);
   });
 
+  it('should give a message to the listener of every instance', async () => {
+    const heard: string[] = [];
+    const instances = [await start(), await startService(vhost.url())];
+    await Promise.all(
+      instances.map(
+        (instance, index) =>
+          new Promise<void>((onListening) => {
+            const handler = (content: Buffer) => void heard.push(`${index}: ${content.toString()}`);
+            instance.listen({ routingKey: 'event.#', handler, onListening });
+          }),
+      ),
+    );
+
+    await publish('heard', 'one');
+    await vi.waitFor(() => expect(heard.toSorted()).toStrictEqual(['0: one', '1: one']));
+    await stopService(instances[1]);
+  });
+
   it('should retry a failing message with a growing delay until it succeeds', async () => {
     const attempts: number[] = [];
     const consumer = await start();

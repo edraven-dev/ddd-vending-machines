@@ -5,7 +5,7 @@ import {
   OnApplicationShutdown,
   OnModuleInit,
 } from '@nestjs/common';
-import { AmqpConsumer, type Subscription } from './amqp-consumer';
+import { AmqpConsumer, type Listener, type Subscription } from './amqp-consumer';
 import { AmqpPublisher, type PublishProperties } from './amqp-publisher';
 
 @Injectable()
@@ -31,6 +31,10 @@ export class AmqpService
 
   subscribe(subscription: Subscription): Promise<void> {
     return this.consumer.subscribe(subscription);
+  }
+
+  listen(listener: Listener): void {
+    this.consumer.listen(listener);
   }
 
   readiness(): string[] {

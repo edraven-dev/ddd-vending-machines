@@ -19,7 +19,7 @@ An app imports `EventsModule.forRootAsync({ inject, useFactory })` from `@vendin
 | `connectTimeoutMs`                                     | 5000                                                         | TCP connect and AMQP handshake timeout                                     |
 | `heartbeatIntervalInSeconds`, `reconnectTimeInSeconds` | 5, 5                                                         | Connection heartbeat and reconnect delay                                   |
 
-Each app opens two connections, named `<app>:publisher` and `<app>:consumer`; the consumer connection opens only when the app subscribes to something. management and event-store, which own the queues, read `maxQueueLength` from `AMQP_MAX_QUEUE_LENGTH`.
+Each app opens two connections, named `<app>:publisher` and `<app>:consumer`; the consumer connection opens only when the app subscribes or listens to something. management and event-store, which own the queues, read `maxQueueLength` from `AMQP_MAX_QUEUE_LENGTH`.
 
 An app that publishes also uses the outbox (`@vending-machines/events/outbox`, built on MikroORM):
 
@@ -92,6 +92,20 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
 
 The decorator and the interface come from `@vending-machines/events/application`. Provide the class in a module. It consumes from its own queue, `q.<app>.<eventType>.<subscription>`, so two handlers of one event type in an app need different subscription names. A handler must be a singleton, and every decorated class must be provided by some module (the app warns at startup otherwise).
 
+## Listening
+
+All instances of an app share the queue of a handler, so only one of them gets an event. What every instance has to hear goes through `AmqpService.listen` from `@vending-machines/events/amqp`, e.g. in event-store, which tells open pages about [changes](../../README.md#live-updates):
+
+```ts
+this.amqpService.listen({
+  routingKey: 'event.#',
+  handler: (content) => this.events.next(parseEventEnvelope(content)),
+  onListening: () => this.missed.next(),
+});
+```
+
+Each instance has a queue of its own, which is gone with its connection. So a listener gets nothing that was sent while it was away, and an event that its handler fails on is only logged. `onListening` is called whenever it starts to listen, also after a lost connection. On each connect the queues of the handlers come first, so that no event reaches only a listener.
+
 ## Delivery contract
 
 - **At least once, after the commit.** An event is published only if the transaction that staged it commits, and it stays in the outbox until the broker confirms it. The relay can publish it again, with the same event id, when the app dies between the confirm and the delete or when a confirm is lost. A handler can also see an event again after a failure, a lost connection, or a handler that runs past the broker's consumer timeout. Make handlers idempotent on the event id, e.g. by recording it in the `Inbox` (`@vending-machines/events/application`, provided by the `InboxModule` from `@vending-machines/events/inbox`) in the handler's transaction.
@@ -107,6 +121,7 @@ The decorator and the interface come from `@vending-machines/events/application`
 
 - `ex.vending-machines.events` (topic), with the alternate exchange `ex.vending-machines.events.unrouted` (fanout) and its queue `q.unrouted`, which keeps events that no queue is bound for. An event that reaches at least one queue doesn't get there. Its length limit is fixed, because every app declares it.
 - One quorum queue per subscription with a length limit that refuses publishes when reached, a delivery limit, delayed retry and at-least-once dead-lettering to `<queue>.dlx` through `ex.vending-machines.events.dlx`. The `<queue>.dlx` queue has the same length limit, but drops its oldest message when it is full, so it never holds back its queue.
+- One temporary queue per instance for a listener. RabbitMQ names it `amq.gen-…`, so a user with limited permissions needs them for these names too. While event-store listens, its temporary queue takes every event, so `q.unrouted` gets none.
 
 The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. `maxQueueLength` also applies to the `*.dlx` queues, so empty and delete those too. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped.
 

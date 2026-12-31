@@ -5,13 +5,20 @@ import type { Channel, ConsumeMessage } from 'amqplib';
 import { InvalidEventError } from '../invalid-event.error';
 import { closeConnection, openConnection } from './amqp-connection';
 import { AMQP_OPTIONS, type AmqpOptions } from './amqp.options';
-import { assertEventsExchange, assertSubscription } from './amqp.topology';
+import { assertEventsExchange, assertSubscription, assertTemporaryQueue } from './amqp.topology';
 import { type Deferred, deferred, isIllegalOperation, messageOf, replyCodeOf, settleWithin } from './amqp.util';
 
 export interface Subscription {
   queue: string;
   routingKey: string;
   handler: (content: Buffer) => Promise<void> | void;
+}
+
+export interface Listener {
+  routingKey: string;
+  handler: (content: Buffer) => void;
+  /** Called whenever it starts to listen, so also after a lost connection */
+  onListening: () => void;
 }
 
 interface SubscriptionState extends Subscription {
@@ -42,6 +49,7 @@ export class AmqpConsumer {
   private startupDeadline: Promise<void> | undefined;
   private readonly firstConnectionFailed = deferred();
   private readonly subscriptions = new Map<string, SubscriptionState>();
+  private readonly listeners: Listener[] = [];
   private readonly inFlight = new Set<Promise<void>>();
 
   constructor(
@@ -79,6 +87,17 @@ export class AmqpConsumer {
       }
       this.subscriptions.delete(subscription.queue);
       throw error;
+    }
+  }
+
+  /** Every instance of the app gets every message, but none that was sent while it had no connection. */
+  listen(listener: Listener): void {
+    this.listeners.push(listener);
+    this.open();
+    if (this.channel && this.channelReady) {
+      this.setUpListener(this.channel, listener).catch((error: unknown) =>
+        this.logger.error(`Setting up a listener failed: ${messageOf(error)}`),
+      );
     }
   }
 
@@ -158,6 +177,7 @@ export class AmqpConsumer {
     if (this.channel === channel) {
       this.channelReady = true;
     }
+    await Promise.all(this.listeners.map((listener) => this.setUpListener(channel, listener)));
   }
 
   private async setUpSubscription(channel: Channel, subscription: SubscriptionState): Promise<void> {
@@ -175,6 +195,22 @@ export class AmqpConsumer {
       subscription.lastError = messageOf(error);
       subscription.firstAttempt.reject(error);
       throw error;
+    }
+  }
+
+  private async setUpListener(channel: Channel, { routingKey, handler, onListening }: Listener): Promise<void> {
+    await assertEventsExchange(channel);
+    const queue = await assertTemporaryQueue(channel, routingKey);
+    await channel.consume(queue, (message) => message && this.hear(handler, message), { noAck: true });
+    onListening();
+  }
+
+  private hear(handler: Listener['handler'], message: ConsumeMessage): void {
+    try {
+      handler(message.content);
+    } catch (error) {
+      // Thrown on, it would close the connection
+      this.logger.error(`Listening to a message failed (${describeMessage(message)}): ${messageOf(error)}`, error);
     }
   }
 
