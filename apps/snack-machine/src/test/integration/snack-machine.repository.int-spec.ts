@@ -5,7 +5,7 @@ import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { snackMachineEnv } from '../../config/snack-machine.env';
 import { Snack } from '../../domain/snack';

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, AtmCreatedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import { AtmFactory } from '../../domain/atm.factory';
 
 describe('AtmFactory', () => {
@@ -24,10 +24,7 @@ describe('AtmFactory', () => {
     });
 
     it('should give each Atm an id of its own', () => {
-      const [first, second] = [factory.create(), factory.create()];
-
-      expect(first.id).toBeInstanceOf(Id);
-      expect(first.id).not.toEqual(second.id);
+      expect(factory.create().id).not.toEqual(factory.create().id);
     });
 
     it('should return Atm with proper money inside', () => {

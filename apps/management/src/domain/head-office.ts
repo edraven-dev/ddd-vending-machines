@@ -1,5 +1,5 @@
 import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
-import { AggregateRoot, Id, InvalidOperationException, Money } from '@vending-machines/shared';
+import { AggregateRoot, type Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 
 export const MAX_MACHINES = 10;
@@ -9,9 +9,7 @@ export class HeadOffice extends AggregateRoot {
   cash: Money = Money.None;
   atmIds: readonly Id[];
   snackMachineIds: readonly Id[];
-  pendingAtmOperationId: Id | null = null;
-  pendingSnackMachineOperationId: Id | null = null;
-  expiresAt: Date;
+  readonly expiresAt: Date;
 
   constructor(id: Id, atmIds: readonly Id[], snackMachineIds: readonly Id[], expiresAt: Date) {
     super(id);
@@ -28,38 +26,22 @@ export class HeadOffice extends AggregateRoot {
     return this.snackMachineIds.some((id) => id.equals(snackMachineId));
   }
 
-  startAddingAtm(): Id {
-    this.assertCanAdd(this.atmIds, 'ATMs');
-    this.pendingAtmOperationId ??= Id.generate();
-    return this.pendingAtmOperationId;
+  assertCanAddAtm(): void {
+    this.assertCanAddMachine(this.atmIds, 'ATMs');
   }
 
-  finishAddingAtm(atmId: Id): void {
-    if (this.hasAtm(atmId)) {
-      return;
-    }
-
+  addAtm(atmId: Id): void {
+    this.assertCanAddAtm();
     this.atmIds = [...this.atmIds, atmId];
-    this.pendingAtmOperationId = null;
   }
 
-  startAddingSnackMachine(): Id {
-    this.assertCanAdd(this.snackMachineIds, 'snack machines');
-    this.pendingSnackMachineOperationId ??= Id.generate();
-    return this.pendingSnackMachineOperationId;
+  assertCanAddSnackMachine(): void {
+    this.assertCanAddMachine(this.snackMachineIds, 'snack machines');
   }
 
-  finishAddingSnackMachine(snackMachineId: Id): void {
-    if (this.hasSnackMachine(snackMachineId)) {
-      return;
-    }
-
+  addSnackMachine(snackMachineId: Id): void {
+    this.assertCanAddSnackMachine();
     this.snackMachineIds = [...this.snackMachineIds, snackMachineId];
-    this.pendingSnackMachineOperationId = null;
-  }
-
-  expire(): void {
-    this.expiresAt = new Date();
   }
 
   changeBalance(delta: Currency): void {
@@ -82,12 +64,13 @@ export class HeadOffice extends AggregateRoot {
     );
   }
 
-  private assertCanAdd(machineIds: readonly Id[], machines: string): void {
-    if (this.expiresAt <= new Date()) {
+  private assertCanAddMachine(machineIds: readonly Id[], name: string): void {
+    // Its deletion may have started, and would miss the new machine
+    if (this.expiresAt.getTime() <= Date.now()) {
       throw new InvalidOperationException('The head office has expired');
     }
     if (machineIds.length >= MAX_MACHINES) {
-      throw new InvalidOperationException(`A head office can have at most ${MAX_MACHINES} ${machines}`);
+      throw new InvalidOperationException(`A head office can have at most ${MAX_MACHINES} ${name}`);
     }
   }
 }

@@ -1,7 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import type { Id } from '@vending-machines/shared';
+import { type Id, InvalidOperationException } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
-import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { AddSnackMachineCommand } from './add-snack-machine.command';
@@ -14,23 +13,32 @@ export class AddSnackMachineHandler implements ICommandHandler<AddSnackMachineCo
     private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
-  async execute({ id }: AddSnackMachineCommand) {
-    const operationId = await this.change(id, (headOffice) => headOffice.startAddingSnackMachine());
-    const snackMachineId = await this.snackMachineGateway.create(operationId);
-    await this.change(id, (headOffice) => headOffice.finishAddingSnackMachine(snackMachineId));
+  async execute({ headOfficeId }: AddSnackMachineCommand) {
+    await this.unitOfWork.run(async () => (await this.findHeadOffice(headOfficeId)).assertCanAddSnackMachine());
+    const snackMachineId = await this.snackMachineGateway.create();
+    await this.add(headOfficeId, snackMachineId).catch(async (error: unknown) => {
+      // After any other error the head office may have been saved with it
+      if (error instanceof EntityNotFoundException || error instanceof InvalidOperationException) {
+        await Promise.allSettled([this.snackMachineGateway.delete(snackMachineId)]);
+      }
+      throw error;
+    });
     return snackMachineId;
   }
 
-  private change<T>(id: Id, change: (headOffice: HeadOffice) => T): Promise<T> {
+  private add(headOfficeId: Id, snackMachineId: Id): Promise<void> {
     return this.unitOfWork.run(async () => {
-      const headOffice = await this.headOfficeRepository.findOne(id, { lock: true });
-      if (!headOffice) {
-        throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
-      }
-
-      const result = change(headOffice);
+      const headOffice = await this.findHeadOffice(headOfficeId, { lock: true });
+      headOffice.addSnackMachine(snackMachineId);
       await this.headOfficeRepository.save(headOffice);
-      return result;
     });
+  }
+
+  private async findHeadOffice(id: Id, options?: { lock?: boolean }) {
+    const headOffice = await this.headOfficeRepository.findOne(id, options);
+    if (!headOffice) {
+      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
+    }
+    return headOffice;
   }
 }

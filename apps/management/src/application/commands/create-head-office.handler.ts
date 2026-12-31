@@ -3,7 +3,6 @@ import { UnitOfWork } from '@vending-machines/shared/application';
 import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeFactory } from '../../domain/head-office.factory';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
-import { allSettledOrThrow } from '../all-settled-or-throw';
 import { AtmGateway } from '../ports/atm.gateway';
 import { SnackMachineGateway } from '../ports/snack-machine.gateway';
 import { CreateHeadOfficeCommand } from './create-head-office.command';
@@ -18,33 +17,21 @@ export class CreateHeadOfficeHandler implements ICommandHandler<CreateHeadOffice
     private readonly snackMachineGateway: SnackMachineGateway,
   ) {}
 
-  async execute({ id }: CreateHeadOfficeCommand) {
-    const headOffice = this.headOfficeFactory.create(id);
-    const atmOperationId = headOffice.startAddingAtm();
-    const snackMachineOperationId = headOffice.startAddingSnackMachine();
-    await this.save(headOffice);
+  async execute() {
+    const atmId = await this.atmGateway.create();
+    const snackMachineId = await this.snackMachineGateway.create().catch(async (error: unknown) => {
+      await Promise.allSettled([this.atmGateway.delete(atmId)]);
+      throw error;
+    });
 
-    try {
-      const [atmId, snackMachineId] = await allSettledOrThrow([
-        this.atmGateway.create(atmOperationId),
-        this.snackMachineGateway.create(snackMachineOperationId),
-      ]);
-      headOffice.finishAddingAtm(atmId);
-      headOffice.finishAddingSnackMachine(snackMachineId);
-      await this.save(headOffice);
-    } catch (error) {
-      await this.expireAndRethrow(headOffice, error);
-    }
+    const headOffice = this.headOfficeFactory.create(atmId, snackMachineId);
+    await this.unitOfWork
+      .run(async () => this.headOfficeRepository.save(headOffice))
+      .catch(async (error: unknown) => {
+        // Even if it was saved, nobody gets to know its id
+        await Promise.allSettled([this.atmGateway.delete(atmId), this.snackMachineGateway.delete(snackMachineId)]);
+        throw error;
+      });
     return headOffice;
-  }
-
-  private async expireAndRethrow(headOffice: HeadOffice, error: unknown): Promise<never> {
-    headOffice.expire();
-    await this.save(headOffice);
-    throw error;
-  }
-
-  private save(headOffice: HeadOffice): Promise<void> {
-    return this.unitOfWork.run(async () => this.headOfficeRepository.save(headOffice));
   }
 }

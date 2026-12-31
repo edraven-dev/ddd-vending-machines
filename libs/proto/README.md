@@ -4,10 +4,6 @@ gRPC service definitions (`.proto` files) and their TypeScript interfaces. The a
 
 Every method takes grpc-js `CallOptions` as its second argument; management passes a deadline with each call (`GRPC_DEADLINE_MS`).
 
-Every call that a repeat could apply twice carries an `operation_id`, a UUID v7 minted by management. atm and snack-machine apply each id once, so management can repeat a call that timed out:
+`CreateAtm` and `CreateSnackMachine` take no arguments and answer with the id of the new machine.
 
-- `CreateAtm` and `CreateSnackMachine` make the id of the machine themselves and answer with it. A repeated call answers with the same id, also when both arrive at once.
-- A repeated `LoadMoney` changes nothing.
-- A repeated `UnloadMoney` returns the money recorded the first time.
-
-The record of an id is deleted with its machine. A repeated `LoadMoney` or `UnloadMoney` then gets `NOT_FOUND`, and a repeated `CreateAtm` or `CreateSnackMachine` creates a new machine.
+`LoadMoney` and `UnloadMoney` carry an `operation_id` (a UUID v7 minted by management for each cash move). atm and snack-machine apply each id once: a repeated `LoadMoney` changes nothing, and a repeated `UnloadMoney` returns the money recorded the first time. That lets management retry a move whose call timed out without moving the cash twice. The record of an id is deleted with its machine; a repeat then gets `NOT_FOUND`.

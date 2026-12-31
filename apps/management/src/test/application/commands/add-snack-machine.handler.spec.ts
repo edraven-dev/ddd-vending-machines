@@ -9,26 +9,42 @@ import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
 
 describe('AddSnackMachineHandler', () => {
-  const listedSnackMachineId = Id.generate();
+  const headOfficeId = Id.generate();
+  const command = new AddSnackMachineCommand(headOfficeId);
   const newSnackMachineId = Id.generate();
-  let headOffice: HeadOffice;
-  const repository = {
-    findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
-    save: vi.fn<HeadOfficeRepository['save']>(),
-  };
-  const snackMachineGateway = { create: vi.fn<SnackMachineGateway['create']>(async () => newSnackMachineId) };
   let inTransaction = false;
-  const transactional = vi.fn<(callback: () => Promise<unknown>) => Promise<unknown>>(async (callback) => {
+  const transactional = async (callback: () => Promise<unknown>) => {
     inTransaction = true;
     try {
       return await callback();
     } finally {
       inTransaction = false;
     }
-  });
+  };
+  let headOffice: HeadOffice;
+  const repository = {
+    findOne: vi.fn<HeadOfficeRepository['findOne']>(async () => headOffice),
+    save: vi.fn<HeadOfficeRepository['save']>(),
+  };
+  const calledInTransaction: boolean[] = [];
+  const snackMachineGateway = {
+    create: vi.fn<SnackMachineGateway['create']>(async () => {
+      calledInTransaction.push(inTransaction);
+      return newSnackMachineId;
+    }),
+    delete: vi.fn<SnackMachineGateway['delete']>(async () => {
+      calledInTransaction.push(inTransaction);
+    }),
+  };
   let handler: AddSnackMachineHandler;
 
-  const addSnackMachine = () => handler.execute(new AddSnackMachineCommand(headOffice.id));
+  const aHeadOfficeWith = (snackMachines: number) =>
+    new HeadOffice(
+      headOfficeId,
+      [Id.generate()],
+      Array.from({ length: snackMachines }, () => Id.generate()),
+      new Date(Date.now() + 60_000),
+    );
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -40,91 +56,88 @@ describe('AddSnackMachineHandler', () => {
       ],
     }).compile();
 
-    handler = module.get<AddSnackMachineHandler>(AddSnackMachineHandler);
+    handler = module.get(AddSnackMachineHandler);
   });
 
   beforeEach(() => {
-    headOffice = new HeadOffice(
-      Id.generate(),
-      [Id.generate()],
-      [listedSnackMachineId],
-      new Date(Date.now() + 3_600_000),
-    );
+    headOffice = aHeadOfficeWith(9);
   });
 
   afterEach(() => {
-    vi.resetAllMocks();
+    calledInTransaction.length = 0;
+    vi.clearAllMocks();
   });
 
   describe('#execute', () => {
-    it('should create a snack machine, list it and return its id', async () => {
-      await expect(addSnackMachine()).resolves.toBe(newSnackMachineId);
+    it('should create a snack machine, add its id to the locked head office and return it', async () => {
+      const { snackMachineIds } = headOffice;
 
-      expect(snackMachineGateway.create.mock.calls).toStrictEqual([[expect.any(Id)]]);
-      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, newSnackMachineId]);
+      await expect(handler.execute(command)).resolves.toBe(newSnackMachineId);
+
+      expect(repository.findOne.mock.lastCall).toStrictEqual([headOfficeId, { lock: true }]);
+      expect(repository.save.mock.calls).toStrictEqual([[headOffice]]);
+      expect(headOffice.snackMachineIds).toEqual([...snackMachineIds, newSnackMachineId]);
+      expect(calledInTransaction).toEqual([false]);
+      expect(snackMachineGateway.delete).not.toHaveBeenCalled();
     });
 
-    it('should save the operation id before it creates the snack machine outside of a transaction, then list it in a second one', async () => {
-      const steps: object[] = [];
-      const record = (step: string) =>
-        steps.push({
-          step,
-          inTransaction,
-          snackMachines: headOffice.snackMachineIds.length,
-          pending: headOffice.pendingSnackMachineOperationId !== null,
-        });
-      repository.save.mockImplementation(() => {
-        record('save');
-      });
-      snackMachineGateway.create.mockImplementationOnce(async () => {
-        record('create');
-        return newSnackMachineId;
-      });
+    it('should create no snack machine for a head office that is full', async () => {
+      headOffice = aHeadOfficeWith(10);
 
-      await addSnackMachine();
+      await expect(handler.execute(command)).rejects.toThrow(InvalidOperationException);
 
-      expect(transactional).toHaveBeenCalledTimes(2);
-      expect(repository.findOne.mock.calls).toStrictEqual([
-        [headOffice.id, { lock: true }],
-        [headOffice.id, { lock: true }],
-      ]);
-      expect(steps).toStrictEqual([
-        { step: 'save', inTransaction: true, snackMachines: 1, pending: true },
-        { step: 'create', inTransaction: false, snackMachines: 1, pending: true },
-        { step: 'save', inTransaction: true, snackMachines: 2, pending: false },
-      ]);
-    });
-
-    it('should rethrow a failed create and repeat the operation in the next command', async () => {
-      const error = new ServiceUnavailableException();
-      snackMachineGateway.create.mockRejectedValueOnce(error);
-
-      await expect(addSnackMachine()).rejects.toBe(error);
-      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId]);
-      await addSnackMachine();
-
-      const [firstTry, secondTry] = snackMachineGateway.create.mock.calls;
-      expect(secondTry).toStrictEqual(firstTry);
-      expect(headOffice.snackMachineIds).toStrictEqual([listedSnackMachineId, newSnackMachineId]);
-    });
-
-    it('should create and save nothing if the head office refuses the snack machine', async () => {
-      headOffice.expire();
-
-      await expect(addSnackMachine()).rejects.toThrow(new InvalidOperationException('The head office has expired'));
-
-      expect(repository.save).not.toHaveBeenCalled();
       expect(snackMachineGateway.create).not.toHaveBeenCalled();
     });
 
-    it('should throw EntityNotFoundException and create nothing if HeadOffice not found', async () => {
+    it('should create no snack machine for a head office that does not exist', async () => {
       repository.findOne.mockResolvedValueOnce(null);
 
-      await expect(addSnackMachine()).rejects.toThrow(
-        new EntityNotFoundException(`Head office with id ${headOffice.id.value} not found`),
+      await expect(handler.execute(command)).rejects.toThrow(
+        new EntityNotFoundException(`Head office with id ${headOfficeId.value} not found`),
       );
 
       expect(snackMachineGateway.create).not.toHaveBeenCalled();
+    });
+
+    it('should leave the head office as it is and rethrow if the snack machine is not created', async () => {
+      const error = new ServiceUnavailableException();
+      snackMachineGateway.create.mockRejectedValueOnce(error);
+
+      await expect(handler.execute(command)).rejects.toBe(error);
+
+      expect(repository.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { change: 'filled up', found: aHeadOfficeWith(10), Refusal: InvalidOperationException },
+      { change: 'deleted', found: null, Refusal: EntityNotFoundException },
+    ])(
+      'should delete the new snack machine again if the head office was $change meanwhile',
+      async ({ found, Refusal }) => {
+        repository.findOne.mockResolvedValueOnce(headOffice).mockResolvedValueOnce(found);
+
+        await expect(handler.execute(command)).rejects.toThrow(Refusal);
+
+        expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[newSnackMachineId]]);
+        expect(calledInTransaction).toEqual([false, false]);
+        expect(repository.save).not.toHaveBeenCalled();
+      },
+    );
+
+    it('should rethrow the refusal even if the new snack machine cannot be deleted', async () => {
+      repository.findOne.mockResolvedValueOnce(headOffice).mockResolvedValueOnce(null);
+      snackMachineGateway.delete.mockRejectedValueOnce(new ServiceUnavailableException());
+
+      await expect(handler.execute(command)).rejects.toThrow(EntityNotFoundException);
+    });
+
+    it('should keep the new snack machine after any other error, because the head office may list it', async () => {
+      const error = new Error('connection lost');
+      repository.save.mockRejectedValueOnce(error);
+
+      await expect(handler.execute(command)).rejects.toBe(error);
+
+      expect(snackMachineGateway.delete).not.toHaveBeenCalled();
     });
   });
 });

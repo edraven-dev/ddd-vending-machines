@@ -6,7 +6,6 @@ import { Money } from '@vending-machines/shared';
 import { AtmService } from '../../application/atm.service';
 import { CreateAtmCommand } from '../../application/commands/create-atm.command';
 import { DeleteAtmCommand } from '../../application/commands/delete-atm.command';
-import { type CreateAtmDto, createAtmSchema } from './dto/create-atm.dto';
 import { type DeleteAtmDto, deleteAtmSchema } from './dto/delete-atm.dto';
 import { type LoadMoneyDto, loadMoneySchema } from './dto/load-money.dto';
 
@@ -23,8 +22,8 @@ export class AtmGrpcController {
   }
 
   @GrpcMethod('AtmProtoService', 'CreateAtm')
-  async createAtm(@Payload({ schema: createAtmSchema }) { operationId }: CreateAtmDto): Promise<CreateAtmResponse> {
-    const { value: id } = await this.commandBus.execute(new CreateAtmCommand(operationId));
+  async createAtm(): Promise<CreateAtmResponse> {
+    const { value: id } = await this.commandBus.execute(new CreateAtmCommand());
     return { id };
   }
 

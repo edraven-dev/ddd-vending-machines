@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, SnackMachineCreatedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { SnackMachineFactory } from '../../domain/snack-machine.factory';
 
@@ -26,10 +26,7 @@ describe('SnackMachineFactory', () => {
     });
 
     it('should give each SnackMachine an id of its own', () => {
-      const [first, second] = [factory.create(), factory.create()];
-
-      expect(first.id).toBeInstanceOf(Id);
-      expect(first.id).not.toEqual(second.id);
+      expect(factory.create().id).not.toEqual(factory.create().id);
     });
 
     it('should return SnackMachine with proper money inside', () => {

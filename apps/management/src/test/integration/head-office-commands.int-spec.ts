@@ -6,7 +6,6 @@ import { EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
-import { CreateHeadOfficeCommand } from '../../application/commands/create-head-office.command';
 import { CreateHeadOfficeHandler } from '../../application/commands/create-head-office.handler';
 import { DeleteHeadOfficeCommand } from '../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../application/commands/delete-head-office.handler';
@@ -20,7 +19,6 @@ import HeadOfficeSnackMachineEntity from '../../infrastructure/persistence/head-
 import HeadOfficeEntity from '../../infrastructure/persistence/head-office.entity';
 
 describe('Creating and deleting head offices against PostgreSQL', () => {
-  const id = Id.generate();
   const atmId = Id.generate();
   const snackMachineId = Id.generate();
   const atmGateway = {
@@ -35,8 +33,6 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
   let orm: MikroORM;
   let createHandler: CreateHeadOfficeHandler;
   let deleteHandler: DeleteHeadOfficeHandler;
-
-  const createHeadOffice = () => createHandler.execute(new CreateHeadOfficeCommand(id));
 
   const storedHeadOffices = (): Promise<HeadOfficeEntity[]> => orm.em.fork().find(HeadOfficeEntity, {});
 
@@ -71,44 +67,32 @@ describe('Creating and deleting head offices against PostgreSQL', () => {
     vi.restoreAllMocks();
   });
 
-  it('should commit the head office with its head-office.created event before its machines are created', async () => {
-    const storedDuringTheCall: unknown[] = [];
-    atmGateway.create.mockImplementationOnce(async () => {
-      storedDuringTheCall.push((await storedHeadOffices()).map((headOffice) => headOffice.id));
-      storedDuringTheCall.push(await storedEventTypes());
-      return atmId;
+  it('should store the head office with its head-office.created event once both machines are created', async () => {
+    const storedDuringTheCall: HeadOfficeEntity[] = [];
+    snackMachineGateway.create.mockImplementationOnce(async () => {
+      storedDuringTheCall.push(...(await storedHeadOffices()));
+      return snackMachineId;
     });
 
-    await createHeadOffice();
+    const { id } = await createHandler.execute();
 
-    expect(storedDuringTheCall).toStrictEqual([[id.value], [EventType.HeadOfficeCreated]]);
-    const [{ expiresAt }] = await storedHeadOffices();
-    expect(expiresAt.getTime()).toBeGreaterThan(Date.now());
-  });
-
-  it('should store the head office as expired, still with one head-office.created event, if a machine is not created', async () => {
-    const error = new ServiceUnavailableException();
-    snackMachineGateway.create.mockRejectedValueOnce(error);
-
-    await expect(createHeadOffice()).rejects.toBe(error);
-
-    const [{ expiresAt }] = await storedHeadOffices();
-    expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(storedDuringTheCall).toEqual([]);
+    await expect(storedHeadOffices()).resolves.toMatchObject([{ id: id.value }]);
     await expect(storedEventTypes()).resolves.toStrictEqual([EventType.HeadOfficeCreated]);
   });
 
-  it('should delete both machines of a head office that failed to be created', async () => {
-    snackMachineGateway.create.mockRejectedValueOnce(new ServiceUnavailableException());
-    await expect(createHeadOffice()).rejects.toBeInstanceOf(ServiceUnavailableException);
+  it('should store nothing if a machine is not created', async () => {
+    const error = new ServiceUnavailableException();
+    snackMachineGateway.create.mockRejectedValueOnce(error);
 
-    await deleteHandler.execute(new DeleteHeadOfficeCommand(id));
+    await expect(createHandler.execute()).rejects.toBe(error);
 
-    expect(atmGateway.delete.mock.calls).toStrictEqual([[atmId]]);
-    expect(snackMachineGateway.delete.mock.calls).toStrictEqual([[snackMachineId]]);
+    await expect(storedHeadOffices()).resolves.toEqual([]);
+    await expect(storedEventTypes()).resolves.toEqual([]);
   });
 
   it('should delete the head office with the ids of its machines and write its head-office.deleted event', async () => {
-    await createHeadOffice();
+    const { id } = await createHandler.execute();
 
     await deleteHandler.execute(new DeleteHeadOfficeCommand(id));
 

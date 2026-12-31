@@ -1,7 +1,6 @@
 import { CommandBus, QueryBus } from '@nestjs/cqrs';
 import { Test, TestingModule } from '@nestjs/testing';
 import { Id } from '@vending-machines/shared';
-import { z } from 'zod';
 import { AddAtmCommand } from '../../../application/commands/add-atm.command';
 import { AddSnackMachineCommand } from '../../../application/commands/add-snack-machine.command';
 import { CreateHeadOfficeCommand } from '../../../application/commands/create-head-office.command';
@@ -10,7 +9,6 @@ import { UnloadCashFromSnackMachineCommand } from '../../../application/commands
 import { GetHeadOfficeQuery } from '../../../application/queries/get-head-office.query';
 import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeDto } from '../../../infrastructure/http/dto/head-office.dto';
-import { NewMachineDto } from '../../../infrastructure/http/dto/new-machine.dto';
 import { ManagementController } from '../../../infrastructure/http/management.controller';
 
 describe('ManagementController', () => {
@@ -54,13 +52,10 @@ describe('ManagementController', () => {
       commandBus.execute.mockResolvedValueOnce(headOffice);
     });
 
-    it('should execute CreateHeadOfficeCommand with a new v7 id', async () => {
+    it('should execute CreateHeadOfficeCommand', async () => {
       await controller.create();
 
-      expect(commandBus.execute).toHaveBeenCalledOnce();
-      const command = commandBus.execute.mock.lastCall?.[0];
-      assert(command instanceof CreateHeadOfficeCommand, 'command should be an instance of CreateHeadOfficeCommand');
-      expect(z.uuidv7().safeParse(command.id.value).success).toBe(true);
+      expect(commandBus.execute.mock.calls).toStrictEqual([[new CreateHeadOfficeCommand()]]);
     });
 
     it('should return the head office that the command created, without a query that could fail', async () => {
@@ -71,22 +66,24 @@ describe('ManagementController', () => {
   });
 
   describe('#addAtm', () => {
-    it('should execute AddAtmCommand and return the id of the ATM', async () => {
-      const [id, atmId] = [Id.generate(), Id.generate()];
+    it('should execute AddAtmCommand and return the id of the new ATM', async () => {
+      const id = Id.generate();
+      const atmId = Id.generate();
       commandBus.execute.mockResolvedValueOnce(atmId);
 
-      await expect(controller.addAtm(id)).resolves.toStrictEqual(new NewMachineDto(atmId));
+      await expect(controller.addAtm(id)).resolves.toEqual({ id: atmId.value });
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([new AddAtmCommand(id)]);
     });
   });
 
   describe('#addSnackMachine', () => {
-    it('should execute AddSnackMachineCommand and return the id of the snack machine', async () => {
-      const [id, snackMachineId] = [Id.generate(), Id.generate()];
+    it('should execute AddSnackMachineCommand and return the id of the new snack machine', async () => {
+      const id = Id.generate();
+      const snackMachineId = Id.generate();
       commandBus.execute.mockResolvedValueOnce(snackMachineId);
 
-      await expect(controller.addSnackMachine(id)).resolves.toStrictEqual(new NewMachineDto(snackMachineId));
+      await expect(controller.addSnackMachine(id)).resolves.toEqual({ id: snackMachineId.value });
 
       expect(commandBus.execute.mock.lastCall).toStrictEqual([new AddSnackMachineCommand(id)]);
     });

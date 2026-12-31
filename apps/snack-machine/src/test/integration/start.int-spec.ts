@@ -4,7 +4,6 @@ import { SpanKind } from '@opentelemetry/api';
 import { ConfigModule } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
 import type { CreateSnackMachineResponse } from '@vending-machines/proto';
-import { Id } from '@vending-machines/shared';
 import { grpcClient } from '../../../../../tools/vitest/grpc-client';
 import { startApp } from '../../../../../tools/vitest/start-app';
 import { snackMachineEnv } from '../../config/snack-machine.env';
@@ -42,8 +41,7 @@ describe('The built app once it runs', () => {
         'snack-machine/snack-machine.proto',
         'snack_machine.SnackMachineProtoService',
       );
-      const created = await snackMachine.call('CreateSnackMachine', { operationId: Id.generate().value });
-      ({ id } = created as CreateSnackMachineResponse);
+      ({ id } = (await snackMachine.call('CreateSnackMachine', {})) as CreateSnackMachineResponse);
       snackMachine.close();
       const response = await fetch(`${url}/api/snack-machine/${id}`);
       await response.json();

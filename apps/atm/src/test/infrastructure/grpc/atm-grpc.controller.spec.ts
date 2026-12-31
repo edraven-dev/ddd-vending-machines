@@ -37,13 +37,12 @@ describe('AtmGrpcController', () => {
   });
 
   describe('#createAtm', () => {
-    it('should execute CreateAtmCommand and return the id of the ATM', async () => {
-      const [operationId, atmId] = [Id.generate(), Id.generate()];
-      commandBus.execute.mockResolvedValueOnce(atmId);
+    it('should execute CreateAtmCommand and return the id of the new ATM', async () => {
+      commandBus.execute.mockResolvedValueOnce(id);
 
-      await expect(controller.createAtm({ operationId })).resolves.toStrictEqual({ id: atmId.value });
+      await expect(controller.createAtm()).resolves.toEqual({ id: id.value });
 
-      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand(operationId)]);
+      expect(commandBus.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand()]);
     });
   });
 

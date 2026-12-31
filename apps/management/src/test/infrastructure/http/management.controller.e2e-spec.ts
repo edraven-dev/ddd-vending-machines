@@ -99,15 +99,16 @@ describe('ManagementController - e2e', () => {
     { path: 'add-snack-machine', Command: AddSnackMachineCommand },
   ])('POST /:id/$path', ({ path, Command }) => {
     it('should return 201 CREATED with the id of the new machine', async () => {
+      const id = Id.generate();
       const machineId = Id.generate();
       commandBusMock.execute.mockResolvedValueOnce(machineId);
 
       await request(app.getHttpServer())
-        .post(testEndpoint(`${headOffice.id.value}/${path}`))
+        .post(testEndpoint(`${id.value}/${path}`))
         .expect(HttpStatus.CREATED)
         .expect({ id: machineId.value });
 
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new Command(headOffice.id)]);
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new Command(id)]);
     });
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
@@ -115,7 +116,7 @@ describe('ManagementController - e2e', () => {
         .post(testEndpoint(`not-valid-uuid/${path}`))
         .expect(HttpStatus.BAD_REQUEST);
 
-      expect(response.body.message).toMatchSnapshot();
+      expect(response.body.message).toEqual(['Invalid UUID']);
     });
   });
 

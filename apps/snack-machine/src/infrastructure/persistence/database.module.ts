@@ -8,10 +8,8 @@ import { runMigrations, UnitOfWorkProvider } from '@vending-machines/shared/data
 import type { SnackMachineEnv } from '../../config/snack-machine.env';
 import { MikroOrmConfig } from './mikro-orm-app.config';
 import { MoneyUnloadsProvider } from './mikro-orm-money-unloads';
-import { SnackMachineCreationsProvider } from './mikro-orm-snack-machine-creations';
 import { SnackMachineRepositoryProvider } from './mikro-orm-snack-machine.repository';
 import MoneyUnloadEntity from './money-unload.entity';
-import SnackMachineCreationEntity from './snack-machine-creation.entity';
 import SnackMachineEntity from './snack-machine.entity';
 import SnackEntity from './snack.entity';
 
@@ -19,11 +17,11 @@ import SnackEntity from './snack.entity';
 @Module({
   imports: [
     MikroOrmModule.forRootAsync({ driver: PostgreSqlDriver, useClass: MikroOrmConfig }),
-    MikroOrmModule.forFeature([SnackMachineEntity, SnackMachineCreationEntity, SnackEntity, MoneyUnloadEntity]),
+    MikroOrmModule.forFeature([SnackMachineEntity, SnackEntity, MoneyUnloadEntity]),
     OutboxModule,
   ],
-  providers: [UnitOfWorkProvider, SnackMachineRepositoryProvider, SnackMachineCreationsProvider, MoneyUnloadsProvider],
-  exports: [UnitOfWorkProvider, SnackMachineRepositoryProvider, SnackMachineCreationsProvider, MoneyUnloadsProvider],
+  providers: [UnitOfWorkProvider, SnackMachineRepositoryProvider, MoneyUnloadsProvider],
+  exports: [UnitOfWorkProvider, SnackMachineRepositoryProvider, MoneyUnloadsProvider],
 })
 export class DatabaseModule implements OnModuleInit {
   constructor(

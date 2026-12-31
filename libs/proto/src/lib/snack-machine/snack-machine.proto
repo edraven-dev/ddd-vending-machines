@@ -4,7 +4,7 @@ package snack_machine;
 
 service SnackMachineProtoService {
   rpc UnloadMoney (UnloadMoneyRequest) returns (UnloadMoneyResponse) {}
-  rpc CreateSnackMachine (CreateSnackMachineRequest) returns (CreateSnackMachineResponse) {}
+  rpc CreateSnackMachine (Empty) returns (CreateSnackMachineResponse) {}
   rpc DeleteSnackMachine (DeleteSnackMachineRequest) returns (Empty) {}
 }
 
@@ -15,10 +15,6 @@ message UnloadMoneyRequest {
 
 message UnloadMoneyResponse {
   repeated double money = 1;
-}
-
-message CreateSnackMachineRequest {
-  string operation_id = 1;
 }
 
 message CreateSnackMachineResponse {

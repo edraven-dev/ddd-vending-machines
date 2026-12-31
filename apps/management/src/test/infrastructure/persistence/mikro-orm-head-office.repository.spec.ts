@@ -38,10 +38,9 @@ const createHeadOfficeEntity = (id: Id, atmIds: Id[], snackMachineIds: Id[], exp
 
 describe('MikroOrmHeadOfficeRepository', () => {
   const id = Id.generate();
-  const [firstAtmId, atmId, ...snackMachineIds] = [1, 2, 3, 4].map((n) =>
-    Id.from(`01994d6e-000${n}-7000-8000-000000000000`),
-  );
-  const atmIds = [firstAtmId, atmId];
+  const atmId = Id.generate();
+  const atmIds = [Id.generate(), atmId];
+  const snackMachineIds = [Id.generate(), Id.generate()];
   const expiresAt = new Date('2026-11-14T12:00:00.000Z');
   const entityManager = {
     flush: vi.fn<EntityManager['flush']>(),
@@ -126,7 +125,7 @@ describe('MikroOrmHeadOfficeRepository', () => {
       ]);
     });
 
-    it('should lock the head office for the rest of the transaction and read its machines after the lock when asked to', async () => {
+    it('should lock the head office for the rest of the transaction and then read its machines when asked to', async () => {
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findOne(id, { lock: true });
@@ -208,13 +207,13 @@ describe('MikroOrmHeadOfficeRepository', () => {
   });
 
   describe('#findExpired', () => {
-    it('should call ormRepository.find with head offices expiring at or before the date and populated machines', async () => {
-      const before = new Date();
+    it('should call ormRepository.find with head offices expiring at or before now and populated machines', async () => {
+      const now = new Date();
       const find = vi.spyOn(ormRepository, 'find').mockImplementation(async () => []);
 
-      await repository.findExpired(before);
+      await repository.findExpired(now);
 
-      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: before } }, { populate: ['atms', 'snackMachines'] });
+      expect(find).toHaveBeenCalledWith({ expiresAt: { $lte: now } }, { populate: ['atms', 'snackMachines'] });
     });
 
     it('should return a HeadOffice for every HeadOfficeEntity returned by ormRepository.find', async () => {

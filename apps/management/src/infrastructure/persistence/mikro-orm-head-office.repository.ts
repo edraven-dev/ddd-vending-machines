@@ -22,6 +22,7 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
       { id: id.value },
       {
         populate: ['atms', 'snackMachines'],
+        // In a query of their own, so that they are read once the lock is held
         ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE, strategy: LoadStrategy.SELECT_IN }),
       },
     );
@@ -46,9 +47,9 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
     return HeadOfficeMapper.toDomain(headOfficeEntity);
   }
 
-  async findExpired(before: Date): Promise<HeadOffice[]> {
+  async findExpired(now: Date): Promise<HeadOffice[]> {
     const headOfficeEntities = await this.headOfficeRepository.find(
-      { expiresAt: { $lte: before } },
+      { expiresAt: { $lte: now } },
       { populate: ['atms', 'snackMachines'] },
     );
 

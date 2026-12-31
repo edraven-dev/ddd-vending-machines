@@ -20,9 +20,9 @@ export class GrpcAtmGateway implements AtmGateway {
     private readonly logger: Logger,
   ) {}
 
-  async create({ value: operationId }: Id): Promise<Id> {
+  async create(): Promise<Id> {
     const { id } = await lastValueFrom(
-      this.service.createAtm({ operationId }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
+      this.service.createAtm({}, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
     return Id.from(id);
   }

@@ -41,13 +41,13 @@ export class ManagementController {
   })
   @ApiCreatedResponse({ type: HeadOfficeDto })
   async create(): Promise<HeadOfficeDto> {
-    return new HeadOfficeDto(await this.commandBus.execute(new CreateHeadOfficeCommand(Id.generate())));
+    return new HeadOfficeDto(await this.commandBus.execute(new CreateHeadOfficeCommand()));
   }
 
   @Post(':id/add-atm')
   @ApiOperation({ summary: 'Add ATM', description: 'Adds an ATM to the head office, which can have up to 10' })
   @ApiCreatedResponse({ type: NewMachineDto })
-  @ApiBadRequestResponse({ description: 'Invalid UUID provided, head office expired or limit of 10 ATMs reached' })
+  @ApiBadRequestResponse({ description: 'Invalid UUID provided, 10 ATMs reached or head office expired' })
   @ApiNotFoundResponse({ description: 'Head office not found' })
   async addAtm(@Param('id', { schema: idSchema }) id: Id): Promise<NewMachineDto> {
     return new NewMachineDto(await this.commandBus.execute(new AddAtmCommand(id)));
@@ -59,9 +59,7 @@ export class ManagementController {
     description: 'Adds a snack machine to the head office, which can have up to 10',
   })
   @ApiCreatedResponse({ type: NewMachineDto })
-  @ApiBadRequestResponse({
-    description: 'Invalid UUID provided, head office expired or limit of 10 snack machines reached',
-  })
+  @ApiBadRequestResponse({ description: 'Invalid UUID provided, 10 snack machines reached or head office expired' })
   @ApiNotFoundResponse({ description: 'Head office not found' })
   async addSnackMachine(@Param('id', { schema: idSchema }) id: Id): Promise<NewMachineDto> {
     return new NewMachineDto(await this.commandBus.execute(new AddSnackMachineCommand(id)));

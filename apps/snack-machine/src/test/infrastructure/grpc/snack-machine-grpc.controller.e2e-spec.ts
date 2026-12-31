@@ -136,27 +136,13 @@ describe('SnackMachineGrpcController - e2e', () => {
   });
 
   describe('gRPC CreateSnackMachine', () => {
-    it('should execute CreateSnackMachineCommand and answer with the id of the snack machine', async () => {
-      const [operationId, snackMachineId] = [Id.generate(), Id.generate()];
-      commandBusMock.execute.mockResolvedValueOnce(snackMachineId);
+    it('should execute CreateSnackMachineCommand and answer with the id of the new snack machine', async () => {
+      const id = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(id);
 
-      const answer = await lastValueFrom(
-        snackMachineProtoService.createSnackMachine({ operationId: operationId.value }),
-      );
+      await expect(lastValueFrom(snackMachineProtoService.createSnackMachine({}))).resolves.toEqual({ id: id.value });
 
-      expect(answer).toEqual({ id: snackMachineId.value });
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand(operationId)]);
-    });
-
-    it('should fail with INVALID_ARGUMENT when the operation id is not a valid uuid', async () => {
-      await expect(
-        lastValueFrom(snackMachineProtoService.createSnackMachine({ operationId: 'not-valid-uuid' })),
-      ).rejects.toMatchObject({
-        code: status.INVALID_ARGUMENT,
-        details: 'operationId: Invalid UUID',
-      });
-
-      expect(commandBusMock.execute).not.toHaveBeenCalled();
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateSnackMachineCommand()]);
     });
   });
 

@@ -4,7 +4,7 @@ import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { atmEnv } from '../../config/atm.env';
 import type { Atm } from '../../domain/atm';

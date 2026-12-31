@@ -1,7 +1,6 @@
 import { CommandHandler, ICommandHandler } from '@nestjs/cqrs';
-import type { Id } from '@vending-machines/shared';
+import { type Id, InvalidOperationException } from '@vending-machines/shared';
 import { EntityNotFoundException, UnitOfWork } from '@vending-machines/shared/application';
-import type { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
 import { AtmGateway } from '../ports/atm.gateway';
 import { AddAtmCommand } from './add-atm.command';
@@ -14,23 +13,32 @@ export class AddAtmHandler implements ICommandHandler<AddAtmCommand, Id> {
     private readonly atmGateway: AtmGateway,
   ) {}
 
-  async execute({ id }: AddAtmCommand) {
-    const operationId = await this.change(id, (headOffice) => headOffice.startAddingAtm());
-    const atmId = await this.atmGateway.create(operationId);
-    await this.change(id, (headOffice) => headOffice.finishAddingAtm(atmId));
+  async execute({ headOfficeId }: AddAtmCommand) {
+    await this.unitOfWork.run(async () => (await this.findHeadOffice(headOfficeId)).assertCanAddAtm());
+    const atmId = await this.atmGateway.create();
+    await this.add(headOfficeId, atmId).catch(async (error: unknown) => {
+      // After any other error the head office may have been saved with it
+      if (error instanceof EntityNotFoundException || error instanceof InvalidOperationException) {
+        await Promise.allSettled([this.atmGateway.delete(atmId)]);
+      }
+      throw error;
+    });
     return atmId;
   }
 
-  private change<T>(id: Id, change: (headOffice: HeadOffice) => T): Promise<T> {
+  private add(headOfficeId: Id, atmId: Id): Promise<void> {
     return this.unitOfWork.run(async () => {
-      const headOffice = await this.headOfficeRepository.findOne(id, { lock: true });
-      if (!headOffice) {
-        throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
-      }
-
-      const result = change(headOffice);
+      const headOffice = await this.findHeadOffice(headOfficeId, { lock: true });
+      headOffice.addAtm(atmId);
       await this.headOfficeRepository.save(headOffice);
-      return result;
     });
+  }
+
+  private async findHeadOffice(id: Id, options?: { lock?: boolean }) {
+    const headOffice = await this.headOfficeRepository.findOne(id, options);
+    if (!headOffice) {
+      throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
+    }
+    return headOffice;
   }
 }

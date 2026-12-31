@@ -10,8 +10,6 @@ import { EntityNotFoundException } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
 import { BuySnackCommand } from '../../application/commands/buy-snack.command';
 import { BuySnackHandler } from '../../application/commands/buy-snack.handler';
-import { CreateSnackMachineCommand } from '../../application/commands/create-snack-machine.command';
-import { CreateSnackMachineHandler } from '../../application/commands/create-snack-machine.handler';
 import { DeleteSnackMachineCommand } from '../../application/commands/delete-snack-machine.command';
 import { DeleteSnackMachineHandler } from '../../application/commands/delete-snack-machine.handler';
 import { InsertMoneyCommand } from '../../application/commands/insert-money.command';
@@ -33,7 +31,6 @@ import { SnackMachineRepository } from '../../domain/snack-machine.repository';
 import { SnackPile } from '../../domain/snack-pile';
 import { DatabaseModule } from '../../infrastructure/persistence/database.module';
 import MoneyUnloadEntity from '../../infrastructure/persistence/money-unload.entity';
-import SnackMachineCreationEntity from '../../infrastructure/persistence/snack-machine-creation.entity';
 import SnackMachineEntity from '../../infrastructure/persistence/snack-machine.entity';
 import SnackEntity from '../../infrastructure/persistence/snack.entity';
 
@@ -48,14 +45,6 @@ interface HeldCall {
 }
 
 const gumPosition = 3;
-
-const creationEvents = [
-  EventType.SnackMachineCreated,
-  EventType.SnacksLoaded,
-  EventType.SnacksLoaded,
-  EventType.SnacksLoaded,
-  EventType.MoneyLoaded,
-];
 
 const deferred = (): Deferred => {
   let resolve: () => void = () => undefined;
@@ -85,7 +74,6 @@ describe('Snack machine commands against PostgreSQL', () => {
   let repository: SnackMachineRepository;
   let moneyUnloads: MoneyUnloads;
   let buySnack: BuySnackHandler;
-  let createSnackMachine: CreateSnackMachineHandler;
   let deleteSnackMachine: DeleteSnackMachineHandler;
   let insertMoney: InsertMoneyHandler;
   let loadSnacks: LoadSnacksHandler;
@@ -216,14 +204,12 @@ describe('Snack machine commands against PostgreSQL', () => {
       imports: [ConfigModule.forRoot(snackMachineEnv), LoggerModule, DatabaseModule],
       providers: [
         BuySnackHandler,
-        CreateSnackMachineHandler,
         DeleteSnackMachineHandler,
         GetMoneyInMachineHandler,
         GetSnackMachineHandler,
         InsertMoneyHandler,
         LoadSnacksHandler,
         ReturnMoneyHandler,
-        SnackMachineFactory,
         SnackMachineService,
       ],
     }).compile();
@@ -232,7 +218,6 @@ describe('Snack machine commands against PostgreSQL', () => {
     repository = module.get<SnackMachineRepository>(SnackMachineRepository);
     moneyUnloads = module.get<MoneyUnloads>(MoneyUnloads);
     buySnack = module.get(BuySnackHandler);
-    createSnackMachine = module.get(CreateSnackMachineHandler);
     deleteSnackMachine = module.get(DeleteSnackMachineHandler);
     insertMoney = module.get(InsertMoneyHandler);
     loadSnacks = module.get(LoadSnacksHandler);
@@ -262,45 +247,6 @@ describe('Snack machine commands against PostgreSQL', () => {
 
   afterAll(async () => {
     await module.close();
-  });
-
-  it('should create one snack machine when an operation is repeated and leave it as it is', async () => {
-    const operationId = Id.generate();
-    const id = await createSnackMachine.execute(new CreateSnackMachineCommand(operationId));
-    await insertMoney.execute(new InsertMoneyCommand(id, Money.Dollar));
-
-    await expect(createSnackMachine.execute(new CreateSnackMachineCommand(operationId))).resolves.toEqual(id);
-
-    await expect(stateOf(id)).resolves.toEqual({
-      moneyInside: [10, 10, 10, 11, 10, 10],
-      moneyInTransaction: 1,
-      quantities: [10, 10, 10],
-    });
-    await expect(orm.em.fork().count(SnackMachineEntity)).resolves.toBe(1);
-    await expect(stagedEvents()).resolves.toEqual([...creationEvents, EventType.MoneyInserted]);
-  });
-
-  it('should create one snack machine when an operation arrives twice at the same time', async () => {
-    const operationId = Id.generate();
-    const held = holdNext('save');
-    const first = track(createSnackMachine.execute(new CreateSnackMachineCommand(operationId)));
-    await reachesTheHold(first, held);
-
-    const second = track(createSnackMachine.execute(new CreateSnackMachineCommand(operationId)));
-    await waitsForTheLock(second);
-    held.release();
-
-    await expect(second).resolves.toEqual(await first);
-    await expect(orm.em.fork().count(SnackMachineEntity)).resolves.toBe(1);
-    await expect(stagedEvents()).resolves.toEqual(creationEvents);
-  });
-
-  it('should forget the operation that created a snack machine when the snack machine is deleted', async () => {
-    const id = await createSnackMachine.execute(new CreateSnackMachineCommand(Id.generate()));
-
-    await deleteSnackMachine.execute(new DeleteSnackMachineCommand(id));
-
-    await expect(orm.em.fork().count(SnackMachineCreationEntity)).resolves.toBe(0);
   });
 
   describe('while a command holds the lock of a snack machine', () => {

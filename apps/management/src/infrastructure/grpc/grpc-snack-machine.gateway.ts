@@ -20,9 +20,9 @@ export class GrpcSnackMachineGateway implements SnackMachineGateway {
     private readonly logger: Logger,
   ) {}
 
-  async create({ value: operationId }: Id): Promise<Id> {
+  async create(): Promise<Id> {
     const { id } = await lastValueFrom(
-      this.service.createSnackMachine({ operationId }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
+      this.service.createSnackMachine({}, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
     return Id.from(id);
   }

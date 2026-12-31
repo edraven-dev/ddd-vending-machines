@@ -22,11 +22,6 @@ describe('The built app once it runs', () => {
 
   const atmClient = (url: string) => grpcClient(url, 'atm/atm.proto', 'atm.AtmProtoService');
 
-  const createAtm = async (atm: ReturnType<typeof atmClient>, metadata?: Record<string, string>): Promise<string> => {
-    const answer = await atm.call('CreateAtm', { operationId: Id.generate().value }, { metadata });
-    return (answer as CreateAtmResponse).id;
-  };
-
   const ofKind = (spans: SentSpan[], kind: SpanKind) => spans.filter((span) => span.kind === kind);
 
   const statementsOf = (spans: SentSpan[]) => spans.map(({ attributes }) => attributes['db.query.text']);
@@ -75,7 +70,8 @@ describe('The built app once it runs', () => {
 
     const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl, vhost }) => {
       const atm = atmClient(grpcUrl);
-      id = await createAtm(atm, { traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01` });
+      const traceparent = `00-${TRACE_ID}-${PARENT_SPAN_ID}-01`;
+      ({ id } = (await atm.call('CreateAtm', {}, { metadata: { traceparent } })) as CreateAtmResponse);
       atm.close();
       eventHeaders = await headersOfPublishedEvent(vhost);
       const response = await fetch(`${url}/api/atm/${id}`);
@@ -119,7 +115,7 @@ describe('The built app once it runs', () => {
 
     const { entries, spans } = await startApp({ DB_LOCK_TIMEOUT_MS: '1000' }, async ({ grpcUrl, ...app }) => {
       const atm = atmClient(grpcUrl);
-      const id = await createAtm(atm);
+      const { id } = (await atm.call('CreateAtm', {})) as CreateAtmResponse;
       await orm.em.fork().transactional(async (em) => {
         await em.execute(`select 1 from "atm" where "id" = '${id}' for update`);
         const calls = [atm.call('DeleteAtm', { id }, { deadlineMs: 500 }), atm.call('DeleteAtm', { id })];

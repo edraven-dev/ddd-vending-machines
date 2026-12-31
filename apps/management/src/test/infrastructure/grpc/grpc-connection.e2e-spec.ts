@@ -1,5 +1,5 @@
 import { type sendUnaryData, Server, ServerCredentials, status } from '@grpc/grpc-js';
-import type { AtmProtoService, CreateAtmResponse } from '@vending-machines/proto';
+import type { AtmProtoService } from '@vending-machines/proto';
 import { Id } from '@vending-machines/shared';
 import { createRequire } from 'node:module';
 import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
@@ -28,7 +28,7 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       client.pipe(upstream).pipe(client);
     }
   });
-  let createAtm: () => Promise<CreateAtmResponse>;
+  let createAtm: () => Promise<unknown>;
 
   beforeAll(async () => {
     server.addService(loadService('atm/atm.proto', 'atm.AtmProtoService'), {
@@ -46,8 +46,7 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       protoPath,
       url: `127.0.0.1:${port}`,
     });
-    createAtm = () =>
-      lastValueFrom(call((atm) => atm.createAtm({ operationId: Id.generate().value }, { deadline: Date.now() + 500 })));
+    createAtm = () => lastValueFrom(call((atm) => atm.createAtm({}, { deadline: Date.now() + 500 })));
   });
 
   beforeEach(() => {

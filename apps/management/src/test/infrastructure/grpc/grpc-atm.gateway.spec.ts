@@ -11,11 +11,11 @@ import { ATM_PROTO_SERVICE, GrpcAtmGateway } from '../../../infrastructure/grpc/
 
 describe('GrpcAtmGateway', () => {
   const deadlineMs = 5_000;
-  const atmId = Id.generate();
   const now = new Date('2026-12-10T12:00:00.000Z').getTime();
+  const newId = Id.generate();
   const service = {
     loadMoney: vi.fn<AtmProtoService['loadMoney']>(() => of(void 0)),
-    createAtm: vi.fn<AtmProtoService['createAtm']>(() => of({ id: atmId.value })),
+    createAtm: vi.fn<AtmProtoService['createAtm']>(() => of({ id: newId.value })),
     deleteAtm: vi.fn<AtmProtoService['deleteAtm']>(() => of(void 0)),
   };
   const deadlineExceeded = { code: status.DEADLINE_EXCEEDED, details: 'Deadline exceeded after 5.001s' };
@@ -109,26 +109,20 @@ describe('GrpcAtmGateway', () => {
   });
 
   describe('#create', () => {
-    it('should send the operation id, with a deadline 5 s from now, and return the id of the atm', async () => {
-      const operationId = Id.generate();
+    it('should call grpc client with a deadline 5 s from now and return the id of the new atm', async () => {
+      await expect(gateway.create()).resolves.toEqual(newId);
 
-      await expect(gateway.create(operationId)).resolves.toEqual(atmId);
-
-      expect(service.createAtm.mock.calls).toStrictEqual([
-        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
-      ]);
+      expect(service.createAtm.mock.calls).toStrictEqual([[{}, { deadline: now + deadlineMs }]]);
     });
 
     it('should give every call a deadline of its own', async () => {
-      const operationId = Id.generate();
-
-      await gateway.create(operationId);
+      await gateway.create();
       vi.advanceTimersByTime(60_000);
-      await gateway.create(operationId);
+      await gateway.create();
 
       expect(service.createAtm.mock.calls).toStrictEqual([
-        [{ operationId: operationId.value }, { deadline: now + deadlineMs }],
-        [{ operationId: operationId.value }, { deadline: now + 60_000 + deadlineMs }],
+        [{}, { deadline: now + deadlineMs }],
+        [{}, { deadline: now + 60_000 + deadlineMs }],
       ]);
     });
 
@@ -136,7 +130,7 @@ describe('GrpcAtmGateway', () => {
       vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       service.createAtm.mockReturnValueOnce(throwError(() => deadlineExceeded));
 
-      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(GatewayTimeoutException);
+      await expect(gateway.create()).rejects.toBeInstanceOf(GatewayTimeoutException);
     });
 
     it('should rethrow UNAVAILABLE as ServiceUnavailableException', async () => {
@@ -144,14 +138,14 @@ describe('GrpcAtmGateway', () => {
       const error = { code: status.UNAVAILABLE, details: 'No connection established' };
       service.createAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(gateway.create(Id.generate())).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(gateway.create()).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
 
     it('should rethrow other errors unchanged', async () => {
       const error = { code: status.INTERNAL, details: 'Internal server error' };
       service.createAtm.mockReturnValueOnce(throwError(() => error));
 
-      await expect(gateway.create(Id.generate())).rejects.toBe(error);
+      await expect(gateway.create()).rejects.toBe(error);
     });
   });
 

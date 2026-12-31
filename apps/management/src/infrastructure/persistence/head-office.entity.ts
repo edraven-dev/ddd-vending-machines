@@ -9,12 +9,17 @@ export default class HeadOfficeEntity extends BaseEntity {
   @PrimaryKey({ type: 'uuid' })
   id!: string;
 
-  @OneToMany(() => HeadOfficeAtmEntity, (atm) => atm.headOffice, { cascade: [Cascade.ALL], orphanRemoval: true })
+  @OneToMany(() => HeadOfficeAtmEntity, (atm) => atm.headOffice, {
+    cascade: [Cascade.ALL],
+    orphanRemoval: true,
+    orderBy: { atmId: 'asc' },
+  })
   atms = new Collection<HeadOfficeAtmEntity>(this);
 
   @OneToMany(() => HeadOfficeSnackMachineEntity, (snackMachine) => snackMachine.headOffice, {
     cascade: [Cascade.ALL],
     orphanRemoval: true,
+    orderBy: { snackMachineId: 'asc' },
   })
   snackMachines = new Collection<HeadOfficeSnackMachineEntity>(this);
 
@@ -27,10 +32,4 @@ export default class HeadOfficeEntity extends BaseEntity {
   @Index()
   @Property({ type: 'datetime' })
   expiresAt!: Date;
-
-  @Property({ type: 'uuid', nullable: true })
-  pendingAtmOperationId!: string | null;
-
-  @Property({ type: 'uuid', nullable: true })
-  pendingSnackMachineOperationId!: string | null;
 }
