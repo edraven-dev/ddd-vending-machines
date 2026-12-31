@@ -13,12 +13,12 @@ describe('The built app once it runs', () => {
   it('should store an event in the trace that published it, log a message that is no event and end with code 0 on SIGTERM', async () => {
     const event = {
       eventId: randomUUIDv7(),
-      eventType: EventType.BalanceChanged,
+      eventType: EventType.MoneyTaken,
       schemaVersion: 1,
       timestamp: new Date(),
       aggregateId: randomUUIDv7(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     };
 
     const errorsIn = (entries: Record<string, unknown>[]) => entries.filter(({ level }) => level === 'error');

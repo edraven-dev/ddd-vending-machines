@@ -307,13 +307,13 @@ describe('AmqpConsumer', () => {
 
       channel.deliver('q.first', 'event', {
         messageId: 'event-1',
-        type: 'atm.balance-changed',
+        type: 'atm.money-taken',
         headers: { 'x-delivery-count': 3 },
       });
 
       await vi.waitFor(() =>
         expect(logError).toHaveBeenCalledWith(
-          'Handling a message from q.first failed (messageId event-1, type atm.balance-changed, delivery count 3): database unavailable',
+          'Handling a message from q.first failed (messageId event-1, type atm.money-taken, delivery count 3): database unavailable',
           new Error('database unavailable'),
           context,
         ),

@@ -46,7 +46,15 @@ const idPayload = (field: string): Samples => ({
 const samples: Record<EventType, Samples> = {
   [EventType.AtmCreated]: emptyPayload,
   [EventType.AtmDeleted]: emptyPayload,
-  [EventType.BalanceChanged]: amountPayload,
+  [EventType.MoneyTaken]: {
+    valid: [{ takenMoney: money, fee: '0.01' }],
+    invalid: [
+      { takenMoney: money },
+      { fee: '0.01' },
+      { takenMoney: money, fee: 0.01 },
+      { takenMoney: '100', fee: '0.01' },
+    ],
+  },
   [EventType.AtmAdded]: idPayload('atmId'),
   [EventType.HeadOfficeBalanceChanged]: amountPayload,
   [EventType.HeadOfficeCreated]: emptyPayload,

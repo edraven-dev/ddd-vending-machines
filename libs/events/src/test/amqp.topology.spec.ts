@@ -20,14 +20,14 @@ describe('AMQP topology', () => {
   };
   const defaults = resolveAmqpOptions({ appName: 'test-app', url: 'amqp://localhost' });
   const subscription = {
-    queue: 'q.management.atm.balance-changed.head-office-balance',
-    routingKey: 'event.atm.balance-changed',
+    queue: 'q.management.atm.money-taken.head-office-balance',
+    routingKey: 'event.atm.money-taken',
   };
   const deadLetterQueueDeclarations = (maxLength: number) => [
     ['assertExchange', 'ex.vending-machines.events.dlx', 'direct', { durable: true }],
     [
       'assertQueue',
-      'q.management.atm.balance-changed.head-office-balance.dlx',
+      'q.management.atm.money-taken.head-office-balance.dlx',
       {
         durable: true,
         arguments: { 'x-queue-type': 'quorum', 'x-max-length': maxLength, 'x-overflow': 'drop-head' },
@@ -35,16 +35,16 @@ describe('AMQP topology', () => {
     ],
     [
       'bindQueue',
-      'q.management.atm.balance-changed.head-office-balance.dlx',
+      'q.management.atm.money-taken.head-office-balance.dlx',
       'ex.vending-machines.events.dlx',
-      'management.atm.balance-changed.head-office-balance.dlx',
+      'management.atm.money-taken.head-office-balance.dlx',
     ],
   ];
   const binding = [
     'bindQueue',
-    'q.management.atm.balance-changed.head-office-balance',
+    'q.management.atm.money-taken.head-office-balance',
     'ex.vending-machines.events',
-    'event.atm.balance-changed',
+    'event.atm.money-taken',
   ];
 
   beforeEach(() => {
@@ -88,14 +88,14 @@ describe('AMQP topology', () => {
         ...deadLetterQueueDeclarations(100_000),
         [
           'assertQueue',
-          'q.management.atm.balance-changed.head-office-balance',
+          'q.management.atm.money-taken.head-office-balance',
           {
             durable: true,
             deadLetterExchange: 'ex.vending-machines.events.dlx',
             arguments: {
               'x-queue-type': 'quorum',
               'x-delivery-limit': 15,
-              'x-dead-letter-routing-key': 'management.atm.balance-changed.head-office-balance.dlx',
+              'x-dead-letter-routing-key': 'management.atm.money-taken.head-office-balance.dlx',
               'x-dead-letter-strategy': 'at-least-once',
               'x-max-length': 100_000,
               'x-overflow': 'reject-publish',
@@ -119,14 +119,14 @@ describe('AMQP topology', () => {
         ...deadLetterQueueDeclarations(7),
         [
           'assertQueue',
-          'q.management.atm.balance-changed.head-office-balance',
+          'q.management.atm.money-taken.head-office-balance',
           {
             durable: true,
             deadLetterExchange: 'ex.vending-machines.events.dlx',
             arguments: {
               'x-queue-type': 'quorum',
               'x-delivery-limit': 3,
-              'x-dead-letter-routing-key': 'management.atm.balance-changed.head-office-balance.dlx',
+              'x-dead-letter-routing-key': 'management.atm.money-taken.head-office-balance.dlx',
               'x-dead-letter-strategy': 'at-least-once',
               'x-max-length': 7,
               'x-overflow': 'reject-publish',

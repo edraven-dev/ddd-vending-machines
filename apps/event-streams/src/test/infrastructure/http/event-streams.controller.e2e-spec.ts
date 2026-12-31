@@ -45,14 +45,14 @@ describe('EventStreamsController - e2e', () => {
     const stream = await open(`?aggregateIds=${headOfficeId},${atmId.toUpperCase()}`);
     const other = await open(`?aggregateIds=${headOfficeId}`);
 
-    receive({ eventType: 'atm.balance-changed', aggregateId: atmId });
+    receive({ eventType: 'atm.money-taken', aggregateId: atmId });
     receive({ eventType: 'atm.created', aggregateId: randomUUIDv7() });
     receive({ eventType: 'head-office.balance-changed', aggregateId: headOfficeId });
     listener.onListening();
 
     expect(stream.headers.get('content-type')).toBe('text/event-stream');
     await expect(sentTo(stream)).resolves.toEqual([
-      { eventType: 'atm.balance-changed', aggregateId: atmId },
+      { eventType: 'atm.money-taken', aggregateId: atmId },
       { eventType: 'head-office.balance-changed', aggregateId: headOfficeId },
     ]);
     await expect(sentTo(other)).resolves.toEqual([

@@ -37,10 +37,10 @@ describe('MikroOrmInbox', () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 1 });
       const eventId = randomUUIDv7();
 
-      await inbox.tryRecord('atm.balance-changed', eventId);
+      await inbox.tryRecord('atm.money-taken', eventId);
 
       expect(entityManagerMock.createQueryBuilder).toHaveBeenCalledWith(InboxEntity);
-      expect(queryBuilder.insert).toHaveBeenCalledWith({ consumer: 'atm.balance-changed', eventId });
+      expect(queryBuilder.insert).toHaveBeenCalledWith({ consumer: 'atm.money-taken', eventId });
       expect(queryBuilder.onConflict).toHaveBeenCalledWith(['consumer', 'eventId']);
       expect(queryBuilder.ignore).toHaveBeenCalledOnce();
       expect(queryBuilder.execute).toHaveBeenCalledWith('run');
@@ -49,19 +49,19 @@ describe('MikroOrmInbox', () => {
     it('should return true when the event was recorded now', async () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 1 });
 
-      await expect(inbox.tryRecord('atm.balance-changed', randomUUIDv7())).resolves.toBe(true);
+      await expect(inbox.tryRecord('atm.money-taken', randomUUIDv7())).resolves.toBe(true);
     });
 
     it('should return false when the event was already recorded', async () => {
       queryBuilder.execute.mockResolvedValueOnce({ affectedRows: 0 });
 
-      await expect(inbox.tryRecord('atm.balance-changed', randomUUIDv7())).resolves.toBe(false);
+      await expect(inbox.tryRecord('atm.money-taken', randomUUIDv7())).resolves.toBe(false);
     });
 
     it('should build an insert that does nothing when the event was already recorded', () => {
       const query = anOrm()
         .em.createQueryBuilder(InboxEntity)
-        .insert({ consumer: 'atm.balance-changed', eventId: randomUUIDv7() })
+        .insert({ consumer: 'atm.money-taken', eventId: randomUUIDv7() })
         .onConflict(['consumer', 'eventId'])
         .ignore()
         .getQuery();

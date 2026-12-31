@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { MoneyLoadedEvent, MoneyTakenEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { OnDomainEvent, subscriptionOf } from '../lib/application/on-domain-event.decorator';
 import { EventType } from '../lib/event-type';
@@ -17,16 +17,16 @@ class LookalikeEvent {
   readonly payload = {};
 }
 
-class DerivedEvent extends BalanceChangedEvent {}
+class DerivedEvent extends MoneyTakenEvent {}
 
-class UnversionedEvent extends BalanceChangedEvent {
-  static override readonly eventType = EventType.BalanceChanged;
-  static override readonly payloadSchema = BalanceChangedEvent.payloadSchema;
+class UnversionedEvent extends MoneyTakenEvent {
+  static override readonly eventType = EventType.MoneyTaken;
+  static override readonly payloadSchema = MoneyTakenEvent.payloadSchema;
 }
 
 describe('OnDomainEvent', () => {
   it('should record the events and the subscription of a handler', () => {
-    @OnDomainEvent([BalanceChangedEvent, MoneyLoadedEvent], 'audit-log')
+    @OnDomainEvent([MoneyTakenEvent, MoneyLoadedEvent], 'audit-log')
     class AuditHandler {
       handle(): void {
         return undefined;
@@ -34,13 +34,13 @@ describe('OnDomainEvent', () => {
     }
 
     expect(subscriptionOf(AuditHandler)).toStrictEqual({
-      events: [BalanceChangedEvent, MoneyLoadedEvent],
+      events: [MoneyTakenEvent, MoneyLoadedEvent],
       subscription: 'audit-log',
     });
   });
 
   it('should accept a single event class', () => {
-    @OnDomainEvent(BalanceChangedEvent, 'projection')
+    @OnDomainEvent(MoneyTakenEvent, 'projection')
     class ProjectionHandler {
       handle(): void {
         return undefined;
@@ -48,7 +48,7 @@ describe('OnDomainEvent', () => {
     }
 
     expect(subscriptionOf(ProjectionHandler)).toStrictEqual({
-      events: [BalanceChangedEvent],
+      events: [MoneyTakenEvent],
       subscription: 'projection',
     });
   });
@@ -56,7 +56,7 @@ describe('OnDomainEvent', () => {
   it.each(['Audit', 'audit.log', 'audit_log', '-audit', 'audit-', 'audit--log', ''])(
     'should refuse the subscription %j',
     (subscription) => {
-      expect(() => OnDomainEvent(BalanceChangedEvent, subscription)(class Handler {})).toThrow(
+      expect(() => OnDomainEvent(MoneyTakenEvent, subscription)(class Handler {})).toThrow(
         `Handler needs a kebab-case subscription, got ${JSON.stringify(subscription)}`,
       );
     },
@@ -67,7 +67,7 @@ describe('OnDomainEvent', () => {
   });
 
   it('should refuse an event listed twice', () => {
-    expect(() => OnDomainEvent([BalanceChangedEvent, BalanceChangedEvent], 'audit')(class Handler {})).toThrow(
+    expect(() => OnDomainEvent([MoneyTakenEvent, MoneyTakenEvent], 'audit')(class Handler {})).toThrow(
       'Handler lists an event more than once',
     );
   });

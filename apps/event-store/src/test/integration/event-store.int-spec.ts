@@ -20,12 +20,12 @@ describe('EventStoreConsumer against PostgreSQL', () => {
 
   const anEvent = () => ({
     eventId: randomUUIDv7(),
-    eventType: EventType.BalanceChanged,
+    eventType: EventType.MoneyTaken,
     schemaVersion: 1,
     timestamp: new Date(),
     aggregateId: randomUUIDv7(),
     aggregateType: AggregateType.Atm,
-    payload: { delta: '0.01' },
+    payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
   });
 
   const bodyOf = (event: Record<string, unknown>): Buffer => Buffer.from(EJSON.stringify(event));

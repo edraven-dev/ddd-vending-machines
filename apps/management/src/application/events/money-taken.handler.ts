@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { BalanceChangedEvent } from '@vending-machines/events';
+import { MoneyTakenEvent } from '@vending-machines/events';
 import { type DomainEventHandler, Inbox, OnDomainEvent } from '@vending-machines/events/application';
 import { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
@@ -8,8 +8,8 @@ import { HeadOfficeRepository } from '../../domain/head-office.repository';
 
 export const HEAD_OFFICE_BALANCE = 'head-office-balance';
 
-@OnDomainEvent(BalanceChangedEvent, HEAD_OFFICE_BALANCE)
-export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedEvent> {
+@OnDomainEvent(MoneyTakenEvent, HEAD_OFFICE_BALANCE)
+export class MoneyTakenHandler implements DomainEventHandler<MoneyTakenEvent> {
   constructor(
     private readonly unitOfWork: UnitOfWork,
     private readonly headOfficeRepository: HeadOfficeRepository,
@@ -17,7 +17,7 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
     private readonly logger: Logger,
   ) {}
 
-  handle(event: BalanceChangedEvent) {
+  handle(event: MoneyTakenEvent) {
     return this.unitOfWork.run(async () => {
       if (!(await this.inbox.tryRecord(HEAD_OFFICE_BALANCE, event.eventId))) {
         return;
@@ -30,7 +30,7 @@ export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedE
         return;
       }
 
-      headOffice.changeBalance(new Currency(event.payload.delta));
+      headOffice.changeBalance(new Currency(event.payload.fee));
       await this.headOfficeRepository.save(headOffice);
     });
   }

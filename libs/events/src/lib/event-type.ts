@@ -1,7 +1,7 @@
 export enum EventType {
   AtmCreated = 'atm.created',
   AtmDeleted = 'atm.deleted',
-  BalanceChanged = 'atm.balance-changed',
+  MoneyTaken = 'atm.money-taken',
   AtmAdded = 'head-office.atm-added',
   HeadOfficeBalanceChanged = 'head-office.balance-changed',
   HeadOfficeCreated = 'head-office.created',

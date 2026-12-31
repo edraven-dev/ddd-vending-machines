@@ -1,26 +1,26 @@
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
-import { BalanceChangedEvent } from '../event-declarations';
+import { MoneyTakenEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { toOutboxMessage, toOutboxRecord } from '../lib/outbox/outbox-message';
 
 class PlainEvent {
-  readonly eventType = 'atm.balance-changed';
+  readonly eventType = 'atm.money-taken';
 }
 
 describe('Outbox messages', () => {
   const occurredAt = new Date('2026-12-08T10:00:00.789Z');
 
   const anEvent = () =>
-    new BalanceChangedEvent({
+    new MoneyTakenEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
-  const parsedCopyOf = (event: BalanceChangedEvent): Record<string, unknown> => EJSON.parse(EJSON.stringify(event));
+  const parsedCopyOf = (event: MoneyTakenEvent): Record<string, unknown> => EJSON.parse(EJSON.stringify(event));
 
-  const anEventMappedLater = (): BalanceChangedEvent => {
+  const anEventMappedLater = (): MoneyTakenEvent => {
     vi.useFakeTimers({ now: occurredAt });
     const event = anEvent();
     vi.setSystemTime(new Date('2026-12-08T10:00:05.123Z'));
@@ -37,7 +37,7 @@ describe('Outbox messages', () => {
 
       expect(toOutboxRecord(event)).toStrictEqual({
         eventId: event.eventId,
-        eventType: 'atm.balance-changed',
+        eventType: 'atm.money-taken',
         occurredAt,
         content: EJSON.stringify(event),
       });
@@ -72,11 +72,11 @@ describe('Outbox messages', () => {
       const event = anEventMappedLater();
 
       expect(toOutboxMessage(toOutboxRecord(event))).toStrictEqual({
-        routingKey: 'event.atm.balance-changed',
+        routingKey: 'event.atm.money-taken',
         content: Buffer.from(EJSON.stringify(event)),
         properties: {
           messageId: event.eventId,
-          type: 'atm.balance-changed',
+          type: 'atm.money-taken',
           timestamp: Date.parse('2026-12-08T10:00:00Z') / 1_000,
         },
       });

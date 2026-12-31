@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { trace } from '@opentelemetry/api';
 import { Id } from '@vending-machines/shared';
 import { recordSpans } from '../../../../tools/vitest/record-spans';
-import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { MoneyLoadedEvent, MoneyTakenEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { MikroOrmOutbox } from '../lib/outbox/mikro-orm-outbox';
 import { type OutboxRecord, toOutboxRecord } from '../lib/outbox/outbox-message';
@@ -18,11 +18,11 @@ describe('MikroOrmOutbox', () => {
   };
   let outbox: MikroOrmOutbox;
 
-  const aBalanceChangedEvent = () =>
-    new BalanceChangedEvent({
+  const aMoneyTakenEvent = () =>
+    new MoneyTakenEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
   const aMoneyLoadedEvent = () =>
@@ -42,13 +42,13 @@ describe('MikroOrmOutbox', () => {
 
   describe('#persist', () => {
     it('should only create a persisted outbox row for each event, in order, on the injected entity manager', () => {
-      const balanceChanged = aBalanceChangedEvent();
+      const moneyTaken = aMoneyTakenEvent();
       const moneyLoaded = aMoneyLoadedEvent();
 
-      outbox.persist([balanceChanged, moneyLoaded]);
+      outbox.persist([moneyTaken, moneyLoaded]);
 
       expect(entityManager.create.mock.calls).toStrictEqual([
-        [OutboxEntity, { ...toOutboxRecord(balanceChanged), traceContext: {} }, { persist: true }],
+        [OutboxEntity, { ...toOutboxRecord(moneyTaken), traceContext: {} }, { persist: true }],
         [OutboxEntity, { ...toOutboxRecord(moneyLoaded), traceContext: {} }, { persist: true }],
       ]);
     });
@@ -74,7 +74,7 @@ describe('MikroOrmOutbox', () => {
       ['a plain object', {}, 'Object is not a domain event'],
       ['an instance of another class', new PlainEvent(), 'PlainEvent is not a domain event'],
     ])('should refuse %s after a domain event and stage neither of them', (_case, value, message) => {
-      expect(() => outbox.persist([aBalanceChangedEvent(), value])).toThrow(message);
+      expect(() => outbox.persist([aMoneyTakenEvent(), value])).toThrow(message);
       expect(entityManager.create).not.toHaveBeenCalled();
     });
   });

@@ -2,14 +2,14 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
-import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { AggregateType, MoneyTakenEvent } from '@vending-machines/events';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id, InvalidOperationException } from '@vending-machines/shared';
 import { AddAtmCommand } from '../../application/commands/add-atm.command';
 import { AddAtmHandler } from '../../application/commands/add-atm.handler';
 import { DeleteHeadOfficeCommand } from '../../application/commands/delete-head-office.command';
 import { DeleteHeadOfficeHandler } from '../../application/commands/delete-head-office.handler';
-import { BalanceChangedHandler } from '../../application/events/balance-changed.handler';
+import { MoneyTakenHandler } from '../../application/events/money-taken.handler';
 import { AtmGateway } from '../../application/ports/atm.gateway';
 import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import { managementEnv } from '../../config/management.env';
@@ -29,7 +29,7 @@ describe('Adding machines to a head office against PostgreSQL', () => {
   let repository: HeadOfficeRepository;
   let addAtmHandler: AddAtmHandler;
   let deleteHandler: DeleteHeadOfficeHandler;
-  let balanceChanged: BalanceChangedHandler;
+  let moneyTaken: MoneyTakenHandler;
 
   const inRequest = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
@@ -81,7 +81,7 @@ describe('Adding machines to a head office against PostgreSQL', () => {
       providers: [
         AddAtmHandler,
         DeleteHeadOfficeHandler,
-        BalanceChangedHandler,
+        MoneyTakenHandler,
         { provide: AtmGateway, useValue: atmGateway },
         { provide: SnackMachineGateway, useValue: snackMachineGateway },
       ],
@@ -91,7 +91,7 @@ describe('Adding machines to a head office against PostgreSQL', () => {
     repository = module.get(HeadOfficeRepository);
     addAtmHandler = module.get(AddAtmHandler);
     deleteHandler = module.get(DeleteHeadOfficeHandler);
-    balanceChanged = module.get(BalanceChangedHandler);
+    moneyTaken = module.get(MoneyTakenHandler);
   });
 
   beforeEach(async () => {
@@ -131,13 +131,13 @@ describe('Adding machines to a head office against PostgreSQL', () => {
 
   it('should keep every atm when the fee of one of them waits while a new one is stored', async () => {
     const { atmIds: listed } = await aHeadOfficeWith(3);
-    const fee = new BalanceChangedEvent({
+    const fee = new MoneyTakenEvent({
       aggregateId: listed[1],
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.07' },
+      payload: { takenMoney: [0, 0, 0, 2, 1, 0], fee: '0.07' },
     });
 
-    const [newId, applied] = await addAtmWhile(() => balanceChanged.handle(fee));
+    const [newId, applied] = await addAtmWhile(() => moneyTaken.handle(fee));
 
     expect(applied.status).toBe('fulfilled');
     const { atmIds, balance } = await storedHeadOffice();

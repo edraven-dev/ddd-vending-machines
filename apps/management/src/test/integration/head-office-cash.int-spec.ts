@@ -2,7 +2,7 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { GatewayTimeoutException, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
-import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { AggregateType, MoneyTakenEvent } from '@vending-machines/events';
 import { LoggerModule } from '@vending-machines/logger';
 import { type CoinsAndNotes, Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import { EntityNotFoundException } from '@vending-machines/shared/application';
@@ -13,7 +13,7 @@ import { LoadCashToAtmCommand } from '../../application/commands/load-cash-to-at
 import { LoadCashToAtmHandler } from '../../application/commands/load-cash-to-atm.handler';
 import { UnloadCashFromSnackMachineCommand } from '../../application/commands/unload-cash-from-snack-machine.command';
 import { UnloadCashFromSnackMachineHandler } from '../../application/commands/unload-cash-from-snack-machine.handler';
-import { BalanceChangedHandler } from '../../application/events/balance-changed.handler';
+import { MoneyTakenHandler } from '../../application/events/money-taken.handler';
 import { AtmGateway } from '../../application/ports/atm.gateway';
 import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
 import { GetHeadOfficeHandler } from '../../application/queries/get-head-office.handler';
@@ -66,7 +66,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
   let cashMoves: CashMovesService;
   let loadCash: LoadCashToAtmHandler;
   let unloadCash: UnloadCashFromSnackMachineHandler;
-  let balanceChanged: BalanceChangedHandler;
+  let moneyTaken: MoneyTakenHandler;
   let getHeadOffice: GetHeadOfficeHandler;
   let retryCashMoves: RetryCashMovesProcessor;
   let log: MockInstance<typeof Logger.log>;
@@ -208,8 +208,12 @@ describe('Head-office cash moves against PostgreSQL', () => {
     await repository.delete(headOffice);
   };
 
-  const aBalanceChange = (delta: string) =>
-    new BalanceChangedEvent({ aggregateId: atmId, aggregateType: AggregateType.Atm, payload: { delta } });
+  const aWithdrawal = (fee: string) =>
+    new MoneyTakenEvent({
+      aggregateId: atmId,
+      aggregateType: AggregateType.Atm,
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee },
+    });
 
   const loadCashToAtm = (id = atmId) => loadCash.execute(new LoadCashToAtmCommand(headOfficeId, id));
 
@@ -223,7 +227,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
         CashMovesService,
         LoadCashToAtmHandler,
         UnloadCashFromSnackMachineHandler,
-        BalanceChangedHandler,
+        MoneyTakenHandler,
         GetHeadOfficeHandler,
         RetryCashMovesProcessor,
         { provide: AtmGateway, useValue: atmGateway },
@@ -238,7 +242,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
     cashMoves = module.get(CashMovesService);
     loadCash = module.get(LoadCashToAtmHandler);
     unloadCash = module.get(UnloadCashFromSnackMachineHandler);
-    balanceChanged = module.get(BalanceChangedHandler);
+    moneyTaken = module.get(MoneyTakenHandler);
     getHeadOffice = module.get(GetHeadOfficeHandler);
     retryCashMoves = module.get(RetryCashMovesProcessor);
   });
@@ -640,7 +644,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await Promise.race([held.started, load]);
 
       await expect(headOfficeIsLocked()).resolves.toBe(false);
-      await balanceChanged.handle(aBalanceChange('1.50'));
+      await moneyTaken.handle(aWithdrawal('1.50'));
       expect(await lockWaiters()).toBe(0);
       held.release();
       await load;
@@ -656,7 +660,7 @@ describe('Head-office cash moves against PostgreSQL', () => {
       await Promise.race([held.started, unload]);
 
       await expect(headOfficeIsLocked()).resolves.toBe(false);
-      await balanceChanged.handle(aBalanceChange('1.50'));
+      await moneyTaken.handle(aWithdrawal('1.50'));
       expect(await lockWaiters()).toBe(0);
       held.release();
       await unload;

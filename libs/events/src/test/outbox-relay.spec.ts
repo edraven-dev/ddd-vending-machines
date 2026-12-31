@@ -199,7 +199,7 @@ describe('OutboxRelay', () => {
       table.rows.push(
         anOutboxRow(1, {
           eventId: '019b0a6e-7c00-7000-8000-000000000001',
-          eventType: 'atm.balance-changed',
+          eventType: 'atm.money-taken',
           occurredAt: new Date('2026-12-09T10:00:00.750Z'),
           content: '{"balance":"1.00"}',
         }),
@@ -217,9 +217,9 @@ describe('OutboxRelay', () => {
 
       expect(amqpService.publish.mock.calls).toStrictEqual([
         [
-          'event.atm.balance-changed',
+          'event.atm.money-taken',
           Buffer.from('{"balance":"1.00"}'),
-          { messageId: '019b0a6e-7c00-7000-8000-000000000001', type: 'atm.balance-changed', timestamp: 1_796_810_400 },
+          { messageId: '019b0a6e-7c00-7000-8000-000000000001', type: 'atm.money-taken', timestamp: 1_796_810_400 },
         ],
         [
           'event.snack-machine.money-inserted',

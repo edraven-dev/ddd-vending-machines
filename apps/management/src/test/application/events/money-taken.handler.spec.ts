@@ -1,16 +1,16 @@
 import { Logger } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { AggregateType, MoneyTakenEvent } from '@vending-machines/events';
 import { Inbox, subscriptionOf } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { UnitOfWork } from '@vending-machines/shared/application';
 import Currency from 'currency.js';
-import { BalanceChangedHandler, HEAD_OFFICE_BALANCE } from '../../../application/events/balance-changed.handler';
+import { HEAD_OFFICE_BALANCE, MoneyTakenHandler } from '../../../application/events/money-taken.handler';
 import { HeadOffice } from '../../../domain/head-office';
 import { HeadOfficeRepository } from '../../../domain/head-office.repository';
 
-describe('BalanceChangedHandler', () => {
+describe('MoneyTakenHandler', () => {
   const headOffice = new HeadOffice(Id.generate(), [Id.generate()], [Id.generate()], new Date());
   const repository = {
     findByAtmId: vi.fn<HeadOfficeRepository['findByAtmId']>(async () => headOffice),
@@ -26,20 +26,20 @@ describe('BalanceChangedHandler', () => {
       inTransaction = false;
     }
   });
-  let handler: BalanceChangedHandler;
+  let handler: MoneyTakenHandler;
 
   beforeAll(async () => {
     const module: TestingModule = await Test.createTestingModule({
       imports: [LoggerModule],
       providers: [
-        BalanceChangedHandler,
+        MoneyTakenHandler,
         { provide: HeadOfficeRepository, useValue: repository },
         { provide: Inbox, useValue: inbox },
         { provide: UnitOfWork, useValue: { run: transactional } },
       ],
     }).compile();
 
-    handler = module.get<BalanceChangedHandler>(BalanceChangedHandler);
+    handler = module.get<MoneyTakenHandler>(MoneyTakenHandler);
   });
 
   afterEach(() => {
@@ -47,10 +47,10 @@ describe('BalanceChangedHandler', () => {
     vi.restoreAllMocks();
   });
 
-  it('should subscribe to BalanceChangedEvent under the name that keys its inbox records', () => {
+  it('should subscribe to MoneyTakenEvent under the name that keys its inbox records', () => {
     expect(HEAD_OFFICE_BALANCE).toBe('head-office-balance');
-    expect(subscriptionOf(BalanceChangedHandler)).toStrictEqual({
-      events: [BalanceChangedEvent],
+    expect(subscriptionOf(MoneyTakenHandler)).toStrictEqual({
+      events: [MoneyTakenEvent],
       subscription: HEAD_OFFICE_BALANCE,
     });
   });
@@ -69,10 +69,10 @@ describe('BalanceChangedHandler', () => {
       repository.save.mockImplementationOnce(async () => {
         calls.push({ call: 'save', inTransaction });
       });
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
@@ -88,10 +88,10 @@ describe('BalanceChangedHandler', () => {
 
     it('should skip an event that was already processed', async () => {
       inbox.tryRecord.mockResolvedValueOnce(false);
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
@@ -101,10 +101,10 @@ describe('BalanceChangedHandler', () => {
     });
 
     it('should call headOfficeRepository.findByAtmId with the parsed ATM id', async () => {
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
@@ -116,37 +116,37 @@ describe('BalanceChangedHandler', () => {
       const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => undefined);
       const changeBalance = vi.spyOn(headOffice, 'changeBalance');
       repository.findByAtmId.mockResolvedValueOnce(null);
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
 
-      expect(warn).toHaveBeenCalledWith(`Head office for ATM ${event.aggregateId} not found`, 'BalanceChangedHandler');
+      expect(warn).toHaveBeenCalledWith(`Head office for ATM ${event.aggregateId} not found`, 'MoneyTakenHandler');
       expect(changeBalance).not.toHaveBeenCalled();
       expect(repository.save).not.toHaveBeenCalled();
     });
 
     it('should call headOffice.changeBalance with correct value', async () => {
       const changeBalance = vi.spyOn(headOffice, 'changeBalance');
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
 
-      expect(changeBalance).toHaveBeenCalledWith(new Currency(event.payload.delta));
+      expect(changeBalance).toHaveBeenCalledWith(new Currency(event.payload.fee));
     });
 
     it('should call headOfficeRepository.save', async () => {
-      const event = new BalanceChangedEvent({
+      const event = new MoneyTakenEvent({
         aggregateId: Id.generate(),
         aggregateType: AggregateType.Atm,
-        payload: { delta: '1.01' },
+        payload: { takenMoney: [0, 0, 0, 1, 0, 5], fee: '1.01' },
       });
 
       await handler.handle(event);
