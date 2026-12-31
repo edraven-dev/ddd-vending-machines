@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { ReflectMetadataProvider } from '@mikro-orm/decorators/legacy';
 import { getRepositoryToken } from '@mikro-orm/nestjs';
 import { MikroORM } from '@mikro-orm/postgresql';
@@ -125,14 +125,18 @@ describe('MikroOrmHeadOfficeRepository', () => {
       ]);
     });
 
-    it('should lock the head office for the rest of the transaction when asked to', async () => {
+    it('should lock the head office for the rest of the transaction and then read its machines when asked to', async () => {
       const findOne = vi.spyOn(ormRepository, 'findOne').mockImplementation(async () => null);
 
       await repository.findOne(id, { lock: true });
 
       expect(findOne.mock.lastCall).toStrictEqual([
         { id: id.value },
-        { populate: ['atms', 'snackMachines'], lockMode: LockMode.PESSIMISTIC_WRITE },
+        {
+          populate: ['atms', 'snackMachines'],
+          lockMode: LockMode.PESSIMISTIC_WRITE,
+          strategy: LoadStrategy.SELECT_IN,
+        },
       ]);
     });
 

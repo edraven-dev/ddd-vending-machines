@@ -16,7 +16,7 @@ export class DeleteHeadOfficeHandler implements ICommandHandler<DeleteHeadOffice
   ) {}
 
   async execute({ id }: DeleteHeadOfficeCommand) {
-    const headOffice = await this.unitOfWork.run(async () => this.headOfficeRepository.findOne(id));
+    const headOffice = await this.unitOfWork.run(async () => this.headOfficeRepository.findOne(id, { lock: true }));
     if (!headOffice) {
       throw new EntityNotFoundException(`Head office with id ${id.value} not found`);
     }

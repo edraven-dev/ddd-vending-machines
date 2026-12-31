@@ -29,7 +29,7 @@ describe('The built app once it runs', () => {
 
   const accept = (call: ServerUnaryCall<unknown, unknown>, callback: sendUnaryData<object>): void => {
     see(call);
-    callback(null, {});
+    callback(null, { id: Id.generate().value });
   };
 
   const createHeadOffice = async (url: string) => {
@@ -153,6 +153,21 @@ describe('The built app once it runs', () => {
     ]);
     expect(metrics.get('cash_moves.in_flight')).toBe(2);
     expect(metrics.get('cash_moves.max_attempts')).toBe(7);
+  });
+
+  it('should add an atm and a snack machine to a head office', async () => {
+    await startApp(machinesEnv, async ({ url }) => {
+      const { id } = await createHeadOffice(url);
+      const headOfficeUrl = `${url}/api/management/${id}`;
+
+      const atm = await fetch(`${headOfficeUrl}/add-atm`, { method: 'POST' });
+      const snackMachine = await fetch(`${headOfficeUrl}/add-snack-machine`, { method: 'POST' });
+
+      expect([atm.status, snackMachine.status]).toEqual([201, 201]);
+      const headOffice = await (await fetch(headOfficeUrl)).json();
+      expect(headOffice.atmIds).toContain((await atm.json()).id);
+      expect(headOffice.snackMachineIds).toContain((await snackMachine.json()).id);
+    });
   });
 
   it('should log what grpc-js reports', async () => {

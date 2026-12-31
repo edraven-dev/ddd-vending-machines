@@ -20,32 +20,31 @@ describe('HeadOfficeFactory', () => {
 
   describe('#create', () => {
     it('should raise exactly one HeadOfficeCreatedEvent for the head office', () => {
-      const id = Id.generate();
-
-      const headOffice = factory.create(id, [Id.generate(), Id.generate()], [Id.generate(), Id.generate()]);
+      const headOffice = factory.create(Id.generate(), Id.generate());
 
       const events = headOffice.getUncommittedEvents();
       expect(events).toStrictEqual([expect.any(HeadOfficeCreatedEvent)]);
-      expect(events).toMatchObject([{ aggregateId: id.value, aggregateType: AggregateType.HeadOffice, payload: {} }]);
+      expect(events).toMatchObject([
+        { aggregateId: headOffice.id.value, aggregateType: AggregateType.HeadOffice, payload: {} },
+      ]);
     });
 
-    it('should return HeadOffice with the given id, atm ids and snack machine ids', () => {
-      const id = Id.generate();
-      const atmIds = [Id.generate(), Id.generate()];
-      const snackMachineIds = [Id.generate(), Id.generate()];
+    it('should return HeadOffice with an id of its own and the given machines', () => {
+      const atmId = Id.generate();
+      const snackMachineId = Id.generate();
 
-      const headOffice = factory.create(id, atmIds, snackMachineIds);
+      const headOffice = factory.create(atmId, snackMachineId);
 
-      expect(headOffice.id).toEqual(id);
-      expect(headOffice.atmIds).toEqual(atmIds);
-      expect(headOffice.snackMachineIds).toEqual(snackMachineIds);
+      expect(headOffice.id).not.toEqual(factory.create(atmId, snackMachineId).id);
+      expect(headOffice.atmIds).toEqual([atmId]);
+      expect(headOffice.snackMachineIds).toEqual([snackMachineId]);
     });
 
     it('should return HeadOffice expiring 24 hours from now', () => {
       vi.useFakeTimers();
       vi.setSystemTime(new Date('2026-11-13T12:00:00.000Z'));
 
-      const headOffice = factory.create(Id.generate(), [Id.generate()], [Id.generate()]);
+      const headOffice = factory.create(Id.generate(), Id.generate());
 
       expect(headOffice.expiresAt).toEqual(new Date('2026-11-14T12:00:00.000Z'));
     });

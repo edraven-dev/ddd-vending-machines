@@ -28,11 +28,11 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       client.pipe(upstream).pipe(client);
     }
   });
-  let createAtm: () => Promise<void>;
+  let createAtm: () => Promise<unknown>;
 
   beforeAll(async () => {
     server.addService(loadService('atm/atm.proto', 'atm.AtmProtoService'), {
-      createAtm: (_call: unknown, callback: sendUnaryData<object>) => callback(null, {}),
+      createAtm: (_call: unknown, callback: sendUnaryData<object>) => callback(null, { id: Id.generate().value }),
     });
     serverPort = await new Promise<number>((resolve, reject) => {
       server.bindAsync('127.0.0.1:0', ServerCredentials.createInsecure(), (error, port) =>
@@ -46,8 +46,7 @@ describe('connectPerCall against a gRPC server - e2e', () => {
       protoPath,
       url: `127.0.0.1:${port}`,
     });
-    createAtm = () =>
-      lastValueFrom(call((atm) => atm.createAtm({ id: Id.generate().value }, { deadline: Date.now() + 500 })));
+    createAtm = () => lastValueFrom(call((atm) => atm.createAtm({}, { deadline: Date.now() + 500 })));
   });
 
   beforeEach(() => {

@@ -1,6 +1,5 @@
 import { Controller, Get, HttpStatus, type INestApplication, Module } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { EntityAlreadyExistsException } from '../lib/application/entity-already-exists.exception';
 import { EntityNotFoundException } from '../lib/application/entity-not-found.exception';
 import { InvalidOperationException } from '../lib/invalid-operation.exception';
 import { DomainExceptionFilterProvider } from '../lib/nest/utils';
@@ -56,21 +55,11 @@ describe('DomainExceptionFilter', () => {
       body: { statusCode: HttpStatus.NOT_FOUND, message: exception.message, error: 'Not Found' },
     });
   });
-
-  it('should respond with the default 409 CONFLICT body over HTTP', async () => {
-    const exception = new EntityAlreadyExistsException('Atm already exists');
-
-    await expect(requestThatFailsWith(exception)).resolves.toEqual({
-      status: HttpStatus.CONFLICT,
-      body: { statusCode: HttpStatus.CONFLICT, message: exception.message, error: 'Conflict' },
-    });
-  });
 });
 
 describe.each([
   { name: 'InvalidOperationException', Exception: InvalidOperationException },
   { name: 'EntityNotFoundException', Exception: EntityNotFoundException },
-  { name: 'EntityAlreadyExistsException', Exception: EntityAlreadyExistsException },
 ])('$name', ({ name, Exception }) => {
   it('should be an Error named after its class', () => {
     const error = new Exception('Not enough change');

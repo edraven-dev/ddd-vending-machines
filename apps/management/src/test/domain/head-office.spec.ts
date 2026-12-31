@@ -1,5 +1,5 @@
 import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { HeadOffice } from '../../domain/head-office';
 
@@ -10,10 +10,6 @@ describe('HeadOffice', () => {
   const secondSnackMachineId = Id.generate();
   const aHeadOffice = (expiresAt = new Date()) =>
     new HeadOffice(Id.generate(), [firstAtmId, secondAtmId], [firstSnackMachineId, secondSnackMachineId], expiresAt);
-
-  afterEach(() => {
-    vi.useRealTimers();
-  });
 
   describe('#hasAtm', () => {
     it('should return true for each owned atm id, given as a separate but equal Id', () => {
@@ -47,16 +43,49 @@ describe('HeadOffice', () => {
     });
   });
 
-  describe('#expire', () => {
-    it('should set expiresAt to the current time', () => {
-      const now = new Date('2026-11-13T12:00:00.000Z');
-      vi.useFakeTimers();
-      vi.setSystemTime(now);
-      const headOffice = aHeadOffice(new Date('2026-11-14T12:00:00.000Z'));
+  describe.each([
+    {
+      name: 'an ATM',
+      machines: 'ATMs',
+      withMachines: (ids: Id[], expiresAt: Date) => new HeadOffice(Id.generate(), ids, [Id.generate()], expiresAt),
+      idsOf: ({ atmIds }: HeadOffice) => atmIds,
+      add: (headOffice: HeadOffice, id: Id) => headOffice.addAtm(id),
+      assertCanAdd: (headOffice: HeadOffice) => headOffice.assertCanAddAtm(),
+    },
+    {
+      name: 'a snack machine',
+      machines: 'snack machines',
+      withMachines: (ids: Id[], expiresAt: Date) => new HeadOffice(Id.generate(), [Id.generate()], ids, expiresAt),
+      idsOf: ({ snackMachineIds }: HeadOffice) => snackMachineIds,
+      add: (headOffice: HeadOffice, id: Id) => headOffice.addSnackMachine(id),
+      assertCanAdd: (headOffice: HeadOffice) => headOffice.assertCanAddSnackMachine(),
+    },
+  ])('adding $name', ({ machines, withMachines, idsOf, add, assertCanAdd }) => {
+    const inAMinute = new Date(Date.now() + 60_000);
+    const newId = Id.generate();
+    const idsOfMachines = (count: number) => Array.from({ length: count }, () => Id.generate());
 
-      headOffice.expire();
+    it('should add the 10th one after the others', () => {
+      const ids = idsOfMachines(9);
+      const headOffice = withMachines(ids, inAMinute);
 
-      expect(headOffice.expiresAt).toStrictEqual(now);
+      expect(() => assertCanAdd(headOffice)).not.toThrow();
+      add(headOffice, newId);
+
+      expect(idsOf(headOffice)).toEqual([...ids, newId]);
+    });
+
+    it.each([
+      { kind: 'full', count: 10, expiresAt: inAMinute, message: `A head office can have at most 10 ${machines}` },
+      { kind: 'expired', count: 1, expiresAt: new Date(), message: 'The head office has expired' },
+    ])('should refuse it when the head office is $kind', ({ count, expiresAt, message }) => {
+      const ids = idsOfMachines(count);
+      const headOffice = withMachines(ids, expiresAt);
+
+      expect(() => assertCanAdd(headOffice)).toThrow(new InvalidOperationException(message));
+      expect(() => add(headOffice, newId)).toThrow(new InvalidOperationException(message));
+
+      expect(idsOf(headOffice)).toEqual(ids);
     });
   });
 

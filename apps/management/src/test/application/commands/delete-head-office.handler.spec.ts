@@ -65,10 +65,10 @@ describe('DeleteHeadOfficeHandler', () => {
   });
 
   describe('#execute', () => {
-    it('should call headOfficeRepository.findOne with proper id', async () => {
+    it('should read the locked head office by id', async () => {
       await handler.execute(new DeleteHeadOfficeCommand(headOffice.id));
 
-      expect(repository.findOne).toHaveBeenCalledWith(headOffice.id);
+      expect(repository.findOne.mock.lastCall).toStrictEqual([headOffice.id, { lock: true }]);
     });
 
     it('should throw EntityNotFoundException and delete nothing if HeadOffice not found', async () => {

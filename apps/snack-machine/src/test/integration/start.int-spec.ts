@@ -3,7 +3,7 @@ import { Test, type TestingModule } from '@nestjs/testing';
 import { SpanKind } from '@opentelemetry/api';
 import { ConfigModule } from '@vending-machines/config';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id } from '@vending-machines/shared';
+import type { CreateSnackMachineResponse } from '@vending-machines/proto';
 import { grpcClient } from '../../../../../tools/vitest/grpc-client';
 import { startApp } from '../../../../../tools/vitest/start-app';
 import { snackMachineEnv } from '../../config/snack-machine.env';
@@ -32,7 +32,7 @@ describe('The built app once it runs', () => {
   });
 
   it('should trace a gRPC call and an HTTP request and end with code 0 on SIGTERM', async () => {
-    const id = Id.generate().value;
+    let id = '';
     let traceId: string | null = null;
 
     const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl }) => {
@@ -41,7 +41,7 @@ describe('The built app once it runs', () => {
         'snack-machine/snack-machine.proto',
         'snack_machine.SnackMachineProtoService',
       );
-      await snackMachine.call('CreateSnackMachine', { id });
+      ({ id } = (await snackMachine.call('CreateSnackMachine', {})) as CreateSnackMachineResponse);
       snackMachine.close();
       const response = await fetch(`${url}/api/snack-machine/${id}`);
       await response.json();

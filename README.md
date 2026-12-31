@@ -255,9 +255,21 @@ atm and snack-machine apply each id only once. A repeated unload returns the mon
 
 - **Retries:** a call that fails with anything but 404 or 400 (a timeout, an outage) leaves the row. A job (`RETRY_CASH_MOVES_CRON`, every minute by default) calls again with the same id until it succeeds or gets a 404. A 504 or 503 from load-cash or unload-cash therefore means the move finishes in the background. The number of attempts has no limit; a move that never succeeds is deleted with its head office.
 - **Refunds:** a load answered with 404, or with 400 on its first call, gives the cash back to the head office. A 400 on a retry leaves the row, because an earlier call may still be running.
-- **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machine, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
+- **Expired head offices:** an hourly job (`PRUNE_HEAD_OFFICES_CRON`) deletes head offices older than 24 h, with their machines. If atm or snack-machine is down at that moment, the other one still deletes its machines, while the head office and its cash stay until a later run. Until then, a retry gets a 404 even if the deleted machine had applied the move: a load is refunded, and an unload is dropped.
 - **Monitoring:** the job logs a warning for each failed retry and an error on every 10th attempt, with the move, its head office, its machine and the reason. It also logs when a retry succeeds. A retry that gets a 404 is logged as `abandoned` instead of `failed`, because the move ends there. `select * from cash_move` in management's database lists the moves still in flight; `attempts` counts the calls started, so it is 1 while the first call runs. All attempts are in the [trace](#traces-and-metrics) of the request that started the move, and two metrics show whether moves pile up.
 - **Schedules:** Valkey holds the schedule of this job and of the two pruning jobs. management checks every minute that all three are still there and creates a missing one again, with a warning, so they come back when Valkey loses its data.
+
+## Adding machines
+
+A head office starts with one ATM and one snack machine and can have up to 10 of each. `POST /api/management/<id>/add-atm` and `POST /api/management/<id>/add-snack-machine` add one more:
+
+1. management checks that the head office exists, hasn't expired and has fewer than 10 of these machines.
+2. It calls atm or snack-machine, which creates the machine and answers with its id.
+3. It locks the head office, checks again and adds the id to its list.
+
+A new head office gets its first two machines in the same way: management creates both, then saves the head office with their ids.
+
+If the head office refuses the machine in step 3, because it filled up, expired or was deleted in the meantime, management deletes the machine again. After any other failure, such as a lost answer or a crash, a machine that no head office lists can stay in the database of atm or snack-machine. Nobody knows its id and it doesn't count towards the 10, so nothing cleans it up.
 
 ## CI and Docker
 

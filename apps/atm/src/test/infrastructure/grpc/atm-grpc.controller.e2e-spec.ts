@@ -6,7 +6,7 @@ import { Test } from '@nestjs/testing';
 import { ConfigModule, ConfigService } from '@vending-machines/config';
 import type { AtmProtoService, LoadMoneyRequest } from '@vending-machines/proto';
 import { Id, Money } from '@vending-machines/shared';
-import { EntityAlreadyExistsException, EntityNotFoundException } from '@vending-machines/shared/application';
+import { EntityNotFoundException } from '@vending-machines/shared/application';
 import { connectGrpcMicroservice } from '@vending-machines/shared/nest';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
@@ -147,33 +147,13 @@ describe('AtmGrpcController - e2e', () => {
   });
 
   describe('gRPC CreateAtm', () => {
-    it('should execute CreateAtmCommand', async () => {
+    it('should execute CreateAtmCommand and answer with the id of the new ATM', async () => {
       const id = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(id);
 
-      await lastValueFrom(atmProtoService.createAtm({ id: id.value }));
+      await expect(lastValueFrom(atmProtoService.createAtm({}))).resolves.toEqual({ id: id.value });
 
-      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand(id)]);
-    });
-
-    it('should fail with INVALID_ARGUMENT when id is not a valid uuid', async () => {
-      await expect(lastValueFrom(atmProtoService.createAtm({ id: 'not-valid-uuid' }))).rejects.toMatchObject({
-        code: status.INVALID_ARGUMENT,
-        details: 'id: Invalid UUID',
-      });
-
-      expect(commandBusMock.execute).not.toHaveBeenCalled();
-    });
-
-    it('should fail with ALREADY_EXISTS when the ATM already exists', async () => {
-      const id = Id.generate().value;
-      commandBusMock.execute.mockRejectedValueOnce(
-        new EntityAlreadyExistsException(`Atm with id ${id} already exists`),
-      );
-
-      await expect(lastValueFrom(atmProtoService.createAtm({ id }))).rejects.toMatchObject({
-        code: status.ALREADY_EXISTS,
-        details: `Atm with id ${id} already exists`,
-      });
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new CreateAtmCommand()]);
     });
   });
 

@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, SnackMachineCreatedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { SnackMachineFactory } from '../../domain/snack-machine.factory';
 
@@ -17,36 +17,26 @@ describe('SnackMachineFactory', () => {
 
   describe('#create', () => {
     it('should raise exactly one SnackMachineCreatedEvent for the new SnackMachine', () => {
-      const id = Id.generate();
-
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create();
 
       expect(snackMachine.getUncommittedEvents()).toEqual([expect.any(SnackMachineCreatedEvent)]);
       expect(snackMachine.getUncommittedEvents()).toMatchObject([
-        { aggregateId: id.value, aggregateType: AggregateType.SnackMachine, payload: {} },
+        { aggregateId: snackMachine.id.value, aggregateType: AggregateType.SnackMachine, payload: {} },
       ]);
     });
 
-    it('should return SnackMachine with proper id', () => {
-      const id = Id.generate();
-
-      const snackMachine = factory.create(id);
-
-      expect(snackMachine.id).toEqual(id);
+    it('should give each SnackMachine an id of its own', () => {
+      expect(factory.create().id).not.toEqual(factory.create().id);
     });
 
     it('should return SnackMachine with proper money inside', () => {
-      const id = Id.generate();
-
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create();
 
       expect(snackMachine.moneyInside).toEqual(Money.None);
     });
 
     it('should return SnackMachine with proper money in transaction', () => {
-      const id = Id.generate();
-
-      const snackMachine = factory.create(id);
+      const snackMachine = factory.create();
 
       expect(snackMachine.moneyInTransaction).toEqual(new Currency(0));
     });

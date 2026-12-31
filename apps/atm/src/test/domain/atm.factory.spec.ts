@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { AggregateType, AtmCreatedEvent } from '@vending-machines/events';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import { AtmFactory } from '../../domain/atm.factory';
 
 describe('AtmFactory', () => {
@@ -16,27 +16,19 @@ describe('AtmFactory', () => {
 
   describe('#create', () => {
     it('should return Atm holding exactly one AtmCreatedEvent for its id', () => {
-      const id = Id.generate();
-
-      const atm = factory.create(id);
+      const atm = factory.create();
 
       const events = atm.getUncommittedEvents();
       expect(events).toEqual([expect.any(AtmCreatedEvent)]);
-      expect(events[0]).toMatchObject({ aggregateId: id.value, aggregateType: AggregateType.Atm, payload: {} });
+      expect(events[0]).toMatchObject({ aggregateId: atm.id.value, aggregateType: AggregateType.Atm, payload: {} });
     });
 
-    it('should return Atm with proper id', () => {
-      const id = Id.generate();
-
-      const atm = factory.create(id);
-
-      expect(atm.id).toEqual(id);
+    it('should give each Atm an id of its own', () => {
+      expect(factory.create().id).not.toEqual(factory.create().id);
     });
 
     it('should return Atm with proper money inside', () => {
-      const id = Id.generate();
-
-      const atm = factory.create(id);
+      const atm = factory.create();
 
       expect(atm.moneyInside).toEqual(Money.None);
     });

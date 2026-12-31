@@ -5,6 +5,7 @@ import { SpanKind, SpanStatusCode } from '@opentelemetry/api';
 import { ConfigModule } from '@vending-machines/config';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
+import type { CreateAtmResponse } from '@vending-machines/proto';
 import { Id } from '@vending-machines/shared';
 import { Inspector, type TestVhost } from '../../../../../libs/events/src/test/integration/support/broker';
 import { grpcClient } from '../../../../../tools/vitest/grpc-client';
@@ -55,7 +56,7 @@ describe('The built app once it runs', () => {
   });
 
   it('should trace a gRPC call and an HTTP request down to the database and the event and end with code 0 on SIGTERM', async () => {
-    const id = Id.generate().value;
+    let id = '';
     let traceId: string | null = null;
     let eventHeaders: unknown;
     // The relay leaves it alone, so it is still there when the app stops
@@ -69,7 +70,8 @@ describe('The built app once it runs', () => {
 
     const { exitCode, entries, spans, metrics } = await startApp({}, async ({ url, grpcUrl, vhost }) => {
       const atm = atmClient(grpcUrl);
-      await atm.call('CreateAtm', { id }, { metadata: { traceparent: `00-${TRACE_ID}-${PARENT_SPAN_ID}-01` } });
+      const traceparent = `00-${TRACE_ID}-${PARENT_SPAN_ID}-01`;
+      ({ id } = (await atm.call('CreateAtm', {}, { metadata: { traceparent } })) as CreateAtmResponse);
       atm.close();
       eventHeaders = await headersOfPublishedEvent(vhost);
       const response = await fetch(`${url}/api/atm/${id}`);
@@ -110,11 +112,10 @@ describe('The built app once it runs', () => {
   it('should mark a gRPC call as failed when its deadline has passed or it ends in an unexpected error', async () => {
     const errorsIn = (entries: Record<string, unknown>[]) =>
       entries.filter(({ context }) => context === 'RpcExceptionsHandler');
-    const id = Id.generate().value;
 
     const { entries, spans } = await startApp({ DB_LOCK_TIMEOUT_MS: '1000' }, async ({ grpcUrl, ...app }) => {
       const atm = atmClient(grpcUrl);
-      await atm.call('CreateAtm', { id });
+      const { id } = (await atm.call('CreateAtm', {})) as CreateAtmResponse;
       await orm.em.fork().transactional(async (em) => {
         await em.execute(`select 1 from "atm" where "id" = '${id}' for update`);
         const calls = [atm.call('DeleteAtm', { id }, { deadlineMs: 500 }), atm.call('DeleteAtm', { id })];

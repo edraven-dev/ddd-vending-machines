@@ -5,7 +5,7 @@ import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
 import { snackMachineEnv } from '../../config/snack-machine.env';
 import { Snack } from '../../domain/snack';
@@ -29,7 +29,7 @@ const domainEventsOf = (snackMachine: SnackMachine) =>
   snackMachine.getUncommittedEvents().filter((event) => event instanceof DomainEvent);
 
 const aNewSnackMachine = (): SnackMachine => {
-  const snackMachine = new SnackMachineFactory().create(Id.generate());
+  const snackMachine = new SnackMachineFactory().create();
   snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency('5.00')));
   snackMachine.loadSnacks(2, new SnackPile(Snack.Soda, 10, new Currency('2.50')));
   snackMachine.loadSnacks(3, new SnackPile(Snack.Gum, 10, new Currency('1.00')));

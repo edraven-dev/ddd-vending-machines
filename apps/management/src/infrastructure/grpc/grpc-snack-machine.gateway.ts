@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import type { SnackMachineProtoService } from '@vending-machines/proto';
-import type { CoinsAndNotes, Id } from '@vending-machines/shared';
+import { type CoinsAndNotes, Id } from '@vending-machines/shared';
 import { join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
 import { SnackMachineGateway } from '../../application/ports/snack-machine.gateway';
@@ -20,10 +20,11 @@ export class GrpcSnackMachineGateway implements SnackMachineGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id): Promise<void> {
-    return lastValueFrom(
-      this.service.createSnackMachine({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
+  async create(): Promise<Id> {
+    const { id } = await lastValueFrom(
+      this.service.createSnackMachine({}, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
     );
+    return Id.from(id);
   }
 
   delete({ value: id }: Id): Promise<void> {

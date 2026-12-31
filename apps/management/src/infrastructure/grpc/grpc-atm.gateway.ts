@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, Provider } from '@nestjs/common';
 import { ConfigService } from '@vending-machines/config';
 import type { AtmProtoService } from '@vending-machines/proto';
-import type { Id, Money } from '@vending-machines/shared';
+import { Id, type Money } from '@vending-machines/shared';
 import { join } from 'node:path';
 import { lastValueFrom } from 'rxjs';
 import { AtmGateway } from '../../application/ports/atm.gateway';
@@ -20,8 +20,11 @@ export class GrpcAtmGateway implements AtmGateway {
     private readonly logger: Logger,
   ) {}
 
-  create({ value: id }: Id): Promise<void> {
-    return lastValueFrom(this.service.createAtm({ id }, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)));
+  async create(): Promise<Id> {
+    const { id } = await lastValueFrom(
+      this.service.createAtm({}, withDeadline(this.config)).pipe(mapGrpcErrors(this.logger)),
+    );
+    return Id.from(id);
   }
 
   delete({ value: id }: Id): Promise<void> {

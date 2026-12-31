@@ -4,7 +4,7 @@ import { ConfigModule } from '@vending-machines/config';
 import { DomainEvent, EventType } from '@vending-machines/events';
 import { Outbox, OutboxEntity } from '@vending-machines/events/outbox';
 import { LoggerModule } from '@vending-machines/logger';
-import { Id, Money } from '@vending-machines/shared';
+import { Money } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { atmEnv } from '../../config/atm.env';
 import type { Atm } from '../../domain/atm';
@@ -22,7 +22,7 @@ describe('MikroOrmAtmRepository against PostgreSQL', () => {
   const inContext = <T>(work: () => Promise<T>): Promise<T> => RequestContext.create(orm.em, work);
 
   const aCreatedAtm = (): Atm => {
-    const atm = new AtmFactory().create(Id.generate());
+    const atm = new AtmFactory().create();
     atm.loadMoney(Money.Dollar);
     return atm;
   };

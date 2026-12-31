@@ -1,13 +1,15 @@
 import { AggregateType, HeadOfficeDeletedEvent } from '@vending-machines/events';
-import { AggregateRoot, type Id, Money } from '@vending-machines/shared';
+import { AggregateRoot, type Id, InvalidOperationException, Money } from '@vending-machines/shared';
 import Currency from 'currency.js';
+
+export const MAX_MACHINES = 10;
 
 export class HeadOffice extends AggregateRoot {
   balance: Currency = new Currency(0);
   cash: Money = Money.None;
-  readonly atmIds: readonly Id[];
-  readonly snackMachineIds: readonly Id[];
-  expiresAt: Date;
+  atmIds: readonly Id[];
+  snackMachineIds: readonly Id[];
+  readonly expiresAt: Date;
 
   constructor(id: Id, atmIds: readonly Id[], snackMachineIds: readonly Id[], expiresAt: Date) {
     super(id);
@@ -24,8 +26,22 @@ export class HeadOffice extends AggregateRoot {
     return this.snackMachineIds.some((id) => id.equals(snackMachineId));
   }
 
-  expire(): void {
-    this.expiresAt = new Date();
+  assertCanAddAtm(): void {
+    this.assertCanAddMachine(this.atmIds, 'ATMs');
+  }
+
+  addAtm(atmId: Id): void {
+    this.assertCanAddAtm();
+    this.atmIds = [...this.atmIds, atmId];
+  }
+
+  assertCanAddSnackMachine(): void {
+    this.assertCanAddMachine(this.snackMachineIds, 'snack machines');
+  }
+
+  addSnackMachine(snackMachineId: Id): void {
+    this.assertCanAddSnackMachine();
+    this.snackMachineIds = [...this.snackMachineIds, snackMachineId];
   }
 
   changeBalance(delta: Currency): void {
@@ -46,5 +62,15 @@ export class HeadOffice extends AggregateRoot {
     this.apply(
       new HeadOfficeDeletedEvent({ aggregateId: this.id, aggregateType: AggregateType.HeadOffice, payload: {} }),
     );
+  }
+
+  private assertCanAddMachine(machineIds: readonly Id[], name: string): void {
+    // Its deletion may have started, and would miss the new machine
+    if (this.expiresAt.getTime() <= Date.now()) {
+      throw new InvalidOperationException('The head office has expired');
+    }
+    if (machineIds.length >= MAX_MACHINES) {
+      throw new InvalidOperationException(`A head office can have at most ${MAX_MACHINES} ${name}`);
+    }
   }
 }

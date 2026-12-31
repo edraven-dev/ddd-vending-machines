@@ -1,10 +1,10 @@
 import { AggregateType, SnackMachineCreatedEvent } from '@vending-machines/events';
-import type { Id } from '@vending-machines/shared';
+import { Id } from '@vending-machines/shared';
 import { SnackMachine } from './snack-machine';
 
 export class SnackMachineFactory {
-  create(id: Id): SnackMachine {
-    const snackMachine = new SnackMachine(id);
+  create(): SnackMachine {
+    const snackMachine = new SnackMachine(Id.generate());
     snackMachine.apply(
       new SnackMachineCreatedEvent({
         aggregateId: snackMachine.id,

@@ -1,4 +1,4 @@
-import { EntityManager, EntityRepository, LockMode } from '@mikro-orm/core';
+import { EntityManager, EntityRepository, LoadStrategy, LockMode } from '@mikro-orm/core';
 import { InjectRepository } from '@mikro-orm/nestjs';
 import { Injectable, Provider } from '@nestjs/common';
 import { Outbox } from '@vending-machines/events/outbox';
@@ -20,7 +20,11 @@ export class MikroOrmHeadOfficeRepository implements HeadOfficeRepository {
   async findOne(id: Id, options?: { lock?: boolean }): Promise<HeadOffice | null> {
     const headOfficeEntity = await this.headOfficeRepository.findOne(
       { id: id.value },
-      { populate: ['atms', 'snackMachines'], ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE }) },
+      {
+        populate: ['atms', 'snackMachines'],
+        // In a query of their own, so that they are read once the lock is held
+        ...(options?.lock && { lockMode: LockMode.PESSIMISTIC_WRITE, strategy: LoadStrategy.SELECT_IN }),
+      },
     );
 
     if (!headOfficeEntity) {

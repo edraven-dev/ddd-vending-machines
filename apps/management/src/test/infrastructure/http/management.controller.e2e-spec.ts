@@ -6,6 +6,8 @@ import { ValidationProvider } from '@vending-machines/shared/nest';
 import Currency from 'currency.js';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { AddAtmCommand } from '../../../application/commands/add-atm.command';
+import { AddSnackMachineCommand } from '../../../application/commands/add-snack-machine.command';
 import { LoadCashToAtmCommand } from '../../../application/commands/load-cash-to-atm.command';
 import { UnloadCashFromSnackMachineCommand } from '../../../application/commands/unload-cash-from-snack-machine.command';
 import { HeadOffice } from '../../../domain/head-office';
@@ -28,6 +30,7 @@ describe('ManagementController - e2e', () => {
     cash: { amount: '$5.50' },
     atmIds: [firstAtmId.value, secondAtmId.value],
     snackMachineIds: [firstSnackMachineId.value, secondSnackMachineId.value],
+    maxMachines: 10,
     expiresAt: '2026-11-14T12:00:00.000Z',
   };
   const queryBusMock = { execute: async () => headOffice };
@@ -88,6 +91,32 @@ describe('ManagementController - e2e', () => {
         .post(testEndpoint(''))
         .expect(HttpStatus.CREATED)
         .expect({ ...headOfficeBody, balance: { amount: '¢0' }, cash: { amount: '¢0' } });
+    });
+  });
+
+  describe.each([
+    { path: 'add-atm', Command: AddAtmCommand },
+    { path: 'add-snack-machine', Command: AddSnackMachineCommand },
+  ])('POST /:id/$path', ({ path, Command }) => {
+    it('should return 201 CREATED with the id of the new machine', async () => {
+      const id = Id.generate();
+      const machineId = Id.generate();
+      commandBusMock.execute.mockResolvedValueOnce(machineId);
+
+      await request(app.getHttpServer())
+        .post(testEndpoint(`${id.value}/${path}`))
+        .expect(HttpStatus.CREATED)
+        .expect({ id: machineId.value });
+
+      expect(commandBusMock.execute.mock.lastCall).toStrictEqual([new Command(id)]);
+    });
+
+    it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
+      const response = await request(app.getHttpServer())
+        .post(testEndpoint(`not-valid-uuid/${path}`))
+        .expect(HttpStatus.BAD_REQUEST);
+
+      expect(response.body.message).toEqual(['Invalid UUID']);
     });
   });
 

@@ -17,10 +17,6 @@ export class MikroOrmSnackMachineRepository implements SnackMachineRepository {
     private readonly outbox: Outbox,
   ) {}
 
-  async exists(id: Id): Promise<boolean> {
-    return (await this.snackMachineRepository.count({ id: id.value })) > 0;
-  }
-
   async findOne(id: Id, options?: { lock?: boolean }): Promise<SnackMachine | null> {
     const snackMachineEntity = await this.snackMachineRepository.findOne(
       { id: id.value },

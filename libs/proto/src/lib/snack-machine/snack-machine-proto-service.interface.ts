@@ -7,7 +7,7 @@ export interface UnloadMoneyRequest {
   operationId: string;
 }
 
-export interface CreateSnackMachineRequest {
+export interface CreateSnackMachineResponse {
   id: string;
 }
 
@@ -17,6 +17,6 @@ export interface DeleteSnackMachineRequest {
 
 export interface SnackMachineProtoService {
   unloadMoney(request: UnloadMoneyRequest, options?: CallOptions): Observable<UnloadMoneyDto>;
-  createSnackMachine(request: CreateSnackMachineRequest, options?: CallOptions): Observable<void>;
+  createSnackMachine(request: object, options?: CallOptions): Observable<CreateSnackMachineResponse>;
   deleteSnackMachine(request: DeleteSnackMachineRequest, options?: CallOptions): Observable<void>;
 }
