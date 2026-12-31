@@ -8,12 +8,12 @@ import { InvalidEventError } from '../lib/invalid-event.error';
 describe('parseEventEnvelope', () => {
   const anEnvelope = (overrides: Record<string, unknown> = {}) => ({
     eventId: randomUUIDv7(),
-    eventType: EventType.BalanceChanged,
+    eventType: EventType.MoneyTaken,
     schemaVersion: 1,
     timestamp: new Date('2026-12-08T10:00:00.789Z'),
     aggregateId: randomUUIDv7(),
     aggregateType: AggregateType.Atm,
-    payload: { delta: '0.01' },
+    payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     ...overrides,
   });
 

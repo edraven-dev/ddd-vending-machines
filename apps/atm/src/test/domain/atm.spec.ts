@@ -33,7 +33,7 @@ describe('Atm', () => {
   });
 
   describe('#takeMoney', () => {
-    it('should exchange money with commission', async () => {
+    it('should exchange money with a fee', async () => {
       const atm = new Atm(Id.generate());
       atm.loadMoney(Money.add(Money.Dollar, Money.TenCent));
 
@@ -43,7 +43,7 @@ describe('Atm', () => {
       expect(atm.moneyCharged).toEqual(new Currency(1.01));
     });
 
-    it('should take at least one cent as commission', async () => {
+    it('should take at least one cent as fee', async () => {
       const atm = new Atm(Id.generate());
       atm.loadMoney(Money.Cent);
 
@@ -52,7 +52,7 @@ describe('Atm', () => {
       expect(atm.moneyCharged).toEqual(new Currency(0.02));
     });
 
-    it('should round commission up to the nearest cent', async () => {
+    it('should round the fee up to the nearest cent', async () => {
       const atm = new Atm(Id.generate());
       atm.loadMoney(Money.add(Money.Dollar, Money.TenCent));
 
@@ -109,22 +109,22 @@ describe('Atm', () => {
       expect(() => atm.takeMoney(new Currency(0.1))).toThrow('Not enough change');
     });
 
-    it('should apply BalanceChangedEvent', async () => {
+    it('should apply MoneyTakenEvent', async () => {
       const atm = new Atm(Id.generate());
-      atm.loadMoney(Money.Dollar);
+      atm.loadMoney(new Money(0, 0, 0, 3, 1, 1));
       atm.uncommit();
 
-      atm.takeMoney(new Currency('1.00'));
+      atm.takeMoney(new Currency('7.00'));
 
       expect(atm.getUncommittedEvents()).toEqual([
         {
           eventId: expect.any(String),
-          eventType: EventType.BalanceChanged,
+          eventType: EventType.MoneyTaken,
           schemaVersion: 1,
           timestamp: expect.any(Date),
           aggregateId: atm.id.value,
           aggregateType: AggregateType.Atm,
-          payload: { delta: '0.01' },
+          payload: { takenMoney: [0, 0, 0, 2, 1, 0], fee: '0.07' },
         },
       ]);
     });

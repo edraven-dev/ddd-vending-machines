@@ -6,7 +6,7 @@ import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import type { MockInstance } from 'vitest';
 import { z } from 'zod';
-import { BalanceChangedEvent, MoneyLoadedEvent } from '../event-declarations';
+import { MoneyLoadedEvent, MoneyTakenEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
@@ -25,17 +25,17 @@ class RecordingHandler<TEvent extends DomainEvent<Record<string, unknown>>> impl
   }
 }
 
-@OnDomainEvent(BalanceChangedEvent, 'projection')
-class ProjectionHandler extends RecordingHandler<BalanceChangedEvent> {}
+@OnDomainEvent(MoneyTakenEvent, 'projection')
+class ProjectionHandler extends RecordingHandler<MoneyTakenEvent> {}
 
-@OnDomainEvent(BalanceChangedEvent, 'audit')
-class AuditHandler extends RecordingHandler<BalanceChangedEvent> {}
+@OnDomainEvent(MoneyTakenEvent, 'audit')
+class AuditHandler extends RecordingHandler<MoneyTakenEvent> {}
 
-@OnDomainEvent(BalanceChangedEvent, 'projection')
-class AnotherProjectionHandler extends RecordingHandler<BalanceChangedEvent> {}
+@OnDomainEvent(MoneyTakenEvent, 'projection')
+class AnotherProjectionHandler extends RecordingHandler<MoneyTakenEvent> {}
 
-@OnDomainEvent([BalanceChangedEvent, MoneyLoadedEvent], 'multi')
-class MultiEventHandler extends RecordingHandler<BalanceChangedEvent | MoneyLoadedEvent> {}
+@OnDomainEvent([MoneyTakenEvent, MoneyLoadedEvent], 'multi')
+class MultiEventHandler extends RecordingHandler<MoneyTakenEvent | MoneyLoadedEvent> {}
 
 class UndecoratedProjectionHandler extends ProjectionHandler {}
 
@@ -111,8 +111,8 @@ describe('EventSubscriber', () => {
     await bootstrapWith({ imports: [ProjectionModule, AuditModule] });
 
     expect(subscriptions()).toStrictEqual([
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.projection'],
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.audit'],
+      ['event.atm.money-taken', 'q.test.atm.money-taken.projection'],
+      ['event.atm.money-taken', 'q.test.atm.money-taken.audit'],
     ]);
   });
 
@@ -120,7 +120,7 @@ describe('EventSubscriber', () => {
     await bootstrapWith({ providers: [MultiEventHandler] });
 
     expect(subscriptions()).toStrictEqual([
-      ['event.atm.balance-changed', 'q.test.atm.balance-changed.multi'],
+      ['event.atm.money-taken', 'q.test.atm.money-taken.multi'],
       ['event.money.loaded', 'q.test.money.loaded.multi'],
     ]);
   });
@@ -129,7 +129,7 @@ describe('EventSubscriber', () => {
     await bootstrapWith({ imports: [ProjectionModule, AuditModule] });
 
     expect(logInfo).toHaveBeenCalledWith(
-      'Subscribed to q.test.atm.balance-changed.projection, q.test.atm.balance-changed.audit',
+      'Subscribed to q.test.atm.money-taken.projection, q.test.atm.money-taken.audit',
       'EventSubscriber',
     );
   });
@@ -143,24 +143,24 @@ describe('EventSubscriber', () => {
   it('should subscribe a handler that a factory creates', async () => {
     await bootstrapWith({ providers: [{ provide: 'projection', useFactory: () => new ProjectionHandler() }] });
 
-    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+    expect(subscriptions()).toStrictEqual([['event.atm.money-taken', 'q.test.atm.money-taken.projection']]);
   });
 
   it('should subscribe a handler that is also provided under another token only once', async () => {
     await bootstrapWith({ providers: [ProjectionHandler, { provide: 'projection', useExisting: ProjectionHandler }] });
 
-    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+    expect(subscriptions()).toStrictEqual([['event.atm.money-taken', 'q.test.atm.money-taken.projection']]);
   });
 
   it('should refuse two handlers of one event type with the same subscription', async () => {
     await expect(bootstrapWith({ providers: [ProjectionHandler, AnotherProjectionHandler] })).rejects.toThrow(
-      'test has more than one handler for atm.balance-changed with subscription "projection" (ProjectionHandler, AnotherProjectionHandler)',
+      'test has more than one handler for atm.money-taken with subscription "projection" (ProjectionHandler, AnotherProjectionHandler)',
     );
   });
 
   it('should refuse a handler that two modules provide', async () => {
     await expect(bootstrapWith({ imports: [ProjectionModule, OtherProjectionModule] })).rejects.toThrow(
-      'test has more than one handler for atm.balance-changed with subscription "projection" (ProjectionHandler, ProjectionHandler)',
+      'test has more than one handler for atm.money-taken with subscription "projection" (ProjectionHandler, ProjectionHandler)',
     );
   });
 
@@ -260,6 +260,6 @@ describe('EventSubscriber', () => {
 
     await expect(bootstrapWith({ imports: [ProjectionModule, AuditModule] })).rejects.toBe(refusal);
 
-    expect(subscriptions()).toStrictEqual([['event.atm.balance-changed', 'q.test.atm.balance-changed.projection']]);
+    expect(subscriptions()).toStrictEqual([['event.atm.money-taken', 'q.test.atm.money-taken.projection']]);
   });
 });

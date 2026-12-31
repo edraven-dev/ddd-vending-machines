@@ -149,7 +149,7 @@ describe('ATM commands against PostgreSQL', () => {
       await expect(stagedEventTypes()).resolves.toEqual([
         EventType.AtmCreated,
         EventType.MoneyLoaded,
-        EventType.BalanceChanged,
+        EventType.MoneyTaken,
       ]);
     });
 
@@ -203,8 +203,8 @@ describe('ATM commands against PostgreSQL', () => {
     await expect(stagedEventTypes()).resolves.toEqual([
       EventType.AtmCreated,
       EventType.MoneyLoaded,
-      EventType.BalanceChanged,
-      EventType.BalanceChanged,
+      EventType.MoneyTaken,
+      EventType.MoneyTaken,
     ]);
   });
 
@@ -299,7 +299,7 @@ describe('ATM commands against PostgreSQL', () => {
     await Promise.all(Array.from({ length: 10 }, () => takeMoney.execute(new TakeMoneyCommand(id, new Currency(1)))));
 
     await expect(moneyOf(id)).resolves.toEqual(new Money(0, 0, 0, 10, 0, 0));
-    expect((await stagedEventTypes()).filter((eventType) => eventType === EventType.BalanceChanged)).toHaveLength(10);
+    expect((await stagedEventTypes()).filter((eventType) => eventType === EventType.MoneyTaken)).toHaveLength(10);
   });
 
   describe('loading money once per operation', () => {

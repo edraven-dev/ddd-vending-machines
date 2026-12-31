@@ -5,7 +5,7 @@ import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
 import { randomUUIDv7 } from 'node:crypto';
-import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../event-declarations';
+import { MoneyLoadedEvent, MoneyTakenEvent, SnackBoughtEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { AMQP_OPTIONS, resolveAmqpOptions } from '../lib/amqp/amqp.options';
 import { AmqpService } from '../lib/amqp/amqp.service';
@@ -15,11 +15,11 @@ import { EventType } from '../lib/event-type';
 import { InvalidEventError } from '../lib/invalid-event.error';
 import { type OutboxMessage, toOutboxMessage, toOutboxRecord } from '../lib/outbox/outbox-message';
 
-@OnDomainEvent(BalanceChangedEvent, 'projection')
-class BalanceChangedTestHandler implements DomainEventHandler<BalanceChangedEvent> {
-  readonly received: BalanceChangedEvent[] = [];
+@OnDomainEvent(MoneyTakenEvent, 'projection')
+class MoneyTakenTestHandler implements DomainEventHandler<MoneyTakenEvent> {
+  readonly received: MoneyTakenEvent[] = [];
 
-  handle(event: BalanceChangedEvent): void {
+  handle(event: MoneyTakenEvent): void {
     this.received.push(event);
   }
 }
@@ -35,7 +35,7 @@ class SnackBoughtTestHandler implements DomainEventHandler<SnackBoughtEvent> {
 
 describe('Event round trip', () => {
   const amqpService = { subscribe: vi.fn<AmqpService['subscribe']>() };
-  let handler: BalanceChangedTestHandler;
+  let handler: MoneyTakenTestHandler;
   let snackBoughtHandler: SnackBoughtTestHandler;
 
   const subscriptionTo = (eventType: EventType) => {
@@ -46,17 +46,17 @@ describe('Event round trip', () => {
     return subscription;
   };
 
-  const deliver = async (content: Buffer | string, eventType = EventType.BalanceChanged): Promise<void> => {
+  const deliver = async (content: Buffer | string, eventType = EventType.MoneyTaken): Promise<void> => {
     await subscriptionTo(eventType).handler(Buffer.isBuffer(content) ? content : Buffer.from(content));
   };
 
-  const messageOf = (event: BalanceChangedEvent): OutboxMessage => toOutboxMessage(toOutboxRecord(event));
+  const messageOf = (event: MoneyTakenEvent): OutboxMessage => toOutboxMessage(toOutboxRecord(event));
 
-  const aBalanceChangedEvent = () =>
-    new BalanceChangedEvent({
+  const aMoneyTakenEvent = () =>
+    new MoneyTakenEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
   const aMoneyLoadedEvent = () =>
@@ -74,14 +74,14 @@ describe('Event round trip', () => {
       imports: [DiscoveryModule, LoggerModule],
       providers: [
         EventSubscriber,
-        BalanceChangedTestHandler,
+        MoneyTakenTestHandler,
         SnackBoughtTestHandler,
         { provide: AmqpService, useValue: amqpService },
         { provide: AMQP_OPTIONS, useValue: resolveAmqpOptions({ appName: 'test', url: 'amqp://unused' }) },
       ],
     }).compile();
 
-    handler = module.get(BalanceChangedTestHandler);
+    handler = module.get(MoneyTakenTestHandler);
     snackBoughtHandler = module.get(SnackBoughtTestHandler);
     await module.get(EventSubscriber).onApplicationBootstrap();
   });
@@ -92,29 +92,29 @@ describe('Event round trip', () => {
   });
 
   it('should subscribe the handler to its event type on its own queue', () => {
-    expect(subscriptionTo(EventType.BalanceChanged)).toMatchObject({
-      queue: 'q.test.atm.balance-changed.projection',
-      routingKey: 'event.atm.balance-changed',
+    expect(subscriptionTo(EventType.MoneyTaken)).toMatchObject({
+      queue: 'q.test.atm.money-taken.projection',
+      routingKey: 'event.atm.money-taken',
     });
   });
 
   it('should route a staged event to the queue its handler is bound to', () => {
-    expect(messageOf(aBalanceChangedEvent()).routingKey).toBe(subscriptionTo(EventType.BalanceChanged).routingKey);
+    expect(messageOf(aMoneyTakenEvent()).routingKey).toBe(subscriptionTo(EventType.MoneyTaken).routingKey);
   });
 
   it('should hand a staged event to its handler as an instance of the event class', async () => {
-    const event = aBalanceChangedEvent();
+    const event = aMoneyTakenEvent();
 
     await deliver(messageOf(event).content);
 
     expect(handler.received).toHaveLength(1);
-    expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
+    expect(handler.received[0]).toBeInstanceOf(MoneyTakenEvent);
     expect(handler.received[0]?.timestamp).toBeInstanceOf(Date);
     expect(handler.received[0]).toStrictEqual(event);
   });
 
   it('should write the timestamp as a relaxed extended JSON date', () => {
-    expect(messageOf(aBalanceChangedEvent()).content.toString('utf-8')).toMatch(
+    expect(messageOf(aMoneyTakenEvent()).content.toString('utf-8')).toMatch(
       /"timestamp":\{"\$date":"\d{4}-\d{2}-\d{2}T[\d:.]+Z"\}/,
     );
   });
@@ -122,33 +122,33 @@ describe('Event round trip', () => {
   it('should accept a message written before schema versions, with the numeric date of the previous ejson serializer, as version 1', async () => {
     const legacyMessage = JSON.stringify({
       eventId: randomUUIDv7(),
-      eventType: 'atm.balance-changed',
+      eventType: 'atm.money-taken',
       timestamp: { $date: 1794574962551 },
       aggregateId: randomUUIDv7(),
       aggregateType: 'Atm',
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
     await deliver(legacyMessage);
 
     expect(handler.received).toHaveLength(1);
-    expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
+    expect(handler.received[0]).toBeInstanceOf(MoneyTakenEvent);
     expect(handler.received[0]?.schemaVersion).toBe(1);
     expect(handler.received[0]?.timestamp).toEqual(new Date(1794574962551));
   });
 
   it('should refuse an event of another type without handing it over', async () => {
     await expect(deliver(EJSON.stringify(aMoneyLoadedEvent()))).rejects.toThrow(
-      new InvalidEventError('Expected a atm.balance-changed event, got money.loaded'),
+      new InvalidEventError('Expected a atm.money-taken event, got money.loaded'),
     );
     expect(handler.received).toHaveLength(0);
   });
 
   it('should refuse an event of another schema version without handing it over', async () => {
-    const event = { ...plainCopyOf(aBalanceChangedEvent()), schemaVersion: 2 };
+    const event = { ...plainCopyOf(aMoneyTakenEvent()), schemaVersion: 2 };
 
     await expect(deliver(EJSON.stringify(event))).rejects.toThrow(
-      new InvalidEventError('atm.balance-changed has schema version 2, expected 1'),
+      new InvalidEventError('atm.money-taken has schema version 2, expected 1'),
     );
     expect(handler.received).toHaveLength(0);
   });
@@ -157,13 +157,13 @@ describe('Event round trip', () => {
     const otherEvent = { ...plainCopyOf(aMoneyLoadedEvent()), schemaVersion: 2 };
 
     await expect(deliver(EJSON.stringify(otherEvent))).rejects.toThrow(
-      new InvalidEventError('Expected a atm.balance-changed event, got money.loaded'),
+      new InvalidEventError('Expected a atm.money-taken event, got money.loaded'),
     );
     expect(handler.received).toHaveLength(0);
   });
 
   it('should refuse an event whose payload its schema rejects without handing it over', async () => {
-    const event = { ...plainCopyOf(aBalanceChangedEvent()), payload: { delta: 'lots' } };
+    const event = { ...plainCopyOf(aMoneyTakenEvent()), payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: 'lots' } };
 
     await expect(deliver(EJSON.stringify(event))).rejects.toBeInstanceOf(InvalidEventError);
     expect(handler.received).toHaveLength(0);
@@ -175,11 +175,14 @@ describe('Event round trip', () => {
   });
 
   it('should hand over only the payload fields its schema knows', async () => {
-    const event = { ...plainCopyOf(aBalanceChangedEvent()), payload: { delta: '0.01', note: 'ignored' } };
+    const event = {
+      ...plainCopyOf(aMoneyTakenEvent()),
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01', note: 'ignored' },
+    };
 
     await deliver(EJSON.stringify(event));
 
-    expect(handler.received[0]?.payload).toStrictEqual({ delta: '0.01' });
+    expect(handler.received[0]?.payload).toStrictEqual({ takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' });
   });
 
   it.each([
@@ -204,6 +207,6 @@ describe('Event round trip', () => {
     const failure = new Error('database unavailable');
     vi.spyOn(handler, 'handle').mockRejectedValueOnce(failure);
 
-    await expect(deliver(EJSON.stringify(aBalanceChangedEvent()))).rejects.toBe(failure);
+    await expect(deliver(EJSON.stringify(aMoneyTakenEvent()))).rejects.toBe(failure);
   });
 });

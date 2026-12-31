@@ -1,14 +1,18 @@
 import { Id } from '@vending-machines/shared';
 import { z } from 'zod';
 import * as eventDeclarations from '../event-declarations';
-import { BalanceChangedEvent } from '../event-declarations';
+import { MoneyTakenEvent } from '../event-declarations';
 import { AggregateType } from '../lib/aggregate-type';
 import { DomainEvent } from '../lib/domain-event';
 import { EventType } from '../lib/event-type';
 
 describe('DomainEvent', () => {
   const anEvent = (aggregateId = Id.generate()) =>
-    new BalanceChangedEvent({ aggregateId, aggregateType: AggregateType.Atm, payload: { delta: '0.01' } });
+    new MoneyTakenEvent({
+      aggregateId,
+      aggregateType: AggregateType.Atm,
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
+    });
 
   const versionedEventClass = (version: number) =>
     class VersionedEvent extends DomainEvent<Record<string, never>> {
@@ -37,7 +41,7 @@ describe('DomainEvent', () => {
   it('should carry the event type of its class and a timestamp', () => {
     const event = anEvent();
 
-    expect(event.eventType).toBe(EventType.BalanceChanged);
+    expect(event.eventType).toBe(EventType.MoneyTaken);
     expect(event.timestamp).toBeInstanceOf(Date);
   });
 
@@ -69,12 +73,12 @@ describe('DomainEvent', () => {
   it('should refuse a payload that the schema of its class rejects', () => {
     expect(
       () =>
-        new BalanceChangedEvent({
+        new MoneyTakenEvent({
           aggregateId: Id.generate(),
           aggregateType: AggregateType.Atm,
-          payload: { delta: 'lots' },
+          payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: 'lots' },
         }),
-    ).toThrow('BalanceChangedEvent has an invalid payload');
+    ).toThrow('MoneyTakenEvent has an invalid payload');
   });
 
   it('should refuse an event class that declares no event type, schema version or payload schema', () => {

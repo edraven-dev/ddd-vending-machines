@@ -317,7 +317,7 @@ If the head office refuses the machine in step 3, because it filled up, expired 
 event-streams tells an open page about the [domain events](libs/events/README.md) of the head offices, ATMs and snack machines that it shows, whoever caused them. `GET /api/event-streams?aggregateIds=<id>,<id>` answers with a stream of server-sent events:
 
 ```
-data: {"eventType":"atm.balance-changed","aggregateId":"01a2bdf7-17cb-7791-b6e7-54c0be8f44ab"}
+data: {"eventType":"atm.money-taken","aggregateId":"01a2bdf7-17cb-7791-b6e7-54c0be8f44ab"}
 ```
 
 The page learns only what has changed and has to ask the app that owns it for the new state, so an event that comes twice or out of order does no harm. event-streams reads nothing but the type and the id, so a new kind of event needs no change there.
@@ -344,6 +344,14 @@ CI uploads the code first, then the `index.html` that names it, and deletes the 
 ## CI and Docker
 
 CircleCI generates its pipeline from `turbo run <task> --affected` (`.circleci/generate-config.sh`), comparing `develop` and `master` against their last deployed commit (the newest `release-dev-*` or `release-*` tag, which the pipeline pushes after a successful deploy) and other branches against their merge-base with `develop`, so only changed packages are built, linted and tested. Packages with a `test:integration` script also get an integration job, which runs with RabbitMQ and Postgres service containers, and with Valkey for management. A deploy updates the k8s manifests only for the images it rebuilt. The frontend is built with the `VITE_*` variables of the CircleCI project, so a new value goes live only with the next change of the frontend. Images are built per app with `podman build --build-arg APP=<app> .` or `docker build -f Containerfile --build-arg APP=<app> .`, which uses `turbo prune` and `pnpm deploy` so each image contains only that app's production dependencies. Docker, Podman and Buildah all read the build context exclusions from `.dockerignore`.
+
+## Upgrade note: withdrawal event
+
+A withdrawal now raises `atm.money-taken`, and no app reads the old `atm.balance-changed` anymore. Before deploying the version that introduced this, in each environment:
+
+1. Stop the traffic of atm. Move the messages in `q.event-store.dlx` and `q.management.atm.balance-changed.head-office-balance.dlx` back to their queues (see "Operating" in [libs/events](libs/events/README.md)), and wait until these four queues and the `outbox` table of atm are empty. Otherwise the head offices miss the fees of these withdrawals.
+2. Deploy event-store and management. Deploy atm once the queue `q.management.atm.money-taken.head-office-balance` exists and no old event-store runs, because that one refuses the new event.
+3. Delete the old queue and its `.dlx`, because no app declares or reads them anymore.
 
 ## Upgrade note: Compose services and Valkey
 

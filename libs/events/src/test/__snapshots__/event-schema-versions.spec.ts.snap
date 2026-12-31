@@ -1,22 +1,5 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`Event schema versions > atm.balance-changed@1 should keep the payload schema it was recorded with 1`] = `
-{
-  "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties": false,
-  "properties": {
-    "delta": {
-      "pattern": "^-?\\d+\\.\\d{2}$",
-      "type": "string",
-    },
-  },
-  "required": [
-    "delta",
-  ],
-  "type": "object",
-}
-`;
-
 exports[`Event schema versions > atm.created@1 should keep the payload schema it was recorded with 1`] = `
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -31,6 +14,62 @@ exports[`Event schema versions > atm.deleted@1 should keep the payload schema it
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {},
+  "type": "object",
+}
+`;
+
+exports[`Event schema versions > atm.money-taken@1 should keep the payload schema it was recorded with 1`] = `
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "fee": {
+      "pattern": "^-?\\d+\\.\\d{2}$",
+      "type": "string",
+    },
+    "takenMoney": {
+      "items": false,
+      "maxItems": 6,
+      "minItems": 6,
+      "prefixItems": [
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+        {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer",
+        },
+      ],
+      "type": "array",
+    },
+  },
+  "required": [
+    "takenMoney",
+    "fee",
+  ],
   "type": "object",
 }
 `;

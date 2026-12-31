@@ -82,9 +82,9 @@ A message goes to `<queue>.dlx` at once when its version is newer than the class
 ## Handling
 
 ```ts
-@OnDomainEvent(BalanceChangedEvent, 'head-office-balance')
-export class BalanceChangedHandler implements DomainEventHandler<BalanceChangedEvent> {
-  async handle(event: BalanceChangedEvent): Promise<void> {
+@OnDomainEvent(MoneyTakenEvent, 'head-office-balance')
+export class MoneyTakenHandler implements DomainEventHandler<MoneyTakenEvent> {
+  async handle(event: MoneyTakenEvent): Promise<void> {
     // ...
   }
 }
@@ -126,7 +126,7 @@ Each instance has a queue of its own, which is gone with its connection. So a li
 
 The lib declares these arguments itself. RabbitMQ refuses to redeclare a queue or exchange with other arguments, so changing one, including `maxQueueLength`, means stopping the apps, letting the queue drain, deleting it (or the exchange), and starting the new version. `maxQueueLength` also applies to the `*.dlx` queues, so empty and delete those too. An app that meets the old `q.unrouted` does not start either, so that one needs every app stopped. So does `ex.vending-machines.events`: while it is missing, RabbitMQ confirms events and drops them.
 
-Each app declares only its own queues, and only once it reaches RabbitMQ. If another queue takes an event before that, the app misses it without a trace, e.g. management or event-store a withdrawal. So with a new or emptied RabbitMQ, start event-store and management first, and atm and snack-machine once `q.event-store` and `q.management.atm.balance-changed.head-office-balance` exist.
+Each app declares only its own queues, and only once it reaches RabbitMQ. If another queue takes an event before that, the app misses it without a trace, e.g. management or event-store a withdrawal. So with a new or emptied RabbitMQ, start event-store and management first, and atm and snack-machine once `q.event-store` and `q.management.atm.money-taken.head-office-balance` exist.
 
 ## Operating
 

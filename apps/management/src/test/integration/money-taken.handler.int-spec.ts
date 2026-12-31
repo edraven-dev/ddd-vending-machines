@@ -2,12 +2,12 @@ import { MikroORM, RequestContext } from '@mikro-orm/core';
 import { Logger } from '@nestjs/common';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { ConfigModule } from '@vending-machines/config';
-import { AggregateType, BalanceChangedEvent } from '@vending-machines/events';
+import { AggregateType, MoneyTakenEvent } from '@vending-machines/events';
 import { Inbox } from '@vending-machines/events/application';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { randomUUIDv7 } from 'node:crypto';
-import { BalanceChangedHandler } from '../../application/events/balance-changed.handler';
+import { MoneyTakenHandler } from '../../application/events/money-taken.handler';
 import { managementEnv } from '../../config/management.env';
 import { HeadOffice } from '../../domain/head-office';
 import { HeadOfficeRepository } from '../../domain/head-office.repository';
@@ -15,11 +15,11 @@ import { DatabaseModule } from '../../infrastructure/persistence/database.module
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-describe('BalanceChangedHandler against PostgreSQL', () => {
+describe('MoneyTakenHandler against PostgreSQL', () => {
   const atmId = Id.generate();
   let module: TestingModule;
   let orm: MikroORM;
-  let handler: BalanceChangedHandler;
+  let handler: MoneyTakenHandler;
   let repository: HeadOfficeRepository;
   let headOfficeId: Id;
 
@@ -31,18 +31,22 @@ describe('BalanceChangedHandler against PostgreSQL', () => {
     return headOffice.balance.value;
   };
 
-  const aBalanceChange = (delta: string) =>
-    new BalanceChangedEvent({ aggregateId: atmId, aggregateType: AggregateType.Atm, payload: { delta } });
+  const aWithdrawal = (fee: string) =>
+    new MoneyTakenEvent({
+      aggregateId: atmId,
+      aggregateType: AggregateType.Atm,
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee },
+    });
 
   beforeAll(async () => {
     vi.spyOn(Logger, 'log').mockImplementation(() => undefined);
     module = await Test.createTestingModule({
       imports: [ConfigModule.forRoot(managementEnv), LoggerModule, DatabaseModule],
-      providers: [BalanceChangedHandler],
+      providers: [MoneyTakenHandler],
     }).compile();
     await module.init();
     orm = module.get(MikroORM);
-    handler = module.get(BalanceChangedHandler);
+    handler = module.get(MoneyTakenHandler);
     repository = module.get(HeadOfficeRepository);
   });
 
@@ -70,13 +74,13 @@ describe('BalanceChangedHandler against PostgreSQL', () => {
       return headOffice;
     });
 
-    await Promise.all(Array.from({ length: 10 }, () => handler.handle(aBalanceChange('0.01'))));
+    await Promise.all(Array.from({ length: 10 }, () => handler.handle(aWithdrawal('0.01'))));
 
     await expect(balanceOfHeadOffice()).resolves.toBe(0.1);
   });
 
   it('should apply an event that is delivered several times at the same time only once', async () => {
-    const event = aBalanceChange('0.05');
+    const event = aWithdrawal('0.05');
 
     await Promise.all(Array.from({ length: 5 }, () => handler.handle(event)));
 
@@ -84,12 +88,12 @@ describe('BalanceChangedHandler against PostgreSQL', () => {
   });
 
   it('should roll back a change that failed, so that its redelivery and the next change still apply', async () => {
-    const failing = aBalanceChange('0.05');
+    const failing = aWithdrawal('0.05');
     vi.spyOn(repository, 'save').mockRejectedValueOnce(new Error('disk full'));
 
     await expect(handler.handle(failing)).rejects.toThrow('disk full');
     await handler.handle(failing);
-    await handler.handle(aBalanceChange('0.01'));
+    await handler.handle(aWithdrawal('0.01'));
 
     await expect(balanceOfHeadOffice()).resolves.toBe(0.06);
   });

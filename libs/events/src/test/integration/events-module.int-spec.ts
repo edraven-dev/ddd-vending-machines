@@ -3,7 +3,7 @@ import { Test } from '@nestjs/testing';
 import { LoggerModule } from '@vending-machines/logger';
 import { Id } from '@vending-machines/shared';
 import { EJSON } from 'bson';
-import { BalanceChangedEvent, MoneyLoadedEvent, SnackBoughtEvent } from '../../event-declarations';
+import { MoneyLoadedEvent, MoneyTakenEvent, SnackBoughtEvent } from '../../event-declarations';
 import { AggregateType } from '../../lib/aggregate-type';
 import { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
@@ -15,11 +15,11 @@ import type { DomainEvent } from '../../lib/domain-event';
 import { Inspector, TestVhost } from './support/broker';
 import { fastModuleOptions, loggedWith, type Logs, muteLogs, publishEvent, sleep } from './support/service';
 
-@OnDomainEvent(BalanceChangedEvent, 'int-projection')
-class ProjectionHandler implements DomainEventHandler<BalanceChangedEvent> {
-  readonly received: BalanceChangedEvent[] = [];
+@OnDomainEvent(MoneyTakenEvent, 'int-projection')
+class ProjectionHandler implements DomainEventHandler<MoneyTakenEvent> {
+  readonly received: MoneyTakenEvent[] = [];
 
-  handle(event: BalanceChangedEvent): void {
+  handle(event: MoneyTakenEvent): void {
     this.received.push(event);
   }
 }
@@ -66,7 +66,7 @@ class SlowHandler implements DomainEventHandler<MoneyLoadedEvent> {
 
 describe('EventsModule against RabbitMQ', () => {
   const vhost = new TestVhost('events-int-module');
-  const projectionQueue = 'q.int-test.atm.balance-changed.int-projection';
+  const projectionQueue = 'q.int-test.atm.money-taken.int-projection';
   let inspector: Inspector;
   let logs: Logs;
 
@@ -76,11 +76,11 @@ describe('EventsModule against RabbitMQ', () => {
       providers,
     }).compile();
 
-  const aBalanceChangedEvent = () =>
-    new BalanceChangedEvent({
+  const aMoneyTakenEvent = () =>
+    new MoneyTakenEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
   const publishBody = (event: DomainEvent<Record<string, unknown>>, body: Record<string, unknown>) =>
@@ -115,17 +115,17 @@ describe('EventsModule against RabbitMQ', () => {
   it('should hand a published event to its handler as an instance of the event', async () => {
     const module = await compile(ProjectionHandler);
     await module.init();
-    const event = new BalanceChangedEvent({
+    const event = new MoneyTakenEvent({
       aggregateId: Id.generate(),
       aggregateType: AggregateType.Atm,
-      payload: { delta: '0.01' },
+      payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
     });
 
     await publishEvent(module.get(AmqpService), event);
 
     const handler = module.get(ProjectionHandler);
     await vi.waitFor(() => expect(handler.received).toHaveLength(1));
-    expect(handler.received[0]).toBeInstanceOf(BalanceChangedEvent);
+    expect(handler.received[0]).toBeInstanceOf(MoneyTakenEvent);
     expect(handler.received[0]).toStrictEqual(event);
     await module.close();
   });
@@ -133,7 +133,7 @@ describe('EventsModule against RabbitMQ', () => {
   it('should hand over a message written before schema versions as version 1', async () => {
     const module = await compile(ProjectionHandler);
     await module.init();
-    const event = aBalanceChangedEvent();
+    const event = aMoneyTakenEvent();
 
     await publishBody(event, Object.fromEntries(Object.entries(event).filter(([key]) => key !== 'schemaVersion')));
 
@@ -167,7 +167,7 @@ describe('EventsModule against RabbitMQ', () => {
     const module = await compile(ProjectionHandler);
     await module.init();
     await inspector.run((channel) => channel.purgeQueue(deadLetterQueueOf(projectionQueue)));
-    const event = aBalanceChangedEvent();
+    const event = aMoneyTakenEvent();
     const body = { ...Object.fromEntries(Object.entries(event)), schemaVersion: 2 };
 
     await publishBody(event, body);
@@ -181,7 +181,7 @@ describe('EventsModule against RabbitMQ', () => {
     expect(deadLetter.properties.messageId).toBe(event.eventId);
     expect(deadLetter.properties.headers?.['x-first-death-reason']).toBe('rejected');
     expect(failedDeliveriesFrom(projectionQueue)).toHaveLength(1);
-    expect(loggedWith(logs.error, 'atm.balance-changed has schema version 2, expected 1')).toBe(true);
+    expect(loggedWith(logs.error, 'atm.money-taken has schema version 2, expected 1')).toBe(true);
     expect(module.get(ProjectionHandler).received).toStrictEqual([]);
     await module.close();
   });

@@ -8,12 +8,12 @@ import { startApp } from '../../../../../tools/vitest/start-app';
 describe('The built app once it runs', () => {
   const event = {
     eventId: randomUUIDv7(),
-    eventType: EventType.BalanceChanged,
+    eventType: EventType.MoneyTaken,
     schemaVersion: 1,
     timestamp: new Date(),
     aggregateId: randomUUIDv7(),
     aggregateType: AggregateType.Atm,
-    payload: { delta: '0.01' },
+    payload: { takenMoney: [0, 0, 0, 1, 0, 0], fee: '0.01' },
   };
 
   it('should pass an event on to a page, without a span for its stream, and not wait for the page on SIGTERM', async () => {
@@ -34,7 +34,7 @@ describe('The built app once it runs', () => {
     expect(checks).toEqual(['rabbitmq']);
     expect(exitCode).toBe(0);
     await expect(received).resolves.toContain(
-      `data: {"eventType":"atm.balance-changed","aggregateId":"${event.aggregateId}"}`,
+      `data: {"eventType":"atm.money-taken","aggregateId":"${event.aggregateId}"}`,
     );
     expect(spans).toEqual([]);
     expect(metrics.keys()).toContain('nodejs.eventloop.utilization');
