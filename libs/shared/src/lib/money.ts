@@ -4,6 +4,24 @@ import { ValueObject } from './value-object';
 
 export type CoinsAndNotes = [number, number, number, number, number, number];
 
+// In cents, in the order of CoinsAndNotes
+const VALUES = [1, 10, 25, 100, 500, 2000];
+
+// Largest first. If the rest doesn't add up, one piece less of this kind
+const pick = (available: number[], cents: number, kind = 5): number[] | undefined => {
+  if (kind < 0) {
+    return cents === 0 ? [] : undefined;
+  }
+  const most = Math.min(Math.floor(cents / VALUES[kind]), available[kind]);
+  for (const count of [most, most - 1]) {
+    const smaller = count < 0 ? undefined : pick(available, cents - count * VALUES[kind], kind - 1);
+    if (smaller) {
+      return [...smaller, count];
+    }
+  }
+  return undefined;
+};
+
 export class Money extends ValueObject {
   static readonly None = new Money(0, 0, 0, 0, 0, 0);
   static readonly Cent = new Money(1, 0, 0, 0, 0, 0);
@@ -105,38 +123,15 @@ export class Money extends ValueObject {
   }
 
   canAllocate(amount: Currency): boolean {
-    const money = this.allocateCore(amount);
-    return money.amount.value === amount.value;
+    return pick(this.toCoinsAndNotes(), amount.intValue) !== undefined;
   }
 
   allocate(amount: Currency): Money {
-    if (!this.canAllocate(amount)) {
+    const pieces = pick(this.toCoinsAndNotes(), amount.intValue);
+    if (!pieces) {
       throw new InvalidOperationException('Amount cannot be allocated');
     }
-    return this.allocateCore(amount);
-  }
-
-  private allocateCore(amount: Currency): Money {
-    let amountAsCents = amount.intValue;
-
-    const twentyDollarCount = Math.min(Math.floor(amountAsCents / 2000), this.twentyDollarCount);
-    amountAsCents -= twentyDollarCount * 2000;
-
-    const fiveDollarCount = Math.min(Math.floor(amountAsCents / 500), this.fiveDollarCount);
-    amountAsCents -= fiveDollarCount * 500;
-
-    const oneDollarCount = Math.min(Math.floor(amountAsCents / 100), this.oneDollarCount);
-    amountAsCents -= oneDollarCount * 100;
-
-    const quarterCount = Math.min(Math.floor(amountAsCents / 25), this.quarterCount);
-    amountAsCents -= quarterCount * 25;
-
-    const tenCentCount = Math.min(Math.floor(amountAsCents / 10), this.tenCentCount);
-    amountAsCents -= tenCentCount * 10;
-
-    const oneCentCount = Math.min(Math.floor(amountAsCents / 1), this.oneCentCount);
-    amountAsCents -= oneCentCount * 1;
-
+    const [oneCentCount, tenCentCount, quarterCount, oneDollarCount, fiveDollarCount, twentyDollarCount] = pieces;
     return new Money(oneCentCount, tenCentCount, quarterCount, oneDollarCount, fiveDollarCount, twentyDollarCount);
   }
 

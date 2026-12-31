@@ -9,6 +9,7 @@ import { ReturnMoneyCommand } from '../../../application/commands/return-money.c
 import { GetMoneyInMachineQuery, type MoneyInMachine } from '../../../application/queries/get-money-in-machine.query';
 import { GetSnackMachineQuery } from '../../../application/queries/get-snack-machine.query';
 import { SnackMachine } from '../../../domain/snack-machine';
+import { MoneyReturnedDto } from '../../../infrastructure/http/dto/money-returned.dto';
 import { SnackMachineController } from '../../../infrastructure/http/snack-machine.controller';
 
 describe('SnackMachineController', () => {
@@ -66,6 +67,10 @@ describe('SnackMachineController', () => {
   });
 
   describe('#buySnack', () => {
+    beforeEach(() => {
+      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
+    });
+
     it('should execute BuySnackCommand', async () => {
       const id = Id.generate();
 
@@ -81,9 +86,22 @@ describe('SnackMachineController', () => {
 
       expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
     });
+
+    it('should return the snack machine and the change', async () => {
+      const snackMachine = new SnackMachine(Id.generate());
+      queryBus.execute.mockResolvedValueOnce(snackMachine);
+
+      await expect(controller.buySnack({ position: 1 }, snackMachine.id)).resolves.toStrictEqual(
+        new MoneyReturnedDto(snackMachine, Money.Quarter),
+      );
+    });
   });
 
   describe('#returnMoney', () => {
+    beforeEach(() => {
+      commandBus.execute.mockResolvedValueOnce(Money.Quarter);
+    });
+
     it('should execute ReturnMoneyCommand', async () => {
       const id = Id.generate();
 
@@ -98,6 +116,15 @@ describe('SnackMachineController', () => {
       await controller.returnMoney(id);
 
       expect(queryBus.execute).toHaveBeenCalledWith(new GetSnackMachineQuery(id));
+    });
+
+    it('should return the snack machine and the money that comes out', async () => {
+      const snackMachine = new SnackMachine(Id.generate());
+      queryBus.execute.mockResolvedValueOnce(snackMachine);
+
+      await expect(controller.returnMoney(snackMachine.id)).resolves.toStrictEqual(
+        new MoneyReturnedDto(snackMachine, Money.Quarter),
+      );
     });
   });
 

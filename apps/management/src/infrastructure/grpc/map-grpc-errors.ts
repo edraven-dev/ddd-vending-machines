@@ -11,6 +11,7 @@ const toException = (error: ServiceError, logger: LoggerService) => {
     case status.NOT_FOUND:
       return new EntityNotFoundException(error.details);
     case status.UNAVAILABLE:
+    case status.UNKNOWN:
       logger.warn(`${status[error.code]}: ${error.details}`);
       return new ServiceUnavailableException();
     case status.DEADLINE_EXCEEDED:

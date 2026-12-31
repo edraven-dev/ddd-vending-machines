@@ -5,7 +5,6 @@ import Currency from 'currency.js';
 export class Atm extends AggregateRoot {
   moneyInside = Money.None;
   moneyCharged = new Currency(0);
-  private readonly commissionRate = new Currency(0.01);
 
   loadMoney(money: Money): void {
     this.moneyInside = Money.add(this.moneyInside, money);
@@ -56,12 +55,8 @@ export class Atm extends AggregateRoot {
   }
 
   private calculateAmountWithCommission(amount: Currency): Currency {
-    const commission = amount.value * this.commissionRate.value;
-    const lessThanCent = ((commission * 100) % (this.commissionRate.value * 100)) / 100;
-    if (lessThanCent > 0) {
-      return amount.add(commission).subtract(lessThanCent).add(this.commissionRate);
-    }
-    return amount.add(commission);
+    // 1 %, rounded up to a cent. Counted in cents, because floating point adds a cent to some amounts
+    return amount.add(Math.ceil(amount.intValue / 100) / 100);
   }
 
   delete(): void {

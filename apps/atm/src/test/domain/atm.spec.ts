@@ -70,6 +70,19 @@ describe('Atm', () => {
       expect(atm.moneyCharged).toEqual(new Currency(20.2));
     });
 
+    it.each([
+      { amount: 7, charged: 7.07 },
+      { amount: 14, charged: 14.14 },
+      { amount: 55, charged: 55.55 },
+    ])('should charge $charged for $amount, not a cent more', ({ amount, charged }) => {
+      const atm = new Atm(Id.generate());
+      atm.loadMoney(new Money(0, 0, 0, 10, 10, 10));
+
+      atm.takeMoney(new Currency(amount));
+
+      expect(atm.moneyCharged).toEqual(new Currency(charged));
+    });
+
     it('should throw when taking negative amount', async () => {
       const atm = new Atm(Id.generate());
 

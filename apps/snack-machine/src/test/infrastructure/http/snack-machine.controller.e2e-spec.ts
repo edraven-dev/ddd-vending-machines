@@ -54,7 +54,7 @@ describe('SnackMachineController - e2e', () => {
     execute: async (query: GetSnackMachineQuery | GetMoneyInMachineQuery) =>
       query instanceof GetMoneyInMachineQuery ? moneyInMachine : snackMachine,
   };
-  const commandBusMock = { execute: vi.fn<CommandBus['execute']>() };
+  const commandBusMock = { execute: vi.fn<CommandBus['execute']>().mockResolvedValue(Money.Quarter) };
   const testEndpoint = (id: string) => `/snack-machine/${id}`;
 
   let app: INestApplication;
@@ -100,10 +100,10 @@ describe('SnackMachineController - e2e', () => {
     });
   });
 
-  describe('PUT /:id/insert-money', () => {
+  describe('POST /:id/insert-money', () => {
     it('should return 200 OK', () => {
       return request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [1, 0, 0, 0, 0, 0] })
         .expect(HttpStatus.OK)
         .expect(snackMachineBody);
@@ -111,7 +111,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is not an array', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: 'not an array' })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -120,7 +120,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is an array with <6 elements', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [0, 0, 0, 0, 1] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -129,7 +129,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is an array with >6 elements', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [0, 0, 0, 0, 0, 0, 1] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -138,7 +138,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is not an array of integers', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: ['abc', 'abc', 'abc', 'abc', 'abc', '1'] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -147,7 +147,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is an array of non-integer numbers', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [0.5, 0, 0, 0, 0, 0] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -156,7 +156,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when payload is not an array of 0 and 1 integers', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint(Id.generate().value)}/insert-money`)
+        .post(`${testEndpoint(Id.generate().value)}/insert-money`)
         .send({ money: [-1, 0, 0, 0, 0, 2] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -165,7 +165,7 @@ describe('SnackMachineController - e2e', () => {
 
     it('should return 400 BAD REQUEST when id is not a valid uuid', async () => {
       const response = await request(app.getHttpServer())
-        .put(`${testEndpoint('not-valid-uuid')}/insert-money`)
+        .post(`${testEndpoint('not-valid-uuid')}/insert-money`)
         .send({ money: [1, 0, 0, 0, 0, 0] })
         .expect(HttpStatus.BAD_REQUEST);
 
@@ -179,7 +179,7 @@ describe('SnackMachineController - e2e', () => {
         .post(`${testEndpoint(Id.generate().value)}/buy-snack`)
         .send({ position: 1 })
         .expect(HttpStatus.OK)
-        .expect(snackMachineBody);
+        .expect({ ...snackMachineBody, moneyReturned: { amount: '¢25' } });
     });
 
     it('should return 400 BAD REQUEST when payload is not an integer', async () => {
@@ -233,7 +233,7 @@ describe('SnackMachineController - e2e', () => {
       return request(app.getHttpServer())
         .post(`${testEndpoint(Id.generate().value)}/return-money`)
         .expect(HttpStatus.OK)
-        .expect(snackMachineBody);
+        .expect({ ...snackMachineBody, moneyReturned: { amount: '¢25' } });
     });
 
     it('should lowercase an uppercase id', async () => {

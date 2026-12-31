@@ -60,6 +60,17 @@ describe('SnackMachine', () => {
       expect(snackMachine.moneyInside.quarterCount).toEqual(4);
       expect(snackMachine.moneyInside.oneDollarCount).toEqual(0);
     });
+
+    it('should return three ten cent coins from a machine with one quarter', () => {
+      const snackMachine = new SnackMachine(Id.generate());
+      snackMachine.loadMoney(Money.Quarter);
+      snackMachine.insertMoney(Money.TenCent);
+      snackMachine.insertMoney(Money.TenCent);
+      snackMachine.insertMoney(Money.TenCent);
+
+      expect(snackMachine.returnMoney()).toEqual(Money.multiply(Money.TenCent, 3));
+      expect(snackMachine.moneyInside).toEqual(Money.Quarter);
+    });
   });
 
   describe('#insertMoney', () => {
@@ -135,6 +146,15 @@ describe('SnackMachine', () => {
 
       expect(snackMachine.moneyInside.amount).toEqual(new Currency(1.5));
       expect(snackMachine.moneyInTransaction).toEqual(new Currency(0));
+    });
+
+    it('should tell which change comes out', () => {
+      const snackMachine = new SnackMachine(Id.generate());
+      snackMachine.loadSnacks(1, new SnackPile(Snack.Chocolate, 10, new Currency(4)));
+      snackMachine.loadMoney(Money.Dollar);
+      snackMachine.insertMoney(Money.FiveDollar);
+
+      expect(snackMachine.buySnack(1)).toEqual(Money.Dollar);
     });
 
     it('should prevent buying when there is not enough change', () => {

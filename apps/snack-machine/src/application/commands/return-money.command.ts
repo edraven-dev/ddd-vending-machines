@@ -1,7 +1,7 @@
 import { Command } from '@nestjs/cqrs';
-import type { Id } from '@vending-machines/shared';
+import type { Id, Money } from '@vending-machines/shared';
 
-export class ReturnMoneyCommand extends Command<void> {
+export class ReturnMoneyCommand extends Command<Money> {
   constructor(public readonly id: Id) {
     super();
   }

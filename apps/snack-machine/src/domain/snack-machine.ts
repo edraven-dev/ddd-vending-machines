@@ -40,7 +40,7 @@ export class SnackMachine extends AggregateRoot {
     );
   }
 
-  returnMoney(): void {
+  returnMoney(): Money {
     const moneyToReturn: Money = this.moneyInside.allocate(this.moneyInTransaction);
     this.moneyInside = Money.subtract(this.moneyInside, moneyToReturn);
     this.moneyInTransaction = new Currency(0);
@@ -51,6 +51,7 @@ export class SnackMachine extends AggregateRoot {
         payload: { returnedMoney: moneyToReturn.toCoinsAndNotes() },
       }),
     );
+    return moneyToReturn;
   }
 
   canBuySnack(position: number): string {
@@ -71,7 +72,7 @@ export class SnackMachine extends AggregateRoot {
     return String();
   }
 
-  buySnack(position: number): void {
+  buySnack(position: number): Money {
     const buySnackError = this.canBuySnack(position);
     if (buySnackError) {
       throw new InvalidOperationException(buySnackError);
@@ -95,6 +96,7 @@ export class SnackMachine extends AggregateRoot {
         },
       }),
     );
+    return change;
   }
 
   getSnackPile(position: number): SnackPile {
