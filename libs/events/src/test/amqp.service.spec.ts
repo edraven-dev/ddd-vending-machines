@@ -92,7 +92,7 @@ describe('AmqpService', () => {
     await service.publish('event.atm.created', Buffer.from('{}'), { messageId: 'event-1' });
 
     expect(connectionOf('publisher').wrapper.publish).toHaveBeenCalledWith(
-      'ex.vending-machines.events',
+      'ex.vending-machines.events.incoming',
       'event.atm.created',
       Buffer.from('{}'),
       expect.objectContaining({ messageId: 'event-1' }),

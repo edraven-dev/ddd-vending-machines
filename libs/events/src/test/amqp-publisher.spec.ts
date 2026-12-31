@@ -33,6 +33,8 @@ const exchangeDeclarations = [
   'assertQueue q.unrouted',
   'bindQueue q.unrouted',
   'assertExchange ex.vending-machines.events',
+  'assertExchange ex.vending-machines.events.incoming',
+  'bindExchange ex.vending-machines.events',
 ];
 
 describe('AmqpPublisher', () => {
@@ -188,7 +190,7 @@ describe('AmqpPublisher', () => {
       );
     });
 
-    it('should publish persistent JSON to the events exchange, sent by the app', async () => {
+    it('should publish persistent JSON to the exchange for incoming events, sent by the app', async () => {
       await openAndConnect();
 
       await publisher.publish('event.atm.created', Buffer.from('{}'), {
@@ -198,7 +200,7 @@ describe('AmqpPublisher', () => {
       });
 
       expect(lastConnection().wrapper.publish).toHaveBeenCalledWith(
-        'ex.vending-machines.events',
+        'ex.vending-machines.events.incoming',
         'event.atm.created',
         Buffer.from('{}'),
         {

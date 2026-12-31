@@ -1,6 +1,11 @@
 import type { Channel } from 'amqplib';
 import { resolveAmqpOptions } from '../lib/amqp/amqp.options';
-import { assertEventsExchange, assertSubscription, type TopologyChannel } from '../lib/amqp/amqp.topology';
+import {
+  assertEventsExchange,
+  assertSubscription,
+  assertTemporaryQueue,
+  type TopologyChannel,
+} from '../lib/amqp/amqp.topology';
 
 describe('AMQP topology', () => {
   const calls: unknown[][] = [];
@@ -15,6 +20,10 @@ describe('AMQP topology', () => {
     }),
     bindQueue: vi.fn<Channel['bindQueue']>(async (...args) => {
       calls.push(['bindQueue', ...args]);
+      return {};
+    }),
+    bindExchange: vi.fn<Channel['bindExchange']>(async (...args) => {
+      calls.push(['bindExchange', ...args]);
       return {};
     }),
   };
@@ -72,6 +81,8 @@ describe('AMQP topology', () => {
           'topic',
           { durable: true, alternateExchange: 'ex.vending-machines.events.unrouted' },
         ],
+        ['assertExchange', 'ex.vending-machines.events.incoming', 'topic', { durable: true }],
+        ['bindExchange', 'ex.vending-machines.events', 'ex.vending-machines.events.incoming', '#'],
       ]);
     });
 
@@ -165,6 +176,17 @@ describe('AMQP topology', () => {
 
       await expect(assertSubscription(channel, subscription, defaults)).rejects.toBe(refusal);
       expect(channel.bindQueue).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe('assertTemporaryQueue', () => {
+    it('should bind the queue to the exchange for incoming events, so that the next one still notices when no other queue takes an event', async () => {
+      channel.assertQueue.mockResolvedValueOnce({ queue: 'amq.gen-1', messageCount: 0, consumerCount: 0 });
+
+      await expect(assertTemporaryQueue(channel, 'event.#')).resolves.toBe('amq.gen-1');
+
+      expect(channel.assertQueue).toHaveBeenCalledWith('', { exclusive: true, durable: false, autoDelete: true });
+      expect(calls).toStrictEqual([['bindQueue', 'amq.gen-1', 'ex.vending-machines.events.incoming', 'event.#']]);
     });
   });
 });

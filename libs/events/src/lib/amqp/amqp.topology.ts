@@ -3,12 +3,13 @@ import type { AmqpOptions } from './amqp.options';
 import {
   DEAD_LETTER_EXCHANGE_NAME,
   EXCHANGE_NAME,
+  INCOMING_EXCHANGE_NAME,
   UNROUTED_EXCHANGE_NAME,
   UNROUTED_QUEUE_MAX_LENGTH,
   UNROUTED_QUEUE_NAME,
 } from './constants';
 
-export type TopologyChannel = Pick<Channel, 'assertExchange' | 'assertQueue' | 'bindQueue'>;
+export type TopologyChannel = Pick<Channel, 'assertExchange' | 'assertQueue' | 'bindQueue' | 'bindExchange'>;
 
 export interface SubscriptionTopology {
   queue: string;
@@ -31,6 +32,9 @@ export const assertEventsExchange = async (channel: TopologyChannel): Promise<vo
   });
   await channel.bindQueue(UNROUTED_QUEUE_NAME, UNROUTED_EXCHANGE_NAME, '');
   await channel.assertExchange(EXCHANGE_NAME, 'topic', { durable: true, alternateExchange: UNROUTED_EXCHANGE_NAME });
+  // For the temporary queues. Bound to the exchange above, they would hide an event that no other queue takes
+  await channel.assertExchange(INCOMING_EXCHANGE_NAME, 'topic', { durable: true });
+  await channel.bindExchange(EXCHANGE_NAME, INCOMING_EXCHANGE_NAME, '#');
 };
 
 export const assertSubscription = async (
@@ -66,6 +70,6 @@ export const assertSubscription = async (
 
 export const assertTemporaryQueue = async (channel: TopologyChannel, routingKey: string): Promise<string> => {
   const { queue } = await channel.assertQueue('', { exclusive: true, durable: false, autoDelete: true });
-  await channel.bindQueue(queue, EXCHANGE_NAME, routingKey);
+  await channel.bindQueue(queue, INCOMING_EXCHANGE_NAME, routingKey);
   return queue;
 };

@@ -59,6 +59,9 @@ export class FakeChannel extends EventEmitter {
   readonly bindQueue = vi.fn<(queue: string, source: string, pattern: string) => Promise<Replies.Empty>>(
     async (queue) => this.rpc(`bindQueue ${queue}`, {}),
   );
+  readonly bindExchange = vi.fn<(destination: string, source: string, pattern: string) => Promise<Replies.Empty>>(
+    async (destination) => this.rpc(`bindExchange ${destination}`, {}),
+  );
   readonly prefetch = vi.fn<(count: number, global?: boolean) => Promise<Replies.Empty>>(async (count) =>
     this.rpc(`prefetch ${count}`, {}),
   );

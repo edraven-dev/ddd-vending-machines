@@ -1,7 +1,7 @@
 import type { AmqpService } from '../../lib/amqp/amqp.service';
 import { deadLetterQueueOf } from '../../lib/amqp/amqp.topology';
 import { deferred } from '../../lib/amqp/amqp.util';
-import { EXCHANGE_NAME } from '../../lib/amqp/constants';
+import { EXCHANGE_NAME, INCOMING_EXCHANGE_NAME } from '../../lib/amqp/constants';
 import { Inspector, TestVhost } from './support/broker';
 import {
   loggedWith,
@@ -33,7 +33,7 @@ describe('Recovering from connection loss and broker cancels', () => {
     await (running && stopService(running));
   };
 
-  const publish = (queue: string, body: string) => inspector.publish(EXCHANGE_NAME, `event.${queue}`, body);
+  const publish = (queue: string, body: string) => inspector.publish(INCOMING_EXCHANGE_NAME, `event.${queue}`, body);
 
   const consumerDisconnects = () =>
     logs.warn.mock.calls.filter(
@@ -250,7 +250,7 @@ describe('Recovering from connection loss and broker cancels', () => {
     const running = await start();
     await running.subscribe(subscriptionTo('q.isolated', (content) => void handled.push(content.toString())));
 
-    await inspector.deleteExchange(EXCHANGE_NAME);
+    await inspector.deleteExchange(INCOMING_EXCHANGE_NAME);
     await expect(running.publish('event.q.isolated', Buffer.from('lost'))).rejects.toThrow(
       'Publishing event.q.isolated failed',
     );

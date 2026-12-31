@@ -79,6 +79,19 @@ describe('Publishing events to RabbitMQ', () => {
     expect(unrouted.content.toString()).toBe('orphan');
   });
 
+  it('should also keep an event that only a listener hears', async () => {
+    const heard: string[] = [];
+    const running = await startReady();
+    await new Promise<void>((onListening) => {
+      running.listen({ routingKey: 'event.#', handler: (content) => void heard.push(content.toString()), onListening });
+    });
+
+    await running.publish('event.nobody.keeps', Buffer.from('heard'));
+
+    await vi.waitFor(() => expect(heard).toStrictEqual(['heard']));
+    await messagesIn(UNROUTED_QUEUE_NAME, 1);
+  });
+
   it('should send persistent JSON with the id, type, time and sender of the event', async () => {
     const running = await startReady();
     await bindQueue('q.properties', 'event.properties');
